@@ -69,6 +69,7 @@ export function MedalPusherStage({ selectedMember, selectedMemberTickets, sandbo
   const [msg, setMsg] = useState<{ text: string; tone: 'info' | 'win' | 'error' } | null>(null);
   const [sessionStats, setSessionStats] = useState({ inserted: 0, returned: 0 });
   const [camView, setCamView] = useState<'front' | 'top'>('front');
+  const [refill, setRefill] = useState<{ count: number; max: number; nextLabel: string } | null>(null);
 
   // 서버 반영 대기 중인 값 (동기화 때 비움)
   const pending = useRef({ inserted: 0, returned: 0, won: [] as string[] });
@@ -81,6 +82,13 @@ export function MedalPusherStage({ selectedMember, selectedMemberTickets, sandbo
   const lastDropAt = useRef(Date.now());
   const memberRef = useRef(selectedMember);
   const prizesRef = useRef<MedalPrizeView[]>([]);
+  // 상품 구성이 바뀌었으면(정기 리필 등) 엔진에 반영
+  const applyPrizes = useCallback((list: MedalPrizeView[], force = false) => {
+    const key = (l: MedalPrizeView[]) => l.map((p) => p.id).sort().join(',');
+    const changed = key(list) !== key(prizesRef.current);
+    prizesRef.current = list;
+    if (changed || force) ctrlRef.current?.setPrizes(list);
+  }, []);
   const onPlayedRef = useRef(onPlayed);
   onPlayedRef.current = onPlayed;
   memberRef.current = selectedMember;
@@ -109,6 +117,7 @@ export function MedalPusherStage({ selectedMember, selectedMemberTickets, sandbo
       }
       setLock(data.lock);
       if (data.dailyBuy) setDailyBuy(data.dailyBuy);
+      if (data.refill) setRefill(data.refill);
       if (!sandboxMode) {
         setMedals(data.medals || 0);
         if (data.turnId && !turnIdRef.current) setTurnId(data.turnId);
@@ -167,10 +176,8 @@ export function MedalPusherStage({ selectedMember, selectedMemberTickets, sandbo
       }
       setMedals(Math.max(0, (data.medals || 0) - pending.current.inserted + pending.current.returned));
       if (data.lock) setLock(data.lock);
-      if (Array.isArray(data.prizes)) {
-        prizesRef.current = data.prizes;
-        if (sent.won.length || (data.rejected || []).length) ctrlRef.current?.setPrizes(data.prizes);
-      }
+      if (data.refill) setRefill(data.refill);
+      if (Array.isArray(data.prizes)) applyPrizes(data.prizes, sent.won.length > 0 || (data.rejected || []).length > 0);
       for (const w of (data.wins || []) as GachaWinRecord[]) {
         onPlayedRef.current?.({
           won: true,
@@ -284,12 +291,15 @@ export function MedalPusherStage({ selectedMember, selectedMemberTickets, sandbo
       setLock(data.lock);
       setMedals(data.medals || 0);
       if (data.dailyBuy) setDailyBuy(data.dailyBuy);
+      if (data.refill) setRefill(data.refill);
       // 다른 사람이 끝냈으면 그 사람이 남긴 필드로 다시 그린다
       const holder = data.lock?.active ? data.lock.member : null;
       if (prevLockMember.current && !holder) {
         const field: MedalField = { medals: data.field?.medals || [], prizes: data.field?.prizes || [] };
         prizesRef.current = field.prizes;
         ctrlRef.current?.enter(field);
+      } else if (!holder && Array.isArray(data.field?.prizes)) {
+        applyPrizes(data.field.prizes); // 보고 있는 동안 정기 리필된 상품
       }
       prevLockMember.current = holder;
     }, 5000);
@@ -420,6 +430,11 @@ export function MedalPusherStage({ selectedMember, selectedMemberTickets, sandbo
           {inSession && (
             <div className="px-2 py-0.5 rounded-lg bg-slate-950/75 border border-slate-700 text-[10px] text-slate-300 font-bold">
               투입 {sessionStats.inserted} · 회수 <span className="text-emerald-300">{sessionStats.returned}</span>
+            </div>
+          )}
+          {!sandboxMode && refill && refill.count < refill.max && (
+            <div className="px-2 py-0.5 rounded-lg bg-slate-950/80 border border-fuchsia-400/50 text-[10px] text-fuchsia-200 font-bold">
+              🎁 남은 캡슐 {refill.count}/{refill.max} · 다음 리필 {refill.nextLabel}
             </div>
           )}
         </div>

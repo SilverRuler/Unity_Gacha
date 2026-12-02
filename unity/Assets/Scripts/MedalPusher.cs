@@ -15,7 +15,7 @@ public partial class CraneGame
     // ---- 치수 (Unity 좌표) ----
     const float MP_HALF_W = 1.0f;          // 옆벽 안쪽
     const float MP_FLOOR_HALF_W = 0.86f;   // 앞쪽 바닥 폭 (옆벽과의 틈 = 홈)
-    const float MP_FRONT_Z = -0.99f;       // 앞 낭떠러지 (12-03: 상품판 0.60→0.72→0.97, 밀판은 그대로)
+    const float MP_FRONT_Z = -1.09f;       // 앞 낭떠러지 (12-03: 상품판 0.60→0.72→0.97→1.07, 밀판은 그대로)
     const float MP_GUTTER_START_Z = 0.15f; // 이 z 보다 앞쪽에서만 옆 홈이 열려 있음
     const float MP_BACK_Z = 2.0f;
     const float MP_PUSHER_DEPTH = 1.3f, MP_PUSHER_H = 0.2f;
@@ -517,7 +517,7 @@ public partial class CraneGame
         float scale = aspect < 1.4f ? Mathf.Min(1.5f, 1.4f / aspect) : 1f;
         float fov = aspect < 1.15f ? 48f : 42f;
         Vector3 pos, look;
-        if (camView == "top") { pos = new Vector3(0, 3.6f * scale, -0.9f); look = new Vector3(0, 0, 0.05f); }
+        if (camView == "top") { pos = new Vector3(0, 3.6f * scale, -1.15f); look = new Vector3(0, 0, -0.2f); }
         else { pos = new Vector3(0, 1.9f * (1f + (scale - 1f) * 0.55f), MP_FRONT_Z - 2.55f * scale); look = new Vector3(0, 0.32f, 0.2f); }
         ApplyCameraFeel(pos, Quaternion.LookRotation(look - pos), fov, false);
     }
