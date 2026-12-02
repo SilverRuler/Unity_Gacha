@@ -41,6 +41,8 @@ export interface UnitySimControl {
   applyLiveTuning: (t: PhysicsTuning) => void;
   rebuildPrizesForTuning: () => void;
   updateRedBarSpacing: (halfZ: number) => void;
+  /** 하이라이트 리플레이: 당시 상품 배치로 교체 (이후 replayFrameRef 프레임을 관전처럼 재생) */
+  loadReplayItems: (list: GachaBoxItem[]) => void;
 }
 
 export interface TurnFinishPayloadLike {
@@ -64,6 +66,8 @@ export interface UnityEngineOptions {
   isMyTurnRef: MutableRefObject<boolean>;
   lockedByOtherRef: MutableRefObject<string | null>;
   spectateFrameRef: MutableRefObject<GachaLiveFrame | null>;
+  /** 리플레이 재생 중이면 실시간 관전 프레임보다 우선 */
+  replayFrameRef?: MutableRefObject<GachaLiveFrame | null>;
   sandboxModeRef: MutableRefObject<boolean | undefined>;
   turnKeyRef: MutableRefObject<string | null>;
   selectedMemberRef: MutableRefObject<string>;
@@ -820,8 +824,9 @@ export function startUnityCraneEngine(o: UnityEngineOptions): { control: UnitySi
       send('JsRedBar', String(lastRedBar));
     }
 
-    const watching = !o.sandboxModeRef.current && Boolean(o.lockedByOtherRef.current) && !o.isMyTurnRef.current;
-    const frame = o.spectateFrameRef.current;
+    const replayFrame = o.replayFrameRef?.current || null;
+    const watching = replayFrame ? true : !o.sandboxModeRef.current && Boolean(o.lockedByOtherRef.current) && !o.isMyTurnRef.current;
+    const frame = replayFrame || o.spectateFrameRef.current;
     if (watching && frame && frame !== lastSpectateFrame) {
       lastSpectateFrame = frame;
       spectating = true;
@@ -846,6 +851,10 @@ export function startUnityCraneEngine(o: UnityEngineOptions): { control: UnitySi
     },
     startDescending: () => send('JsStartDescending'),
     playWinFx: (rarity: string) => send('JsWinFx', rarity || ''),
+    loadReplayItems: (list) => {
+      lastSpectateFrame = null;
+      send('JsSetItems', items(list));
+    },
     stopDescending: () => send('JsStopDescend'),
     applyLiveTuning: (t) => {
       lastTuning = t;

@@ -71,6 +71,7 @@ import {
 import { isPrizeSpanningRedAndBlueBar } from '@/lib/gachaEffects';
 import { PachinkoBoard, PachinkoBoardHandle } from '@/components/PachinkoBoard';
 import { MedalPusherStage } from '@/components/MedalPusherStage';
+import { CheerLayer } from '@/components/CheerLayer';
 import { GACHA2_MODE, isUnityMachine, startUnityCraneEngine } from '@/unity/unityCraneEngine';
 import { CapsuleMachine, JankenCabinet, ROULETTE_SPIN_MS, RouletteCabinet, SlotCabinet } from './ArcadeMinigames';
 
@@ -2030,6 +2031,8 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
   const livePostInFlightRef = useRef(false);
   const liveEffectRef = useRef<{ effect: GachaLiveFrame['effect']; seq: number }>({ effect: null, seq: 0 });
   const lastSpectateEffectSeqRef = useRef(0);
+  // 하이라이트 리플레이 재생 프레임 (Unity 엔진이 관전 프레임보다 우선 적용)
+  const replayFrameRef = useRef<GachaLiveFrame | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const drrAudioRef = useRef<HTMLAudioElement | null>(null);
   const bcAudioRef = useRef<HTMLAudioElement | null>(null);
@@ -2332,6 +2335,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
     startDescending: () => void;
     stopDescending?: () => void;
     playWinFx?: (rarity: string) => void;
+    loadReplayItems?: (list: GachaBoxItem[]) => void;
     applyLiveTuning: (t: PhysicsTuning) => void;
     rebuildPrizesForTuning: () => void;
     updateRedBarSpacing: (halfZ: number) => void;
@@ -2410,6 +2414,110 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
   // 미니게임(777/짱켄맨/파친코) 활성 여부. 아래 Three.js 셋업 useEffect의 의존성에 반드시 포함되어야 한다.
   // 미니게임으로 전환되면 크레인 스테이지(mountRef)가 언마운트되므로 렌더러를 정리(cleanup)해야 하고,
   // 다시 크레인으로 돌아오면 새로 생성된 div에 캔버스를 다시 붙이기 위해 effect가 재실행되어야 한다.
+  // ── 하이라이트 리플레이 ──
+  // App(최근 당첨 현황)의 [▶ 리플레이] → window 이벤트 → 해당 기계로 전환 → 저장된 프레임을 관전처럼 재생
+  const [replayInfo, setReplayInfo] = useState<{ member: string; boxLabel: string; rarity?: string; progress: number } | null>(null);
+  const [replayNotice, setReplayNotice] = useState('');
+  const [replayNonce, setReplayNonce] = useState(0);
+  const pendingReplayRef = useRef<any>(null);
+  const replayRafRef = useRef(0);
+  const stopReplay = useCallback(() => {
+    cancelAnimationFrame(replayRafRef.current);
+    replayFrameRef.current = null;
+    pendingReplayRef.current = null;
+    setReplayInfo(null);
+  }, []);
+  useEffect(() => {
+    const onReq = async (ev: Event) => {
+      const id = (ev as CustomEvent).detail?.replayId;
+      if (!id) return;
+      if (isMyTurnRef.current) {
+        setReplayNotice('플레이 중에는 리플레이를 볼 수 없습니다.');
+        setTimeout(() => setReplayNotice(''), 2500);
+        return;
+      }
+      try {
+        setReplayNotice('🎬 리플레이 불러오는 중...');
+        const r = await fetch(`/api/gacha/replay?id=${encodeURIComponent(id)}`);
+        const d = await r.json();
+        if (!d?.success || !d.replay?.frames?.length) throw new Error(d?.message || '리플레이가 없습니다.');
+        setReplayNotice('');
+        stopReplay();
+        setShowSlotMachine(false);
+        setShowJanken(false);
+        setShowPachinko(false);
+        setShowRoulette(false);
+        setShowMedal(false);
+        pendingReplayRef.current = d.replay;
+        if (d.replay.machineIndex !== machineIndexRef.current) onSelectMachine?.(d.replay.machineIndex);
+        setReplayNonce((n) => n + 1);
+      } catch (e: any) {
+        setReplayNotice(e?.message || '리플레이를 불러오지 못했습니다.');
+        setTimeout(() => setReplayNotice(''), 2500);
+      }
+    };
+    window.addEventListener('aial-play-replay', onReq);
+    return () => window.removeEventListener('aial-play-replay', onReq);
+  }, [onSelectMachine, stopReplay]);
+  const startReplayPlayback = useCallback(() => {
+    const rep = pendingReplayRef.current;
+    if (!rep || machineIndexRef.current !== rep.machineIndex || !simControlRef.current?.loadReplayItems) return;
+    pendingReplayRef.current = null;
+    cancelAnimationFrame(replayRafRef.current);
+    const frames: any[] = rep.frames;
+    simControlRef.current.loadReplayItems(rep.items || []);
+    setReplayInfo({ member: rep.member, boxLabel: rep.boxLabel, rarity: rep.rarity, progress: 0 });
+    const t0 = performance.now() + 400;
+    const total = frames[frames.length - 1].t;
+    let idx = -1;
+    let lastSeq: number | undefined;
+    let lastProg = -1;
+    const step = () => {
+      const el = performance.now() - t0;
+      if (el >= 0) {
+        let i = Math.max(0, idx);
+        while (i + 1 < frames.length && frames[i + 1].t <= el) i++;
+        if (i !== idx) {
+          idx = i;
+          const f = frames[i];
+          replayFrameRef.current = { ...f, machineIndex: rep.machineIndex, turnKey: 'replay', member: rep.member, ts: Date.now() } as GachaLiveFrame;
+          if (f.effect && f.effectSeq !== lastSeq) {
+            lastSeq = f.effectSeq;
+            if (f.effect === 'finish_win' || f.effect === 'finish_win_gold' || f.effect === 'finish_win_rainbow') {
+              const r = f.effect === 'finish_win_gold' ? 'gold' : f.effect === 'finish_win_rainbow' ? 'rainbow' : '';
+              triggerFinishWin(r);
+              simControlRef.current?.playWinFx?.(r);
+            }
+          }
+        }
+        const prog = Math.min(1, el / Math.max(1, total));
+        if (Math.abs(prog - lastProg) > 0.02) {
+          lastProg = prog;
+          setReplayInfo((cur) => (cur ? { ...cur, progress: prog } : cur));
+        }
+        if (el > total + 2600) {
+          stopReplay();
+          return;
+        }
+      }
+      replayRafRef.current = requestAnimationFrame(step);
+    };
+    replayRafRef.current = requestAnimationFrame(step);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stopReplay, triggerFinishWin]);
+  // 기계 전환 직후에는 이전 엔진이 정리되고 새 엔진이 준비될 때까지 기다렸다가 시작
+  useEffect(() => {
+    const rep = pendingReplayRef.current;
+    if (!rep || !engineReady || machineIndex !== rep.machineIndex) return;
+    const timer = setTimeout(startReplayPlayback, 700);
+    return () => clearTimeout(timer);
+  }, [replayNonce, engineReady, machineIndex, startReplayPlayback]);
+  // 내 턴이 시작되거나 기계를 떠나면 리플레이 중단
+  useEffect(() => {
+    if (isMyTurn && replayFrameRef.current) stopReplay();
+  }, [isMyTurn, stopReplay]);
+  useEffect(() => () => cancelAnimationFrame(replayRafRef.current), []);
+
   const isMiniGameActive = showSlotMachine || showJanken || showPachinko || showRoulette || showMedal;
   // 개별 미니게임 운영 중단(점검중) 여부 — 기존 피규어/인형/밀판 중단과 동일한 방식으로,
   // 탭 자체는 그대로 눌리고(disabled 아님) 게임 화면 안에 점검중 오버레이가 뜬다.
@@ -2442,6 +2550,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
         isMyTurnRef,
         lockedByOtherRef,
         spectateFrameRef,
+        replayFrameRef,
         sandboxModeRef,
         turnKeyRef,
         selectedMemberRef,
@@ -5053,6 +5162,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
 
   return (
     <div
+      id="aial-machine-stage"
       className={
         isFocusedMode
           ? 'fixed inset-0 z-[60] bg-slate-950/95 backdrop-blur-md p-3 sm:p-5 flex items-center justify-center'
@@ -5674,6 +5784,32 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
       ) : (
         <React.Fragment key="stage-crane">
         <div ref={mountRef} className="w-full h-full" />
+
+        {isUnityMachine(machineIndex) && !isMachineSuspended && (
+          <CheerLayer machineIndex={machineIndex} member={selectedMember} sandbox={sandboxMode} />
+        )}
+        {replayInfo && (
+          <div className="absolute top-11 left-1/2 -translate-x-1/2 z-30 w-[min(92%,420px)] px-3 py-2 rounded-2xl bg-slate-950/90 border border-fuchsia-400/60 shadow-xl">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] sm:text-xs font-black text-white truncate">
+                🎬 리플레이 · <span className="text-fuchsia-300">{replayInfo.member}</span>님 ·{' '}
+                {replayInfo.rarity === 'rainbow' ? '🌈 ' : replayInfo.rarity === 'gold' ? '✨ ' : ''}
+                {replayInfo.boxLabel}
+              </span>
+              <button type="button" onClick={stopReplay} className="shrink-0 px-2 py-0.5 rounded-lg bg-slate-800 text-slate-200 text-[10px] font-black cursor-pointer hover:bg-slate-700">
+                닫기
+              </button>
+            </div>
+            <div className="mt-1.5 h-1 rounded-full bg-slate-800 overflow-hidden">
+              <div className="h-full bg-gradient-to-r from-fuchsia-500 to-amber-300" style={{ width: `${Math.round(replayInfo.progress * 100)}%` }} />
+            </div>
+          </div>
+        )}
+        {replayNotice && (
+          <div className="absolute top-11 left-1/2 -translate-x-1/2 z-30 px-3 py-1.5 rounded-xl bg-slate-950/90 border border-slate-600 text-[11px] font-black text-slate-100">
+            {replayNotice}
+          </div>
+        )}
 
         {/* 전 기기 운영 중단과 동일하게, 특정 기기 하나만 중단되어도 관리자 예외 없이 즉시 화면을
             가려 "가챠 시작을 눌러봐야 아는" 게 아니라 한눈에 바로 인식할 수 있게 함 */}

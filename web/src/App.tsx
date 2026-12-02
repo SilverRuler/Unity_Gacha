@@ -2292,6 +2292,19 @@ export default function App() {
                             </div>
                           )}
                         </div>
+                        {w.hasReplay && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              document.getElementById('aial-machine-stage')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                              window.dispatchEvent(new CustomEvent('aial-play-replay', { detail: { replayId: w.replayId || w.id } }));
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-fuchsia-500/15 hover:bg-fuchsia-500/25 border border-fuchsia-500/40 text-fuchsia-200 font-bold text-[10px] shrink-0 cursor-pointer transition-colors"
+                            title="당첨 장면 다시 보기"
+                          >
+                            ▶ 리플레이
+                          </button>
+                        )}
                         {!w.rewardText && <button
                           type="button"
                           onClick={() => handleOpenGachaReward(w.member, false)}
@@ -2969,7 +2982,7 @@ export default function App() {
                         📌 261203 공지
                       </span>
                       <span className="text-xs sm:text-sm font-bold text-white truncate">
-                        ✨ 레어 상품(황금·무지개) 등장 · 당첨 연출 대개편
+                        ✨ 레어 상품 등장 · 당첨 연출 대개편 · 🪙 메달 푸셔 오픈
                       </span>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
@@ -3005,6 +3018,12 @@ export default function App() {
                         <span>
                           <strong className="text-rose-300">관전자도 함께!</strong> 누군가 당첨되면 관전 중인 모든 사람의 화면에서도 같은 연출(색종이·빛기둥·당첨 문구)이 재생됩니다.
                           당첨 팝업 · 최근 당첨 현황 · 기록에도 <strong className="text-yellow-300">✨ 황금</strong> / <strong className="text-fuchsia-300">🌈 무지개</strong> 배지가 붙습니다.
+                        </span>
+                      </p>
+                      <p className="flex items-start gap-2">
+                        <Coins className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+                        <span>
+                          <strong className="text-amber-300">🪙 신규 미니게임 메달 푸셔 오픈!</strong> 상단 탭의 <strong className="text-white">[메달 푸셔]</strong>에서 가챠권 1장으로 메달 30개를 사서 떨어뜨리면, 움직이는 밀판이 메달 더미를 밀어냅니다. 앞으로 떨어진 메달은 다시 내 것이 되고, 포켓몬 캡슐을 떨어뜨리면 <strong className="text-emerald-300">0.003 SOL</strong> 당첨(레어 ×2/×5)! 메달 더미는 다음 사람에게 그대로 이어집니다.
                         </span>
                       </p>
                       <p className="flex items-start gap-2">
