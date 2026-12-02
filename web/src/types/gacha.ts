@@ -2,6 +2,9 @@ export type GachaColorTheme = 'gold' | 'cyan' | 'rose' | 'purple';
 
 export type GachaRewardType = 'SOL';
 
+/** 레어 상품 등급 (없으면 일반) */
+export type GachaRarity = 'gold' | 'rainbow';
+
 export interface GachaBoxItem {
   id: string;
   slotIndex: number; // 상품 종류 (0: 프리렌, 1: 네즈코, 2: 노엘 실바, 3: 레제)
@@ -11,6 +14,7 @@ export interface GachaBoxItem {
   position: [number, number, number];
   quaternion: [number, number, number, number];
   isInitialState?: boolean; // 재정렬/초기화/리필 직후 원위치 상태 여부
+  rarity?: GachaRarity; // 레어 상품: 황금(보상 ×2) / 무지개(보상 ×5)
   // 서버 전용 필드 (클라이언트 GET 응답 시에는 노출하지 않음)
   rewardType?: GachaRewardType;
   rewardAmount?: number;
@@ -62,6 +66,7 @@ export interface GachaWinRecord {
   colorTheme: GachaColorTheme;
   rewardType: GachaRewardType;
   rewardAmount: number;
+  rarity?: GachaRarity;
   unboxed: boolean;
   claimStatus: 'unclaimed' | 'pending' | 'completed';
   walletAddress?: string;

@@ -33,10 +33,25 @@ const SANDBOX_INITIAL_MACHINE = (() => {
   return Number.isInteger(raw) && raw >= 0 && raw < GACHA_MACHINE_COUNT ? raw : 0;
 })();
 
+
+// 연습실 미리보기: ?rare=gold | ?rare=rainbow 를 붙이면 각 기계 첫 상품을 레어로 표시 (보상과 무관)
+const SANDBOX_RARE = (() => {
+  try {
+    const r = new URLSearchParams(window.location.search).get('rare');
+    return r === 'gold' || r === 'rainbow' ? r : null;
+  } catch {
+    return null;
+  }
+})();
+function withSandboxRare<T extends { rarity?: 'gold' | 'rainbow' }>(items: T[]): T[] {
+  if (SANDBOX_RARE && items.length > 0) items[0] = { ...items[0], rarity: SANDBOX_RARE };
+  return items;
+}
+
 export default function SandboxApp() {
   const [machineIndex, setMachineIndex] = useState(SANDBOX_INITIAL_MACHINE);
   const [machineItems, setMachineItems] = useState<GachaBoxItem[][]>(() =>
-    Array.from({ length: GACHA_MACHINE_COUNT }, (_, idx) => createSingleMachineItems(idx, Date.now() + idx))
+    Array.from({ length: GACHA_MACHINE_COUNT }, (_, idx) => withSandboxRare(createSingleMachineItems(idx, Date.now() + idx)))
   );
   const [turnSeq, setTurnSeq] = useState(0);
   const [activeTurnKey, setActiveTurnKey] = useState<string | null>(null);
@@ -113,7 +128,7 @@ export default function SandboxApp() {
     if (activeTurnKey) return;
     setMachineItems((prev) => {
       const copy = [...prev];
-      copy[machineIndex] = createSingleMachineItems(machineIndex, Date.now());
+      copy[machineIndex] = withSandboxRare(createSingleMachineItems(machineIndex, Date.now()));
       return copy;
     });
   }, [activeTurnKey, machineIndex]);

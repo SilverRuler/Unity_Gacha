@@ -190,7 +190,8 @@ public partial class CraneGame : MonoBehaviour
         barRingFriction = F(o["barRingFriction"], barRingFriction);
         massScale = F(o["massScale"], massScale);
         useComOffset = (bool?)o["useComOffset"] ?? useComOffset;
-        Time.timeScale = Mathf.Clamp(F(o["timeScale"], 1f), 0.25f, 1.5f);
+        tuneTimeScale = Mathf.Clamp(F(o["timeScale"], 1f), 0.25f, 1.5f);
+        Time.timeScale = slowMoEndReal > 0f ? tuneTimeScale * slowMoFactor : tuneTimeScale;
         var tip = PM(clawTipFriction, 0);
         foreach (var c in armColliders) if (c) c.sharedMaterial = tip;
         var ring = PM(barRingFriction, 0);
@@ -1046,6 +1047,7 @@ public partial class CraneGame : MonoBehaviour
             ApplyFigureTex(p);
         }
         prizes[p.id] = p;
+        AttachRareGlow(p, (string)it["rarity"]);
         return p;
     }
 
@@ -1528,7 +1530,9 @@ public partial class CraneGame : MonoBehaviour
             {
                 wonSet.Add(p.id);
                 OnPrizeWon();
-                if (embedded) Emit("dropped", new JObject { ["id"] = p.id, ["count"] = wonSet.Count });
+                string rarity = (string)p.rb.GetComponent<PrizeData>()?.json?["rarity"] ?? "";
+                PlayWinFx(rarity, !spectating);
+                if (embedded) Emit("dropped", new JObject { ["id"] = p.id, ["count"] = wonSet.Count, ["rarity"] = rarity });
             }
             else if (!FourProng && !nearNearTriggeredThisTurn && (phase == "releasing" || phase == "settling") && phaseTimer >= 0.22f)
             {
@@ -1584,6 +1588,8 @@ public partial class CraneGame : MonoBehaviour
     {
         if (!embedded) SoloInput();
         ApplyCamera(false);
+        UpdateRareGlows();
+        UpdateWinFx();
         if (!headRb) return;
 
         if (spectating && spectateFrame != null) ApplySpectateFrame();

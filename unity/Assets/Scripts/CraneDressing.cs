@@ -334,6 +334,7 @@ public partial class CraneGame
     /// 카메라 기본 자세(원본 프리셋) 위에 사람이 서서 보는 듯한 미세 호흡 + 충격 흔들림을 얹는다
     void ApplyCameraFeel(Vector3 pos, Quaternion rot, float fov, bool snap)
     {
+        ApplyWinPunch(ref pos, ref rot, ref fov);
         float k = snap || !camBaseInit ? 1f : Mathf.Min(1f, Time.unscaledDeltaTime * 8.5f);
         camBaseInit = true;
         camBasePos = Vector3.Lerp(camBasePos, pos, k);

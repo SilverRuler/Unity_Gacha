@@ -16,3 +16,14 @@ body,
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+/* 레어(무지개) 상품 당첨 배지: 흐르는 무지개 그라디언트 */
+@keyframes rl-rainbow-flow {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 200% 50%; }
+}
+.rl-rainbow-bg {
+  background-image: linear-gradient(90deg, #f43f5e, #f59e0b, #facc15, #34d399, #38bdf8, #a78bfa, #f472b6, #f43f5e);
+  background-size: 200% 100%;
+  animation: rl-rainbow-flow 1.6s linear infinite;
+}

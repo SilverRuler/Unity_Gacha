@@ -1105,7 +1105,7 @@ export default function App() {
                 ? ` (조기 당첨으로 미사용 가챠권 ${data.refundedTickets}장 자동 반환)`
                 : '';
             setStatusMessage(
-              `🎉 축하합니다! ${selectedMember}님이 ${data.wonRecords.map((w: GachaWinRecord) => w.boxLabel).join(', ')}을 뽑았습니다!${refundText}`
+              `🎉 축하합니다! ${selectedMember}님이 ${data.wonRecords.map((w: GachaWinRecord) => `${w.rarity === 'rainbow' ? '🌈 무지개 ' : w.rarity === 'gold' ? '✨ 황금 ' : ''}${w.boxLabel}`).join(', ')}을 뽑았습니다!${refundText}`
             );
           }
 
@@ -2246,6 +2246,11 @@ export default function App() {
                         <div className="space-y-0.5 min-w-0">
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <span className="font-black text-white">{w.member}</span>
+                            {w.rarity && (
+                              <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-black ${w.rarity === 'rainbow' ? 'rl-rainbow-bg text-white' : 'bg-yellow-400 text-slate-950'}`}>
+                                {w.rarity === 'rainbow' ? '🌈 무지개' : '✨ 황금'}
+                              </span>
+                            )}
                             <span className="text-slate-300">· {w.boxLabel}</span>
                             {w.createdAt ? (
                               <span className="text-[10px] text-slate-400 font-mono">

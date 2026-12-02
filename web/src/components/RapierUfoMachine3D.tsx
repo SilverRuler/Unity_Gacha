@@ -534,7 +534,7 @@ interface GachaLiveFrame {
     position: [number, number, number];
     quaternion: [number, number, number, number];
   }>;
-  effect?: 'start' | 'balance_catch' | 'extreme_drr' | 'near_near' | 'finish_win' | 'strong_grip' | null;
+  effect?: 'start' | 'balance_catch' | 'extreme_drr' | 'near_near' | 'finish_win' | 'finish_win_gold' | 'finish_win_rainbow' | 'strong_grip' | null;
   effectSeq?: number;
   ts: number;
 }
@@ -854,6 +854,9 @@ const G_ARM = 1 << 4;
 /** 피규어 ↑ 이동이 안쪽 끝에 닿은 뒤 손을 떼지 않을 때 자동 하강까지의 대기(초) — Unity 와 동일 */
 const UP_LIMIT_AUTO_DROP_SEC = 3;
 
+/** 레어 상품 보상 배수 (서버 GACHA_RARITY_TABLE 과 동일) */
+export const RARITY_MULTIPLIER = { gold: 2, rainbow: 5 } as const;
+
 const makeGroup = (membership: number, filter: number) =>
   ((membership & 0xffff) << 16) | (filter & 0xffff);
 
@@ -917,6 +920,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
   const [showStartPopup, setShowStartPopup] = useState(false);
   const [showNearNear, setShowNearNear] = useState(false);
   const [showFinishWin, setShowFinishWin] = useState(false);
+  const [finishRarity, setFinishRarity] = useState<'' | 'gold' | 'rainbow'>('');
   const [showStrongGrip, setShowStrongGrip] = useState(false);
   const [spectateLiveActive, setSpectateLiveActive] = useState(false);
   const [spectatePhase, setSpectatePhase] = useState<string>('');
@@ -2178,13 +2182,18 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
     }
   }, []);
 
-  const triggerFinishWin = useCallback(() => {
+  const triggerFinishWin = useCallback((rarity?: string) => {
+    const r = rarity === 'gold' || rarity === 'rainbow' ? rarity : '';
+    setFinishRarity(r);
     setShowFinishWin(true);
     if (isMyTurnRef.current) {
-      liveEffectRef.current = { effect: 'finish_win', seq: liveEffectRef.current.seq + 1 };
+      liveEffectRef.current = {
+        effect: r === 'gold' ? 'finish_win_gold' : r === 'rainbow' ? 'finish_win_rainbow' : 'finish_win',
+        seq: liveEffectRef.current.seq + 1,
+      };
     }
     if (finishTimeoutRef.current) clearTimeout(finishTimeoutRef.current);
-    finishTimeoutRef.current = setTimeout(() => setShowFinishWin(false), 2000);
+    finishTimeoutRef.current = setTimeout(() => setShowFinishWin(false), r === 'rainbow' ? 3600 : r === 'gold' ? 3000 : 2000);
     if (soundEnabledRef.current) {
       const pick = Math.random() < 0.5 ? finishAudioRef.current : finish2AudioRef.current;
       try {
@@ -2244,7 +2253,12 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
             else if (!plushSpec && frame.effect === 'extreme_drr') triggerExtremeDrr();
             else if (!plushSpec && frame.effect === 'near_near') triggerNearNear();
             else if (frame.effect === 'strong_grip') triggerStrongGrip();
-            else if (frame.effect === 'finish_win') triggerFinishWin();
+            else if (frame.effect === 'finish_win' || frame.effect === 'finish_win_gold' || frame.effect === 'finish_win_rainbow') {
+              // 관전 화면: Unity 는 프레임만 따라가므로 당첨 연출(색종이·빛기둥·줌인)을 직접 재생
+              const r = frame.effect === 'finish_win_gold' ? 'gold' : frame.effect === 'finish_win_rainbow' ? 'rainbow' : '';
+              triggerFinishWin(r);
+              simControlRef.current?.playWinFx?.(r);
+            }
           }
         }
       } catch {}
@@ -2311,6 +2325,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
     prepareTurnStart: (nextItems: GachaBoxItem[]) => void;
     startDescending: () => void;
     stopDescending?: () => void;
+    playWinFx?: (rarity: string) => void;
     applyLiveTuning: (t: PhysicsTuning) => void;
     rebuildPrizesForTuning: () => void;
     updateRedBarSpacing: (halfZ: number) => void;
@@ -5794,9 +5809,29 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
 
         {showFinishWin && (
           <div className="absolute inset-0 z-30 flex items-center justify-center pointer-events-none">
-            <div className="px-7 py-3.5 rounded-2xl bg-gradient-to-r from-yellow-400 via-amber-500 to-orange-500 border-2 border-yellow-100 text-slate-950 font-black text-2xl sm:text-4xl tracking-tight shadow-[0_0_50px_rgba(251,191,36,0.95)] animate-bounce">
-              🎉 당첨!
-            </div>
+            {finishRarity === 'rainbow' ? (
+              <div className="flex flex-col items-center gap-1 animate-bounce">
+                <div className="px-7 py-3.5 rounded-2xl rl-rainbow-bg border-2 border-white text-white font-black text-2xl sm:text-4xl tracking-tight shadow-[0_0_60px_rgba(236,72,153,0.95)] [text-shadow:0_2px_6px_rgba(0,0,0,0.55)]">
+                  🌈 무지개 당첨!!
+                </div>
+                <div className="px-3 py-1 rounded-xl bg-slate-950/85 border border-fuchsia-300/70 text-fuchsia-100 font-black text-sm sm:text-base">
+                  리워드 ×{RARITY_MULTIPLIER.rainbow} 레어 상품
+                </div>
+              </div>
+            ) : finishRarity === 'gold' ? (
+              <div className="flex flex-col items-center gap-1 animate-bounce">
+                <div className="px-7 py-3.5 rounded-2xl bg-gradient-to-r from-yellow-300 via-amber-400 to-yellow-500 border-2 border-yellow-50 text-slate-950 font-black text-2xl sm:text-4xl tracking-tight shadow-[0_0_70px_rgba(250,204,21,1)]">
+                  ✨ 황금 당첨!
+                </div>
+                <div className="px-3 py-1 rounded-xl bg-slate-950/85 border border-amber-300/70 text-amber-200 font-black text-sm sm:text-base">
+                  리워드 ×{RARITY_MULTIPLIER.gold} 레어 상품
+                </div>
+              </div>
+            ) : (
+              <div className="px-7 py-3.5 rounded-2xl bg-gradient-to-r from-yellow-400 via-amber-500 to-orange-500 border-2 border-yellow-100 text-slate-950 font-black text-2xl sm:text-4xl tracking-tight shadow-[0_0_50px_rgba(251,191,36,0.95)] animate-bounce">
+                🎉 당첨!
+              </div>
+            )}
           </div>
         )}
 

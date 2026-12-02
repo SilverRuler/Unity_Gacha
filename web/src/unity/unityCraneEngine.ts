@@ -36,6 +36,7 @@ export interface UnitySimControl {
   resetClawToHome: () => void;
   prepareTurnStart: (nextItems: GachaBoxItem[]) => void;
   startDescending: () => void;
+  playWinFx: (rarity: string) => void;
   stopDescending: () => void;
   applyLiveTuning: (t: PhysicsTuning) => void;
   rebuildPrizesForTuning: () => void;
@@ -76,7 +77,7 @@ export interface UnityEngineOptions {
   setEngineReady: (v: boolean) => void;
   setEngineError: (v: string | null) => void;
   setDroppedThisTurn: (n: number) => void;
-  triggerFinishWin: () => void;
+  triggerFinishWin: (rarity?: string) => void;
   triggerBalanceCatch: () => void;
   triggerExtremeDrr: () => void;
   triggerNearNear: () => void;
@@ -475,6 +476,7 @@ function serializeItems(items: GachaBoxItem[], onFigureTex: (key: string, t: { f
         friction: spec.friction,
         com: spec.comOffset,
         isInitial: isBoxAtInitialPose(it),
+        rarity: it.rarity || null,
       };
       if (kind === 'figure') {
         const key = `${slot}|${it.label}`;
@@ -619,6 +621,8 @@ export function startUnityCraneEngine(o: UnityEngineOptions): { control: UnitySi
       console.error('[UnityCrane] SendMessage 실패', method, e);
     }
   };
+  // 연습실(sandbox)에서만: 연출 확인용 디버그 훅 (예: __aialSandboxSend('JsWinFx', 'rainbow'))
+  if (o.sandboxModeRef.current) (window as any).__aialSandboxSend = send;
   const onFigureTex = (key: string, t: { front: string; side: string }) => send('JsSetTexture', JSON.stringify({ key, ...t }));
   const items = (list: GachaBoxItem[]) => serializeItems(list, onFigureTex);
 
@@ -714,7 +718,7 @@ export function startUnityCraneEngine(o: UnityEngineOptions): { control: UnitySi
       }
       case 'dropped':
         o.setDroppedThisTurn(Number(data?.count) || 1);
-        o.triggerFinishWin();
+        o.triggerFinishWin(typeof data?.rarity === 'string' ? data.rarity : '');
         break;
       case 'live': {
         if (o.sandboxModeRef.current || livePostInFlight || !o.isMyTurnRef.current) return;
@@ -841,6 +845,7 @@ export function startUnityCraneEngine(o: UnityEngineOptions): { control: UnitySi
       send('JsPrepareTurn', items(nextItems));
     },
     startDescending: () => send('JsStartDescending'),
+    playWinFx: (rarity: string) => send('JsWinFx', rarity || ''),
     stopDescending: () => send('JsStopDescend'),
     applyLiveTuning: (t) => {
       lastTuning = t;

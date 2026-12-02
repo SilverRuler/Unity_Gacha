@@ -22,12 +22,20 @@ export const GachaWinModal: React.FC<GachaWinModalProps> = ({
   useEffect(() => {
     if (!isOpen || !winRecord) return;
 
+    const rarity = winRecord.rarity;
+    const palette =
+      rarity === 'gold'
+        ? ['#facc15', '#fde68a', '#f59e0b', '#fff7cc', '#eab308']
+        : rarity === 'rainbow'
+        ? ['#f43f5e', '#f59e0b', '#facc15', '#34d399', '#38bdf8', '#a78bfa', '#f472b6']
+        : ['#f59e0b', '#fbbf24', '#22d3ee', '#10b981', '#a855f7', '#fb7185'];
+    const boost = rarity === 'rainbow' ? 1.8 : rarity === 'gold' ? 1.4 : 1;
     const fire = (particleRatio: number, opts: Record<string, unknown>) => {
       fireSafeConfetti({
         origin: { y: 0.6 },
-        colors: ['#f59e0b', '#fbbf24', '#22d3ee', '#10b981', '#a855f7', '#fb7185'],
+        colors: palette,
         ...opts,
-        particleCount: Math.floor(140 * particleRatio),
+        particleCount: Math.floor(140 * particleRatio * boost),
       });
     };
 
@@ -59,6 +67,9 @@ export const GachaWinModal: React.FC<GachaWinModalProps> = ({
   }, [isOpen, winRecord]);
 
   if (!isOpen || !winRecord) return null;
+  const rarity = winRecord.rarity;
+  const rarityText = rarity === 'rainbow' ? '🌈 무지개 레어 당첨!!' : rarity === 'gold' ? '✨ 황금 레어 당첨!' : '';
+  const rarityMult = rarity === 'rainbow' ? 5 : rarity === 'gold' ? 2 : 1;
 
   return (
     <div
@@ -66,7 +77,13 @@ export const GachaWinModal: React.FC<GachaWinModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="bg-slate-900 border border-amber-400/60 w-full max-w-sm rounded-3xl shadow-2xl shadow-amber-500/20 overflow-hidden text-center relative"
+        className={`bg-slate-900 border w-full max-w-sm rounded-3xl shadow-2xl overflow-hidden text-center relative ${
+          rarity === 'rainbow'
+            ? 'border-fuchsia-300/80 shadow-fuchsia-500/40'
+            : rarity === 'gold'
+            ? 'border-yellow-300/90 shadow-yellow-400/40'
+            : 'border-amber-400/60 shadow-amber-500/20'
+        }`}
         onClick={(e) => e.stopPropagation()}
       >
         <button
@@ -79,7 +96,14 @@ export const GachaWinModal: React.FC<GachaWinModalProps> = ({
         </button>
 
         <div className="p-6 pt-7 space-y-4">
-          <div className="w-20 h-20 mx-auto rounded-3xl bg-gradient-to-tr from-amber-500 via-orange-500 to-rose-500 flex items-center justify-center shadow-2xl shadow-amber-500/30 animate-bounce">
+          {rarity && <div className={`absolute inset-x-0 top-0 h-1.5 ${rarity === 'rainbow' ? 'rl-rainbow-bg' : 'bg-gradient-to-r from-yellow-200 via-yellow-400 to-amber-500'}`} />}
+          <div className={`w-20 h-20 mx-auto rounded-3xl flex items-center justify-center shadow-2xl animate-bounce ${
+            rarity === 'rainbow'
+              ? 'rl-rainbow-bg shadow-fuchsia-500/40'
+              : rarity === 'gold'
+              ? 'bg-gradient-to-tr from-yellow-300 via-amber-400 to-yellow-500 shadow-yellow-400/50'
+              : 'bg-gradient-to-tr from-amber-500 via-orange-500 to-rose-500 shadow-amber-500/30'
+          }`}>
             <Trophy className="w-10 h-10 text-slate-950" />
           </div>
 
@@ -88,6 +112,11 @@ export const GachaWinModal: React.FC<GachaWinModalProps> = ({
               <Sparkles className="w-3 h-3" />
               <span>UFO 가챠 당첨!</span>
             </div>
+            {rarityText && (
+              <div className={`mx-auto w-fit px-3 py-1 rounded-xl font-black text-sm ${rarity === 'rainbow' ? 'rl-rainbow-bg text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.6)]' : 'bg-yellow-400 text-slate-950'}`}>
+                {rarityText} · 리워드 ×{rarityMult}
+              </div>
+            )}
 
             <h2 className="text-lg sm:text-xl font-black text-white leading-snug">
               <span className="text-amber-300">{winRecord.boxLabel}</span>을 뽑았습니다!
