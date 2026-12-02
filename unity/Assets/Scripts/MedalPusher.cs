@@ -15,7 +15,7 @@ public partial class CraneGame
     // ---- 치수 (Unity 좌표) ----
     const float MP_HALF_W = 1.0f;          // 옆벽 안쪽
     const float MP_FLOOR_HALF_W = 0.86f;   // 앞쪽 바닥 폭 (옆벽과의 틈 = 홈)
-    const float MP_FRONT_Z = -0.74f;       // 앞 낭떠러지 (12-03: 상품판 20% 연장, 밀판 앞 0.60→0.72)
+    const float MP_FRONT_Z = -0.99f;       // 앞 낭떠러지 (12-03: 상품판 0.60→0.72→0.97, 밀판은 그대로)
     const float MP_GUTTER_START_Z = 0.15f; // 이 z 보다 앞쪽에서만 옆 홈이 열려 있음
     const float MP_BACK_Z = 2.0f;
     const float MP_PUSHER_DEPTH = 1.3f, MP_PUSHER_H = 0.2f;
