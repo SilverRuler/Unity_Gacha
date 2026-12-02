@@ -63,7 +63,7 @@ export function MedalPusherStage({ selectedMember, selectedMemberTickets, sandbo
   const [medals, setMedals] = useState(0);
   const [turnId, setTurnId] = useState<string | null>(null);
   const [lock, setLock] = useState<Lock>({ active: false, member: null, expiresAt: 0 });
-  const [dailyBuy, setDailyBuy] = useState<{ used: number; limit: number }>({ used: 0, limit: 5 });
+  const [dailyBuy, setDailyBuy] = useState<{ used: number; limit: number }>({ used: 0, limit: 3 });
   const [busy, setBusy] = useState(false);
   const [auto, setAuto] = useState(false);
   const [msg, setMsg] = useState<{ text: string; tone: 'info' | 'win' | 'error' } | null>(null);

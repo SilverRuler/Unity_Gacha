@@ -6088,9 +6088,9 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
       <div className="p-4 bg-gradient-to-b from-slate-900 to-slate-950 border-t border-slate-800">
         {showMedal ? (
           <div className="text-[11px] sm:text-xs text-slate-300 leading-relaxed space-y-1">
-            <p><strong className="text-amber-300">🪙 메달 푸셔 규칙</strong> · 가챠권 1장 = 메달 30개 (하루 5장까지) · 메달은 환전되지 않고 이 기기에서만 사용됩니다.</p>
+            <p><strong className="text-amber-300">🪙 메달 푸셔 규칙</strong> · 가챠권 1장 = 메달 30개 (하루 3장까지) · 메달은 환전되지 않고 이 기기에서만 사용됩니다.</p>
             <p>좌우로 움직이는 투입기에서 <strong className="text-white">[투입]</strong>(또는 스페이스바)으로 메달을 떨어뜨리면 밀판이 더미를 밀어냅니다. 앞으로 떨어진 메달은 다시 내 메달, 옆 홈으로 빠지면 사라집니다.</p>
-            <p><strong className="text-yellow-200">포켓몬 캡슐</strong>을 앞으로 떨어뜨리면 <strong className="text-amber-300">0.003 SOL</strong> 당첨! (✨ 황금 ×2 · 🌈 무지개 ×5 · 상품마다 메달 8개 이상 투입 · 하루 8회) 1명씩 이용하며, 메달 더미는 다음 사람에게 그대로 이어집니다.</p>
+            <p><strong className="text-yellow-200">포켓몬 캡슐</strong>을 앞으로 떨어뜨리면 <strong className="text-amber-300">0.001 SOL</strong> 당첨! (✨ 황금 ×2 · 🌈 무지개 ×5 · 상품마다 메달 8개 이상 투입 · 하루 8회) 1명씩 이용하며, 메달 더미는 다음 사람에게 그대로 이어집니다.</p>
           </div>
         ) : showPachinko ? (
           <div className="flex flex-col gap-2">

@@ -3023,7 +3023,7 @@ export default function App() {
                       <p className="flex items-start gap-2">
                         <Coins className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
                         <span>
-                          <strong className="text-amber-300">🪙 신규 미니게임 메달 푸셔 오픈!</strong> 상단 탭의 <strong className="text-white">[메달 푸셔]</strong>에서 가챠권 1장으로 메달 30개를 사서 떨어뜨리면, 움직이는 밀판이 메달 더미를 밀어냅니다. 앞으로 떨어진 메달은 다시 내 것이 되고, 포켓몬 캡슐을 떨어뜨리면 <strong className="text-emerald-300">0.003 SOL</strong> 당첨(레어 ×2/×5)! 메달 더미는 다음 사람에게 그대로 이어집니다.
+                          <strong className="text-amber-300">🪙 신규 미니게임 메달 푸셔 오픈!</strong> 상단 탭의 <strong className="text-white">[메달 푸셔]</strong>에서 가챠권 1장으로 메달 30개를 사서(하루 3장까지) 떨어뜨리면, 움직이는 밀판이 메달 더미를 밀어냅니다. 앞으로 떨어진 메달은 다시 내 것이 되고, 포켓몬 캡슐을 떨어뜨리면 <strong className="text-emerald-300">0.001 SOL</strong> 당첨(레어 ×2/×5)! 메달 더미는 다음 사람에게 그대로 이어집니다.
                         </span>
                       </p>
                       <p className="flex items-start gap-2">
