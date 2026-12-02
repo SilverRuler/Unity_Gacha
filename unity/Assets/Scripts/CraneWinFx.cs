@@ -23,7 +23,9 @@ public partial class CraneGame
 
     Transform FxRoot()
     {
-        if (!fxRoot) { fxRoot = new GameObject("Win FX").transform; fxRoot.SetParent(stageRoot, false); }
+        var host = medalMode && medalRoot ? medalRoot : stageRoot;
+        if (!fxRoot) { fxRoot = new GameObject("Win FX").transform; fxRoot.SetParent(host, false); }
+        else if (fxRoot.parent != host) fxRoot.SetParent(host, false);
         return fxRoot;
     }
 
@@ -94,7 +96,7 @@ public partial class CraneGame
         for (int gi = rareGlows.Count - 1; gi >= 0; gi--)
         {
             var g = rareGlows[gi];
-            if (g.p == null || !g.p.rb || !prizes.ContainsKey(g.p.id))
+            if (g.p == null || !g.p.rb || (!prizes.ContainsKey(g.p.id) && !medalPrizes.ContainsKey(g.p.id)))
             {
                 if (g.light) Destroy(g.light.gameObject);
                 foreach (var s in g.sparks) if (s) Destroy(s.gameObject);
@@ -143,7 +145,7 @@ public partial class CraneGame
     float camPunch, camPunchTarget; Vector3 camPunchPos;
     Transform winBeam; Material winBeamMat; float winBeamStart = -1f, winBeamDur; string winBeamRarity;
 
-    Vector3 ChuteFxPosU() => R(new Vector3(IsFigureChuteX(), IsPusher ? 0.75f : IsPlush ? 0.6f : 0.35f, IsFigureChuteZ()));
+    Vector3 ChuteFxPosU() => fxOriginOverride ?? R(new Vector3(IsFigureChuteX(), IsPusher ? 0.75f : IsPlush ? 0.6f : 0.35f, IsFigureChuteZ()));
 
     /// 당첨 연출 실행. localPlay=true 면 본인 플레이(슬로모션 포함), false 면 관전 화면.
     void PlayWinFx(string rarity, bool localPlay)

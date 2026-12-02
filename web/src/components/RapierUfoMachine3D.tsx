@@ -70,6 +70,7 @@ import {
 } from '@/constants/prizes';
 import { isPrizeSpanningRedAndBlueBar } from '@/lib/gachaEffects';
 import { PachinkoBoard, PachinkoBoardHandle } from '@/components/PachinkoBoard';
+import { MedalPusherStage } from '@/components/MedalPusherStage';
 import { GACHA2_MODE, isUnityMachine, startUnityCraneEngine } from '@/unity/unityCraneEngine';
 import { CapsuleMachine, JankenCabinet, ROULETTE_SPIN_MS, RouletteCabinet, SlotCabinet } from './ArcadeMinigames';
 
@@ -1531,6 +1532,11 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
 
   // 파친코 전용 상태 — 가챠권 1장 = 쇠구슬 10개, 스타트 챠카 진입 시 서버가 릴/당첨 판정
   const [showPachinko, setShowPachinko] = useState(false);
+  const [showMedal, setShowMedal] = useState(false);
+  // 다른 미니게임이 켜지면 메달 푸셔는 닫힌다
+  useEffect(() => {
+    if (showSlotMachine || showJanken || showPachinko || showRoulette) setShowMedal(false);
+  }, [showSlotMachine, showJanken, showPachinko, showRoulette]);
   // 쇠구슬 보유량은 MongoDB(gacha_tickets.pachinkoBalls)에 영구 저장되는 값이 기준(authoritative).
   // 로컬 state는 즉각적인 UI 반응을 위한 캐시일 뿐이며, 서버 응답/폴링(pachinkoBallsFromServer)이
   // 올 때마다 그 값으로 덮어써 동기화한다 — 재접속/재배포에도 보유량이 사라지지 않음.
@@ -2404,7 +2410,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
   // 미니게임(777/짱켄맨/파친코) 활성 여부. 아래 Three.js 셋업 useEffect의 의존성에 반드시 포함되어야 한다.
   // 미니게임으로 전환되면 크레인 스테이지(mountRef)가 언마운트되므로 렌더러를 정리(cleanup)해야 하고,
   // 다시 크레인으로 돌아오면 새로 생성된 div에 캔버스를 다시 붙이기 위해 effect가 재실행되어야 한다.
-  const isMiniGameActive = showSlotMachine || showJanken || showPachinko || showRoulette;
+  const isMiniGameActive = showSlotMachine || showJanken || showPachinko || showRoulette || showMedal;
   // 개별 미니게임 운영 중단(점검중) 여부 — 기존 피규어/인형/밀판 중단과 동일한 방식으로,
   // 탭 자체는 그대로 눌리고(disabled 아님) 게임 화면 안에 점검중 오버레이가 뜬다.
   // 전 기기 운영 중단과 동일하게 관리자 포함 누구에게나 즉시 화면이 가려져야, 중단 여부를
@@ -4734,6 +4740,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
     setShowSlotMachine(false);
     setShowJanken(false);
     setShowPachinko(false);
+                  setShowMedal(false);
     setShowRoulette(false);
     setSpectateWaiting(false);
     setIsSpectatePickerOpen(false);
@@ -4758,6 +4765,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
     setShowSlotMachine(false);
     setShowJanken(false);
     setShowPachinko(false);
+                  setShowMedal(false);
     setShowRoulette(false);
     if (live.length === 1) onSelectMachine?.(live[0]);
     else setIsSpectatePickerOpen(true);
@@ -4767,8 +4775,8 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
     setSpectateWaiting(false);
   }, [machineIndex]);
   useEffect(() => {
-    if (showSlotMachine || showJanken || showPachinko || showRoulette) setSpectateWaiting(false);
-  }, [showSlotMachine, showJanken, showPachinko, showRoulette]);
+    if (showSlotMachine || showJanken || showPachinko || showRoulette || showMedal) setSpectateWaiting(false);
+  }, [showSlotMachine, showJanken, showPachinko, showRoulette, showMedal]);
 
   // 피규어 → / ↑ 버튼: "누르고 있는 동안만" 이동.
   // - 포인터 캡처로 손가락/커서가 버튼 밖으로 살짝 벗어나도(버튼이 눌림 효과로 줄어드는 경우 포함) 떼기로 보지 않는다.
@@ -5077,6 +5085,10 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-500/15 border border-rose-400/50 text-rose-100 text-[11px] font-black shrink-0">
                 🎡 룰렛
               </span>
+            ) : showMedal ? (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/50 text-amber-100 text-[11px] font-black shrink-0">
+                🪙 메달 푸셔 <span className="text-slate-300 font-bold hidden sm:inline">· 메달로 캡슐을 밀어 떨어뜨리세요!</span>
+              </span>
             ) : (
               <>
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-[11px] font-black shrink-0">
@@ -5129,6 +5141,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
             setShowSlotMachine(false);
             setShowJanken(false);
             setShowPachinko(false);
+                  setShowMedal(false);
             setShowRoulette(false);
             setActiveCategory(cat);
             if (cat !== 'all' && getMachineCategory(machineIndex) !== cat) {
@@ -5153,7 +5166,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
                 ] as const
               ).map((tab) => {
                 const isCatActive =
-                  !showSlotMachine && !showJanken && !showPachinko && !showRoulette && activeCategory === tab.key;
+                  !showSlotMachine && !showJanken && !showPachinko && !showMedal && !showRoulette && activeCategory === tab.key;
                 return (
                   <button
                     key={tab.key}
@@ -5181,6 +5194,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
                 onClick={() => {
                   setShowJanken(false);
                   setShowPachinko(false);
+                  setShowMedal(false);
                   setShowRoulette(false);
                   setShowSlotMachine((v) => !v);
                 }}
@@ -5202,6 +5216,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
                 onClick={() => {
                   setShowSlotMachine(false);
                   setShowPachinko(false);
+                  setShowMedal(false);
                   setShowRoulette(false);
                   setShowJanken((v) => !v);
                 }}
@@ -5245,6 +5260,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
                   setShowSlotMachine(false);
                   setShowJanken(false);
                   setShowPachinko(false);
+                  setShowMedal(false);
                   setShowRoulette((v) => !v);
                 }}
                 className={`inline-flex items-center gap-1 px-3 py-1 rounded-xl border text-[11px] font-black transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
@@ -5257,6 +5273,28 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
                 <span>🎡</span>
                 <span>룰렛</span>
                 <span className="text-[10px] opacity-75">(1)</span>
+              </button>
+              {/* 메달 푸셔 (룰렛 탭 우측 · Unity 물리 메달 게임) */}
+              <button
+                type="button"
+                disabled={isCraneLockedToFront}
+                onClick={() => {
+                  setShowSlotMachine(false);
+                  setShowJanken(false);
+                  setShowPachinko(false);
+                  setShowRoulette(false);
+                  setShowMedal((v) => !v);
+                }}
+                className={`inline-flex items-center gap-1 px-3 py-1 rounded-xl border text-[11px] font-black transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                  showMedal
+                    ? 'bg-amber-500/30 border-amber-300 text-amber-100 shadow-sm shadow-amber-500/30'
+                    : 'bg-slate-950/85 hover:bg-slate-800 border-slate-700/80 text-slate-400 hover:text-slate-100'
+                }`}
+                title="메달 푸셔 (가챠권 1장 = 메달 30개)"
+              >
+                <span>🪙</span>
+                <span>메달 푸셔</span>
+                <span className="text-[10px] font-black text-amber-300">NEW</span>
               </button>
               </>)}
             </div>
@@ -5308,6 +5346,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
                       setShowSlotMachine(false);
                       setShowJanken(false);
                       setShowPachinko(false);
+                  setShowMedal(false);
                       setShowRoulette(false);
                       setSpectateWaiting(true);
                       return;
@@ -5318,6 +5357,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
                       setShowSlotMachine(false);
                       setShowJanken(false);
                       setShowPachinko(false);
+                  setShowMedal(false);
                       setShowRoulette(false);
                       onSelectMachine?.(liveMachines[0].index);
                       return;
@@ -5363,7 +5403,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
                     // 777/짱켄맨/파친코 미니게임이 활성화된 동안에는 직전에 고르던 가챠판이
                     // 여전히 선택된 것처럼 보이면 안 되므로, 미니게임 표시 중엔 전부 비활성 처리
                     const isActive =
-                      !showSlotMachine && !showJanken && !showPachinko && ms.index === machineIndex;
+                      !showSlotMachine && !showJanken && !showPachinko && !showMedal && ms.index === machineIndex;
                     return (
                       <button
                         key={ms.index}
@@ -5449,8 +5489,19 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
         )}
       </div>
 
-      <div className={`relative w-full bg-[#040c14] select-none overflow-hidden ${isFocusedMode ? 'flex-1 min-h-[360px]' : showSlotMachine ? 'h-[560px] sm:h-[600px]' : showJanken ? 'h-[540px] sm:h-[600px]' : showPachinko ? 'h-[540px] sm:h-[560px]' : showRoulette ? 'h-[460px] sm:h-[500px]' : isCapsuleSlot(machineIndex) ? 'h-[560px] sm:h-[580px]' : 'h-[300px] sm:h-[450px]'}`}>
-      {showPachinko ? (
+      <div className={`relative w-full bg-[#040c14] select-none overflow-hidden ${isFocusedMode ? 'flex-1 min-h-[360px]' : showSlotMachine ? 'h-[560px] sm:h-[600px]' : showJanken ? 'h-[540px] sm:h-[600px]' : showMedal ? 'h-[520px] sm:h-[560px]' : showPachinko ? 'h-[540px] sm:h-[560px]' : showRoulette ? 'h-[460px] sm:h-[500px]' : isCapsuleSlot(machineIndex) ? 'h-[560px] sm:h-[580px]' : 'h-[300px] sm:h-[450px]'}`}>
+      {showMedal ? (
+        <div key="stage-medal" className="relative w-full h-full">
+          <MedalPusherStage
+            selectedMember={selectedMember}
+            selectedMemberTickets={selectedMemberTickets}
+            sandboxMode={sandboxMode}
+            suspended={suspendedMinigames.includes('medal' as any)}
+            playTone={playTone}
+            onPlayed={onPachinkoPlayed}
+          />
+        </div>
+      ) : showPachinko ? (
         <div key="stage-pachinko" className="relative w-full h-full flex items-center justify-center p-2 sm:p-4 bg-gradient-to-b from-[#0a1410] via-[#071008] to-[#030806] overflow-hidden">
           {isPachinkoSuspended && (
             <div className="absolute inset-0 z-40 bg-slate-950 flex flex-col items-center justify-center p-5 text-center space-y-3">
@@ -5899,7 +5950,13 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
       </div>
 
       <div className="p-4 bg-gradient-to-b from-slate-900 to-slate-950 border-t border-slate-800">
-        {showPachinko ? (
+        {showMedal ? (
+          <div className="text-[11px] sm:text-xs text-slate-300 leading-relaxed space-y-1">
+            <p><strong className="text-amber-300">🪙 메달 푸셔 규칙</strong> · 가챠권 1장 = 메달 30개 (하루 5장까지) · 메달은 환전되지 않고 이 기기에서만 사용됩니다.</p>
+            <p>좌우로 움직이는 투입기에서 <strong className="text-white">[투입]</strong>(또는 스페이스바)으로 메달을 떨어뜨리면 밀판이 더미를 밀어냅니다. 앞으로 떨어진 메달은 다시 내 메달, 옆 홈으로 빠지면 사라집니다.</p>
+            <p><strong className="text-yellow-200">포켓몬 캡슐</strong>을 앞으로 떨어뜨리면 <strong className="text-amber-300">0.003 SOL</strong> 당첨! (✨ 황금 ×2 · 🌈 무지개 ×5 · 상품마다 메달 8개 이상 투입 · 하루 8회) 1명씩 이용하며, 메달 더미는 다음 사람에게 그대로 이어집니다.</p>
+          </div>
+        ) : showPachinko ? (
           <div className="flex flex-col gap-2">
             <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
               <div className="flex items-center gap-2 flex-wrap justify-center">
@@ -6694,7 +6751,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
               {pickerItems.map((ms) => {
                 const spec = PRIZE_SPECS[ms.index];
                 const isActive =
-                  !showSlotMachine && !showJanken && !showPachinko && ms.index === machineIndex;
+                  !showSlotMachine && !showJanken && !showPachinko && !showMedal && ms.index === machineIndex;
                 const rewardSol = getBoxRewardAmount(ms.index);
                 return (
                   <button
@@ -6768,6 +6825,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
                       onClick: () => {
                         setShowJanken(false);
                         setShowPachinko(false);
+                  setShowMedal(false);
                         setShowRoulette(false);
                         setShowSlotMachine(true);
                       },
@@ -6782,6 +6840,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
                       onClick: () => {
                         setShowSlotMachine(false);
                         setShowPachinko(false);
+                  setShowMedal(false);
                         setShowRoulette(false);
                         setShowJanken(true);
                       },
@@ -6801,6 +6860,21 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
                       },
                     },
                     {
+                      key: 'medal' as const,
+                      icon: '🪙',
+                      label: '메달 푸셔',
+                      hint: '가챠권 1장 = 메달 30개',
+                      active: showMedal,
+                      suspended: suspendedMinigames.includes('medal' as any),
+                      onClick: () => {
+                        setShowSlotMachine(false);
+                        setShowJanken(false);
+                        setShowPachinko(false);
+                        setShowRoulette(false);
+                        setShowMedal(true);
+                      },
+                    },
+                    {
                       key: 'roulette' as const,
                       icon: '🎡',
                       label: '룰렛',
@@ -6811,6 +6885,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
                         setShowSlotMachine(false);
                         setShowJanken(false);
                         setShowPachinko(false);
+                  setShowMedal(false);
                         setShowRoulette(true);
                       },
                     },
@@ -6901,6 +6976,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
                           setShowSlotMachine(false);
                           setShowJanken(false);
                           setShowPachinko(false);
+                  setShowMedal(false);
                           setShowRoulette(false);
                           onSelectMachine?.(ms.index);
                           setIsSpectatePickerOpen(false);

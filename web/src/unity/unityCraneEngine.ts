@@ -507,7 +507,7 @@ function serializeItems(items: GachaBoxItem[], onFigureTex: (key: string, t: { f
 // ======================================================================
 // 페이지 전체에서 공유하는 Unity 인스턴스 1개
 // ======================================================================
-const shared: {
+export const shared: {
   instance: UnityInstance | null;
   wrap: HTMLDivElement | null;
   loading: HTMLDivElement | null;
@@ -536,7 +536,7 @@ function loadUnityLoader(src: string): Promise<void> {
   return loaderPromise;
 }
 
-function ensureShared(): HTMLDivElement {
+export function ensureShared(): HTMLDivElement {
   if (shared.wrap) return shared.wrap;
   const wrap = document.createElement('div');
   wrap.style.cssText = 'position:absolute;inset:0;';

@@ -161,6 +161,7 @@ public partial class CraneGame : MonoBehaviour
     /// {"kind","machineIndex", 프로필(redBarHalfZ...clawTipFriction), "barRingFriction","massScale","useComOffset","winSign","pushTop"}
     public void JsConfigure(string json)
     {
+        JsMedalExit();
         var o = JObject.Parse(json);
         string k = (string)o["kind"] ?? "figure";
         kind = k == "plush" ? Kind.Plush : k == "pusher" ? Kind.Pusher : Kind.Figure;
@@ -1205,6 +1206,7 @@ public partial class CraneGame : MonoBehaviour
     void FixedUpdate()
     {
         float dt = Time.fixedDeltaTime;
+        if (medalMode) { MedalFixedUpdate(dt); return; }
 
         // 밀대는 항상 왕복 (원본: 대기 중에도 커네마틱 이동)
         if (IsPusher && sliderRb)
@@ -1587,6 +1589,7 @@ public partial class CraneGame : MonoBehaviour
     void Update()
     {
         if (!embedded) SoloInput();
+        if (medalMode) { MedalUpdate(); UpdateRareGlows(); UpdateWinFx(); return; }
         ApplyCamera(false);
         UpdateRareGlows();
         UpdateWinFx();
