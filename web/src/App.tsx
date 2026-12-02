@@ -156,7 +156,9 @@ export default function App() {
   const [isLeaderboardOpen, setIsLeaderboardOpen] = useState<boolean>(false);
   const [isUfoNoticeOpen, setIsUfoNoticeOpen] = useState<boolean>(false);
   const [isPrizeInfoOpen, setIsPrizeInfoOpen] = useState<boolean>(false);
-  const [openNotice261129, setOpenNotice261129] = useState<boolean>(true);
+  const [openNotice261203, setOpenNotice261203] = useState<boolean>(true);
+  const [isUserRequestFixesOpen, setIsUserRequestFixesOpen] = useState<boolean>(false);
+  const [openNotice261129, setOpenNotice261129] = useState<boolean>(false);
   const [openNotice261127, setOpenNotice261127] = useState<boolean>(false);
   const [openNotice261126, setOpenNotice261126] = useState<boolean>(false);
   const [openNotice261125, setOpenNotice261125] = useState<boolean>(false);
@@ -350,7 +352,27 @@ export default function App() {
           setMachines([data.machine]);
         }
         setTicketsByMember(data.ticketsByMember || {});
-        setRecentWins(data.recentWins || []);
+        {
+          // SOL 당첨(gacha_wins) + 미니게임 당첨(가챠권·쇠구슬 보상) 피드를 시간순으로 합침
+          const solWins: GachaWinRecord[] = Array.isArray(data.recentWins) ? data.recentWins : [];
+          const miniWins: GachaWinRecord[] = Array.isArray(data.minigameWins)
+            ? data.minigameWins.map((w: any) => ({
+                id: String(w.id),
+                member: w.member,
+                boxId: '',
+                boxLabel: w.boxLabel,
+                colorTheme: 'cyan',
+                rewardType: 'SOL',
+                rewardAmount: 0,
+                rewardText: w.rewardText,
+                source: w.source,
+                unboxed: true,
+                claimStatus: 'completed',
+                createdAt: Number(w.createdAt) || 0,
+              }))
+            : [];
+          setRecentWins([...solWins, ...miniWins].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)));
+        }
         if (Array.isArray(data.recentLogs)) {
           if (
             typeof data.recentLogsMachineIndex !== 'number' ||
@@ -2258,18 +2280,25 @@ export default function App() {
                               </span>
                             ) : null}
                           </div>
-                          <div className="text-[11px] text-amber-300 font-mono font-bold flex items-center gap-1">
-                            <Coins className="w-3 h-3" />
-                            <span>{w.rewardAmount} SOL</span>
-                          </div>
+                          {w.rewardText ? (
+                            <div className="text-[11px] text-cyan-300 font-mono font-bold flex items-center gap-1">
+                              <Ticket className="w-3 h-3" />
+                              <span>{w.rewardText}</span>
+                            </div>
+                          ) : (
+                            <div className="text-[11px] text-amber-300 font-mono font-bold flex items-center gap-1">
+                              <Coins className="w-3 h-3" />
+                              <span>{w.rewardAmount} SOL</span>
+                            </div>
+                          )}
                         </div>
-                        <button
+                        {!w.rewardText && <button
                           type="button"
                           onClick={() => handleOpenGachaReward(w.member, false)}
                           className="px-2.5 py-1 rounded-lg bg-purple-500/15 hover:bg-purple-500/25 border border-purple-500/35 text-purple-300 font-bold text-[10px] shrink-0 cursor-pointer transition-colors"
                         >
                           리워드 현황
-                        </button>
+                        </button>}
                       </div>
                     ))}
                   </div>
@@ -2827,6 +2856,63 @@ export default function App() {
         refundedTickets={activeWinRefundedTickets}
       />
 
+      {/* 유저 요청 수정사항 팝업 (261203 공지 하단 버튼) */}
+      {isUserRequestFixesOpen && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm"
+          onClick={() => setIsUserRequestFixesOpen(false)}
+        >
+          <div
+            className="bg-slate-900 border border-violet-400/50 w-full max-w-sm rounded-3xl shadow-2xl shadow-violet-500/20 overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 bg-gradient-to-r from-violet-950/70 via-slate-900 to-slate-900 border-b border-violet-500/30 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="w-5 h-5 text-violet-300" />
+                <h3 className="text-base font-black text-white">유저 요청 수정사항</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsUserRequestFixesOpen(false)}
+                className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+                aria-label="닫기"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <ul className="p-5 space-y-2 text-sm text-slate-200">
+              {[
+                ['까치발 프레임 가림 현상', '자라관'],
+                ['밀판 집게힘 대폭 감소', '기영'],
+                ['인형뽑기 조준경 강화', '계'],
+                ['룰렛 순간이동현상', '형철'],
+                ['스탑버튼 구현', '엄엉'],
+                ['뽑기들 버튼 떼기 전에 하강 오류', '재철'],
+              ].map(([fix, who], i) => (
+                <li key={fix} className="flex items-start gap-2.5 px-3 py-2 rounded-xl bg-slate-950/80 border border-slate-800">
+                  <span className="shrink-0 w-5 h-5 rounded-full bg-violet-500/25 border border-violet-400/50 text-violet-200 text-[11px] font-black flex items-center justify-center">
+                    {i + 1}
+                  </span>
+                  <span className="flex-1 font-bold leading-snug">
+                    {fix} <span className="text-violet-300 font-black">({who})</span>
+                  </span>
+                  <span className="shrink-0 text-[10px] font-black text-emerald-300 mt-0.5">✅ 반영</span>
+                </li>
+              ))}
+            </ul>
+            <div className="px-5 pb-5">
+              <button
+                type="button"
+                onClick={() => setIsUserRequestFixesOpen(false)}
+                className="w-full py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-black text-sm cursor-pointer"
+              >
+                확인
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* UFO 공지사항 모달 */}
       {isUfoNoticeOpen && (() => {
         const boxSpecs = [
@@ -2871,7 +2957,75 @@ export default function App() {
               </div>
 
               <div className="p-5 space-y-3 overflow-y-auto text-xs sm:text-sm text-slate-200">
-                {/* 261129 공지 (최신 · 기본 펼침) */}
+                {/* 261203 공지 (최신 · 기본 펼침) */}
+                <div className="bg-slate-950/90 rounded-2xl border border-yellow-400/60 overflow-hidden transition-all shadow-[0_0_24px_rgba(250,204,21,0.12)]">
+                  <button
+                    type="button"
+                    onClick={() => setOpenNotice261203(!openNotice261203)}
+                    className="w-full px-4 py-3.5 flex items-center justify-between gap-2 text-left hover:bg-slate-900/60 transition-colors cursor-pointer"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-yellow-400/20 text-yellow-200 border border-yellow-400/50 shrink-0">
+                        📌 261203 공지
+                      </span>
+                      <span className="text-xs sm:text-sm font-bold text-white truncate">
+                        ✨ 레어 상품(황금·무지개) 등장 · 당첨 연출 대개편
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-[11px] text-slate-400 font-mono hidden sm:inline">2026-12-03</span>
+                      {openNotice261203 ? (
+                        <ChevronUp className="w-4 h-4 text-yellow-300 shrink-0" />
+                      ) : (
+                        <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+                      )}
+                    </div>
+                  </button>
+
+                  {openNotice261203 && (
+                    <div className="px-4 pb-4 pt-3 space-y-2.5 border-t border-slate-800/80 text-slate-200 leading-relaxed font-medium">
+                      <p className="flex items-start gap-2">
+                        <Sparkles className="w-4 h-4 text-yellow-300 shrink-0 mt-0.5" />
+                        <span>
+                          <strong className="text-yellow-200">레어 상품 등장!</strong> 가챠판이 새로 채워질 때(정기 리셋 10:30 · 14:00 · 23:00 / 리필)마다 확률적으로 상품 1개가 레어로 바뀝니다.
+                          {' '}<strong className="text-yellow-300">✨ 황금 상품(12%)은 리워드 ×2</strong>,{' '}
+                          <strong className="rl-rainbow-bg bg-clip-text text-transparent">🌈 무지개 상품(3%)은 리워드 ×5</strong>!
+                          레어 상품은 모서리가 빛나는 테두리와 주위를 도는 반짝이로 표시되어 한눈에 알아볼 수 있습니다.
+                        </span>
+                      </p>
+                      <p className="flex items-start gap-2">
+                        <Trophy className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                        <span>
+                          <strong className="text-amber-300">당첨 연출 대개편:</strong> 상품이 배출구로 떨어지는 순간 <strong className="text-white">슬로모션</strong>과 함께 카메라가 배출구로 다가가고,
+                          색종이가 터지며 기계 조명이 번쩍입니다. 레어 상품을 뽑으면 배출구에서 <strong className="text-yellow-200">황금빛 · 무지개빛 기둥</strong>이 솟아오르고 전용 당첨 문구가 표시됩니다.
+                        </span>
+                      </p>
+                      <p className="flex items-start gap-2">
+                        <Radio className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                        <span>
+                          <strong className="text-rose-300">관전자도 함께!</strong> 누군가 당첨되면 관전 중인 모든 사람의 화면에서도 같은 연출(색종이·빛기둥·당첨 문구)이 재생됩니다.
+                          당첨 팝업 · 최근 당첨 현황 · 기록에도 <strong className="text-yellow-300">✨ 황금</strong> / <strong className="text-fuchsia-300">🌈 무지개</strong> 배지가 붙습니다.
+                        </span>
+                      </p>
+                      <p className="flex items-start gap-2">
+                        <Info className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
+                        <span>
+                          레어 여부와 보상 배수는 서버가 결정하며, 무료 연습실(sandbox)의 레어 표시는 미리보기용으로 보상과 무관합니다.
+                        </span>
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setIsUserRequestFixesOpen(true)}
+                        className="w-full mt-1 py-2.5 rounded-xl bg-gradient-to-r from-violet-600/80 to-fuchsia-600/80 hover:from-violet-500 hover:to-fuchsia-500 border border-violet-300/50 text-white font-black text-xs sm:text-sm transition-all active:scale-[0.98] cursor-pointer inline-flex items-center justify-center gap-1.5"
+                      >
+                        <CheckCircle2 className="w-4 h-4" />
+                        유저 요청 수정사항
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* 261129 공지 (기본 접힘) */}
                 <div className="bg-slate-950/90 rounded-2xl border border-rose-500/50 overflow-hidden transition-all">
                   <button
                     type="button"

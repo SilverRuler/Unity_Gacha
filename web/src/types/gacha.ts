@@ -67,6 +67,9 @@ export interface GachaWinRecord {
   rewardType: GachaRewardType;
   rewardAmount: number;
   rarity?: GachaRarity;
+  /** 미니게임(짱켄맨·파친코·룰렛) 당첨: SOL 대신 표시할 보상 문구 (예: '가챠권 +3장') */
+  rewardText?: string;
+  source?: string;
   unboxed: boolean;
   claimStatus: 'unclaimed' | 'pending' | 'completed';
   walletAddress?: string;
