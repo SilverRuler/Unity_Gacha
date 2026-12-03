@@ -154,12 +154,20 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                       >
                         {stat.member}
                       </span>
-                      {stat.totalWins >= 3 && (
-                        <span className="inline-flex items-center text-[10px] text-orange-400 font-semibold gap-0.5">
-                          <Flame className="w-3 h-3 fill-orange-400" />
-                          {isGacha ? '가챠 고수' : '미식가'}
-                        </span>
-                      )}
+                      {isGacha
+                        ? rank <= 5 && stat.totalWins > 0 && (
+                            // 2026-12-04: 가챠 순위 칭호 (1 초고수 · 2 삽고수 · 3 고수 · 4 중수 · 5 하수)
+                            <span className="inline-flex items-center text-[10px] text-orange-400 font-semibold gap-0.5">
+                              <Flame className="w-3 h-3 fill-orange-400" />
+                              {['가챠 초고수', '가챠 삽고수', '가챠 고수', '가챠 중수', '가챠 하수'][rank - 1]}
+                            </span>
+                          )
+                        : stat.totalWins >= 3 && (
+                            <span className="inline-flex items-center text-[10px] text-orange-400 font-semibold gap-0.5">
+                              <Flame className="w-3 h-3 fill-orange-400" />
+                              미식가
+                            </span>
+                          )}
                       {viewPrev && rank <= 3 && stat.totalWins > 0 && (
                         <span className="px-1.5 py-0.5 rounded-md bg-amber-500/20 border border-amber-500/40 text-amber-200 text-[10px] font-bold">
                           🎟️ +{[30, 20, 10][rank - 1]}

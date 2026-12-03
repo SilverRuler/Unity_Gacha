@@ -139,7 +139,8 @@ export default function App() {
   // 🏛️ 3D 오락실 로비 (gacha3 · 4000 · ?lobby=1)
   const [navRequest, setNavRequest] = useState<{ kind: string; nonce: number }>({ kind: 'machine', nonce: 0 });
   const [gameView, setGameView] = useState('machine');
-  const [inLobby, setInLobby] = useState<boolean>(() => LOBBY_ENABLED && !new URLSearchParams(window.location.search).get('machine'));
+  // 2026-12-04: 가챠 페이지는 항상 로비로 먼저 진입 (?machine= 은 기계 미리 선택용으로만 사용)
+  const [inLobby, setInLobby] = useState<boolean>(() => LOBBY_ENABLED);
   const [lobbyViewers, setLobbyViewers] = useState<LobbyViewer[]>([]);
   const [medalOpenNonce, setMedalOpenNonce] = useState(0);
   // 다음 순번 예약 대기열 (가챠판별) — /api/gacha/state 폴링으로 갱신
@@ -1652,10 +1653,10 @@ export default function App() {
             <div>
               <h1 className="text-sm sm:text-lg font-black text-white flex items-center gap-1.5">
                 <Sparkles className="w-4 h-4 text-emerald-400" />
-                <span>UFO 브릿지 가챠 (Unity · SOL 리워드)</span>
+                <span>AIAL Gacha · 먀미의 짱 오락실</span>
               </h1>
               <p className="text-[10px] sm:text-xs text-slate-400">
-                12인 공유 릴레이 크레인 · Unity WebGL PhysX 120Hz 실제 물리 · 통과 시{' '}
+                크레인 17대 · 메달 푸셔 · 미니게임 · 통과 시{' '}
                 <strong className="text-amber-300">0.0001 ~ 0.001 SOL</strong> 당첨! <span className="text-slate-500">(시즌2 · 리워드 1/10)</span>
               </p>
             </div>
@@ -1676,10 +1677,10 @@ export default function App() {
               type="button"
               onClick={() => setIsUfoNoticeOpen(true)}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/50 text-cyan-300 hover:text-cyan-200 text-xs font-black transition-all shadow-sm cursor-pointer"
-              title="UFO 가챠 공지사항 보기"
+              title="가챠 공지사항 보기"
             >
               <Megaphone className="w-3.5 h-3.5 text-cyan-400" />
-              <span>UFO 공지</span>
+              <span>가챠 공지</span>
             </button>
 
             <button
@@ -3061,7 +3062,7 @@ export default function App() {
         refundedTickets={activeWinRefundedTickets}
       />
 
-      {/* UFO 공지사항 모달 (2026-12-03: 기존 공지 정리 · 가챠 시즌2 공지만) */}
+      {/* 가챠 공지사항 모달 (2026-12-03: 기존 공지 정리 · 가챠 시즌2 공지만) */}
       {isUfoNoticeOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm" onClick={() => setIsUfoNoticeOpen(false)}>
           <div className="bg-slate-900 border border-slate-700 w-full max-w-lg rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]" onClick={(e) => e.stopPropagation()}>
@@ -3071,7 +3072,7 @@ export default function App() {
                   <Megaphone className="w-5 h-5" />
                 </div>
                 <div>
-                  <h2 className="text-base font-black text-white">UFO 공지사항</h2>
+                  <h2 className="text-base font-black text-white">가챠 공지사항</h2>
                   <p className="text-[11px] text-slate-400">가챠 시즌2 안내</p>
                 </div>
               </div>
@@ -3097,9 +3098,9 @@ export default function App() {
               </div>
               <div className="bg-slate-950/90 rounded-2xl border border-yellow-400/60 overflow-hidden shadow-[0_0_24px_rgba(250,204,21,0.12)]">
                 <div className="px-4 py-3.5 flex items-center justify-between gap-2 border-b border-slate-800/80">
-                  <div className="flex items-center gap-2 min-w-0">
+                  <div className="flex items-center gap-2 min-w-0 overflow-x-auto no-scrollbar touch-pan-x">
                     <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-yellow-400/20 text-yellow-200 border border-yellow-400/50 shrink-0">📌 261203 공지</span>
-                    <span className="text-xs sm:text-sm font-bold text-white truncate">가챠 강제 시즌2 진행 안내</span>
+                    <span className="text-xs sm:text-sm font-bold text-white whitespace-nowrap shrink-0 pr-1">가챠 강제 시즌2 진행 안내</span>
                   </div>
                   <span className="text-[11px] text-slate-400 font-mono hidden sm:inline shrink-0">2026-12-03</span>
                 </div>
