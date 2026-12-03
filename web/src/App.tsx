@@ -45,8 +45,8 @@ import { MemberWinStats } from '@/types/meal';
 import { RapierUfoMachine3D, TurnFinishPayload } from '@/components/RapierUfoMachine3D';
 import ArcadeLobby, { type LobbyViewer } from '@/components/ArcadeLobby';
 
-/** 🏛️ 3D 오락실 로비: 4100 개발판에서만 (또는 ?lobby=1) */
-const LOBBY_ENABLED = typeof window !== 'undefined' && (window.location.port === '4100' || new URLSearchParams(window.location.search).has('lobby'));
+/** 🏛️ 3D 오락실 로비: oci2 4000·4100 포트에서만 (또는 ?lobby=1). gacha3 도메인은 아직 미적용 */
+const LOBBY_ENABLED = typeof window !== 'undefined' && (['4000', '4100'].includes(window.location.port) || new URLSearchParams(window.location.search).has('lobby'));
 import { GachaWinModal } from '@/components/GachaWinModal';
 import { LeaderboardModal } from '@/components/LeaderboardModal';
 import { RewardModal } from '@/components/RewardModal';

@@ -298,7 +298,7 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
         <div className="min-w-0">
           <div className="text-sm sm:text-base font-black text-white flex items-center gap-2">
             🏛️ AIAL 오락실 로비
-            <span className="text-[10px] px-2 py-0.5 rounded-full bg-violet-500/25 border border-violet-400/50 text-violet-200">BETA · 4100</span>
+            <span className="text-[10px] px-2 py-0.5 rounded-full bg-violet-500/25 border border-violet-400/50 text-violet-200">BETA</span>
           </div>
           <div className="text-[11px] text-slate-400 truncate">기계를 눌러 들어가세요 · 드래그 회전 · 휠/핀치 확대 · 우클릭(두 손가락) 이동</div>
         </div>
