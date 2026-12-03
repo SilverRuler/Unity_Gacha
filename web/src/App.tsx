@@ -43,6 +43,10 @@ import { getDefaultTuningForMachine } from '@/constants/prizes';
 import { GachaMachineState, GachaReservationView, GachaTicketBalance, GachaWinRecord } from '@/types/gacha';
 import { MemberWinStats } from '@/types/meal';
 import { RapierUfoMachine3D, TurnFinishPayload } from '@/components/RapierUfoMachine3D';
+import ArcadeLobby, { type LobbyViewer } from '@/components/ArcadeLobby';
+
+/** 🏛️ 3D 오락실 로비: 4100 개발판에서만 (또는 ?lobby=1) */
+const LOBBY_ENABLED = typeof window !== 'undefined' && (window.location.port === '4100' || new URLSearchParams(window.location.search).has('lobby'));
 import { GachaWinModal } from '@/components/GachaWinModal';
 import { LeaderboardModal } from '@/components/LeaderboardModal';
 import { RewardModal } from '@/components/RewardModal';
@@ -107,6 +111,10 @@ export default function App() {
   const [authChecked, setAuthChecked] = useState<boolean>(false);
 
   const [machines, setMachines] = useState<GachaMachineState[]>([]);
+  // 🏛️ 3D 오락실 로비 (4100 개발판 또는 ?lobby=1)
+  const [inLobby, setInLobby] = useState<boolean>(() => LOBBY_ENABLED && !new URLSearchParams(window.location.search).get('machine'));
+  const [lobbyViewers, setLobbyViewers] = useState<LobbyViewer[]>([]);
+  const [medalOpenNonce, setMedalOpenNonce] = useState(0);
   // 다음 순번 예약 대기열 (가챠판별) — /api/gacha/state 폴링으로 갱신
   const [reservations, setReservations] = useState<Record<number, GachaReservationView>>({});
   const [isReserving, setIsReserving] = useState(false);
@@ -288,14 +296,16 @@ export default function App() {
     member: selectedMember,
     machineIndex: selectedMachineIndex,
     playing: false,
+    lobby: inLobby,
   });
   useEffect(() => {
     presenceMetaRef.current = {
       member: selectedMember,
       machineIndex: selectedMachineIndex,
       playing: Boolean(activeTurnId),
+      lobby: inLobby,
     };
-  }, [selectedMember, selectedMachineIndex, activeTurnId]);
+  }, [selectedMember, selectedMachineIndex, activeTurnId, inLobby]);
 
   const fetchState = useCallback(async () => {
     const reqSeq = ++fetchSeqRef.current;
@@ -303,7 +313,7 @@ export default function App() {
       const meta = presenceMetaRef.current;
       const qs = new URLSearchParams({
         _t: String(Date.now()),
-        engine: 'Unity',
+        engine: meta.lobby ? 'Lobby' : 'Unity',
         machine: String(meta.machineIndex),
         member: meta.member || '',
         playing: meta.playing ? '1' : '0',
@@ -318,6 +328,7 @@ export default function App() {
         if (typeof data.activeUsersCount === 'number') {
           setActiveUsersCount(data.activeUsersCount);
         }
+        if (Array.isArray(data.viewers)) setLobbyViewers(data.viewers as LobbyViewer[]);
         if (data.machineOps && typeof data.machineOps.suspended === 'boolean') {
           setIsMachineSuspended(data.machineOps.suspended);
           setSuspendedMachines(
@@ -2120,8 +2131,39 @@ export default function App() {
           );
         })()}
 
+        {LOBBY_ENABLED && !inLobby && (
+          <div className="flex justify-end -mb-2">
+            <button
+              type="button"
+              disabled={Boolean(activeTurnId) || isFinishing}
+              onClick={() => { setInLobby(true); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-violet-600/25 hover:bg-violet-600/40 border border-violet-400/60 text-violet-100 text-xs font-black cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              title={activeTurnId ? '플레이 중에는 로비로 갈 수 없어요' : '3D 오락실 로비로'}
+            >
+              🏛️ 로비로 나가기
+            </button>
+          </div>
+        )}
+
         {/* 2. Rapier3D 3D UFO 크레인 머신 (캡슐토이 포함, 내부에서 분기) */}
+        {inLobby ? (
+          <ArcadeLobby
+            machines={machines}
+            reservations={reservations}
+            viewers={lobbyViewers}
+            suspendedMachines={suspendedMachines}
+            allSuspended={isMachineSuspended}
+            serverClockOffset={serverClockOffset}
+            selectedMember={selectedMember}
+            onEnter={(key) => {
+              if (key === 'medal') setMedalOpenNonce((n) => n + 1);
+              else handleSelectMachine(Number(key));
+              setInLobby(false);
+            }}
+          />
+        ) : (
         <RapierUfoMachine3D
+          openMedalNonce={medalOpenNonce}
           items={machine?.items || []}
           tuning={getDefaultTuningForMachine(selectedMachineIndex)}
           isMyTurn={Boolean(activeTurnId) && !isFinishing && !pendingNextTurnKey}
@@ -2192,6 +2234,7 @@ export default function App() {
             fetchState();
           }}
         />
+        )}
           </>
         )}
 
@@ -2982,7 +3025,7 @@ export default function App() {
                         📌 261203 공지
                       </span>
                       <span className="text-xs sm:text-sm font-bold text-white truncate">
-                        ✨ 레어 상품 등장 · 당첨 연출 대개편 · 🪙 메달 푸셔 오픈
+                        ✨ 레어 상품 · 당첨 연출 · 🪙 메달 푸셔 · 🌀 회전판/기믹 크레인
                       </span>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
@@ -3024,6 +3067,14 @@ export default function App() {
                         <Coins className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
                         <span>
                           <strong className="text-amber-300">🪙 신규 미니게임 메달 푸셔 오픈!</strong> 상단 탭의 <strong className="text-white">[메달 푸셔]</strong>에서 가챠권 1장으로 메달 30개를 사서(하루 3장까지) 떨어뜨리면, 움직이는 밀판이 메달 더미를 밀어냅니다. 앞으로 떨어진 메달은 다시 내 것이 되고, 포켓몬 캡슐을 떨어뜨리면 <strong className="text-emerald-300">0.001 SOL</strong> 당첨(레어 ×2/×5)! 뽑힌 캡슐은 정기 리필 시각(10:30 · 14:00 · 23:00)에 다시 채워지고, 메달 더미는 다음 사람에게 그대로 이어집니다.
+                        </span>
+                      </p>
+                      <p className="flex items-start gap-2">
+                        <Sparkles className="w-4 h-4 text-violet-300 shrink-0 mt-0.5" />
+                        <span>
+                          <strong className="text-violet-300">🌀 신규 기계 2대 추가!</strong> 상단 <strong className="text-white">[회전판·기믹 NEW]</strong> 탭에서 플레이할 수 있습니다.{' '}
+                          <strong className="text-white">#16 회전판 크레인</strong>은 바닥 원판이 천천히 돌아가서, 인형이 집게 아래로 돌아오는 타이밍을 노려야 합니다.{' '}
+                          <strong className="text-white">#17 기믹 크레인</strong>에는 무거운 강철 상자 · 미끄러운 얼음 상자 · 굴러가는 공 · 2단으로 쌓인 탑 블록이 있어 상품마다 공략법이 다릅니다. (각 <strong className="text-emerald-300">0.002 SOL</strong>, 레어 ×2/×5)
                         </span>
                       </p>
                       <p className="flex items-start gap-2">

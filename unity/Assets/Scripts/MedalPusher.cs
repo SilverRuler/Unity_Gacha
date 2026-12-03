@@ -58,6 +58,7 @@ public partial class CraneGame
         var o = string.IsNullOrEmpty(json) ? new JObject() : JObject.Parse(json);
         mpAssetBase = (string)o["base"] ?? "";
         mpBackboardUrl = (string)o["backboard"];
+        JsLobbyExit();
         MedalTeardown();
         medalMode = true;
         medalRunning = false;

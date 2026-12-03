@@ -104,6 +104,8 @@ export interface TurnFinishPayload {
 }
 
 interface RapierUfoMachine3DProps {
+  /** 🏛️ 로비에서 메달 푸셔를 골랐을 때 증가 → 메달 푸셔 탭을 연다 */
+  openMedalNonce?: number;
   items: GachaBoxItem[];
   isMyTurn: boolean;
   lockedByOther: string | null;
@@ -864,6 +866,7 @@ const makeGroup = (membership: number, filter: number) =>
   ((membership & 0xffff) << 16) | (filter & 0xffff);
 
 export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
+  openMedalNonce = 0,
   items,
   isMyTurn,
   lockedByOther,
@@ -2460,6 +2463,16 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
     window.addEventListener('aial-play-replay', onReq);
     return () => window.removeEventListener('aial-play-replay', onReq);
   }, [onSelectMachine, stopReplay]);
+
+  // 🏛️ 로비에서 메달 푸셔를 골라 들어온 경우
+  useEffect(() => {
+    if (!openMedalNonce) return;
+    setShowSlotMachine(false);
+    setShowJanken(false);
+    setShowPachinko(false);
+    setShowRoulette(false);
+    setShowMedal(true);
+  }, [openMedalNonce]);
   const startReplayPlayback = useCallback(() => {
     const rep = pendingReplayRef.current;
     if (!rep || machineIndexRef.current !== rep.machineIndex || !simControlRef.current?.loadReplayItems) return;
