@@ -3080,6 +3080,21 @@ export default function App() {
               </button>
             </div>
             <div className="p-5 space-y-3 overflow-y-auto text-xs sm:text-sm text-slate-200">
+              {/* 가챠판 리필 시간 (서버 정기 스케줄: lib/gachaServer.ts — KST 10:30 · 14:00 · 23:00) */}
+              <div className="bg-slate-950/90 rounded-2xl border border-cyan-400/50 px-4 py-3.5">
+                <div className="flex items-center gap-2 mb-2">
+                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-cyan-400/15 text-cyan-200 border border-cyan-400/50 shrink-0">⏰ 가챠판 리필 시간</span>
+                  <span className="text-[11px] text-slate-400">매일 · 한국 시간</span>
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  {['10:30', '14:00', '23:00'].map((t) => (
+                    <div key={t} className="rounded-xl bg-cyan-500/10 border border-cyan-400/30 py-2 text-center text-base sm:text-lg font-black text-cyan-100 font-mono">{t}</div>
+                  ))}
+                </div>
+                <p className="mt-2 text-[11px] text-slate-400 leading-relaxed">
+                  전 가챠판 상품이 처음 배치로 재정렬되고 빈 자리가 채워집니다. (메달 푸셔 캡슐도 같은 시간에 리필 · 리필 직전 몇 초 동안은 가챠 시작이 잠시 막힙니다)
+                </p>
+              </div>
               <div className="bg-slate-950/90 rounded-2xl border border-yellow-400/60 overflow-hidden shadow-[0_0_24px_rgba(250,204,21,0.12)]">
                 <div className="px-4 py-3.5 flex items-center justify-between gap-2 border-b border-slate-800/80">
                   <div className="flex items-center gap-2 min-w-0">
