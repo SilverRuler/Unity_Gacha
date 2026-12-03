@@ -714,7 +714,7 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
         )}
 
         {/* 카메라 버튼 */}
-        <div className="absolute right-2 top-2 z-20 flex flex-col gap-1.5">
+        <div className="absolute right-2 top-1/2 -translate-y-1/2 z-20 flex flex-col gap-1.5">
           {[
             { t: '＋', k: '확대 (=)', f: () => ctrlRef.current?.cam(0, 0, 0.8, 0, 0) },
             { t: '－', k: '축소 (-)', f: () => ctrlRef.current?.cam(0, 0, 1.25, 0, 0) },
