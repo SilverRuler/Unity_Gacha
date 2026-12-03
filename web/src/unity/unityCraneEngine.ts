@@ -19,13 +19,24 @@ import {
   isCapsuleSlot,
   isPlushSlot,
   isPusherSlot,
+  isTurntableSlot,
+  isGimmickSlot,
+  getItemDimensions,
+  getTurntableSkinSlot,
+  getGimmickSeat,
+  GACHA_MACHINE_COUNT,
+  TURNTABLE_CENTER_X,
+  TURNTABLE_CENTER_Z,
+  TURNTABLE_RADIUS,
+  TURNTABLE_TOP_Y,
+  TURNTABLE_SPEED,
 } from '../constants/gacha';
 
 /** RapierUfoMachine3D 내부의 GachaLiveFrame 과 호환되는 느슨한 타입 */
 type GachaLiveFrame = { effect?: any } & Record<string, any>;
 
-/** Unity 로 도는 가챠판: 캡슐토이(#15, 2D 연출)를 제외한 피규어·인형·밀판 전부 */
-export const isUnityMachine = (idx: number) => Number.isInteger(idx) && idx >= 0 && idx < 14 && !isCapsuleSlot(idx);
+/** Unity 로 도는 가챠판: 캡슐토이(#15, 2D 연출)를 제외한 피규어·인형·밀판·회전판·기믹 전부 */
+export const isUnityMachine = (idx: number) => Number.isInteger(idx) && idx >= 0 && idx < GACHA_MACHINE_COUNT && !isCapsuleSlot(idx);
 /** gacha2 전용 빌드: 미니게임(777/가위바위보/파친코/룰렛) 버튼 숨김 */
 export const GACHA2_MODE = false;
 
@@ -265,7 +276,7 @@ function drawPushTop(): string {
 // ======================================================================
 type CabinetKind = 'figure' | 'plush' | 'pusher';
 const cabinetArt = new Map<string, Promise<[string, string]>>();
-function drawBackboard(kind: CabinetKind, title: string, accent: string): HTMLCanvasElement {
+function drawBackboard(kind: CabinetKind, title: string, accent: string, words?: [string, string]): HTMLCanvasElement {
   const c = document.createElement('canvas');
   c.width = 512;
   c.height = 640;
@@ -333,8 +344,8 @@ function drawBackboard(kind: CabinetKind, title: string, accent: string): HTMLCa
     ctx.fillText(text, 256, y);
     ctx.shadowBlur = 0;
   };
-  neon(kind === 'plush' ? 'PLUSH' : kind === 'pusher' ? 'PUSHER' : 'PRIZE', 120, 92, pal[2]);
-  neon(kind === 'plush' ? 'PARADISE' : kind === 'pusher' ? 'CHANCE!' : 'CATCHER', 215, 74, accent || pal[2]);
+  neon(words?.[0] || (kind === 'plush' ? 'PLUSH' : kind === 'pusher' ? 'PUSHER' : 'PRIZE'), 120, 92, pal[2]);
+  neon(words?.[1] || (kind === 'plush' ? 'PARADISE' : kind === 'pusher' ? 'CHANCE!' : 'CATCHER'), 215, 74, accent || pal[2]);
   ctx.font = '900 30px sans-serif';
   ctx.fillStyle = '#ffffff';
   ctx.fillText(`★ ${title} ★`, 256, 300);
@@ -464,8 +475,10 @@ function serializeItems(items: GachaBoxItem[], onFigureTex: (key: string, t: { f
   return JSON.stringify(
     items.map((it) => {
       const slot = it.slotIndex;
-      const spec = getSpec(slot);
-      const dims = getBoxDimensions(slot);
+      const seat = it.seatIndex ?? 0;
+      // 회전판: 자리별 인형 스킨(기존 인형 기계의 모델/이미지) · 기믹: 자리별 기믹 규격
+      const spec = getSpec(isTurntableSlot(slot) ? getTurntableSkinSlot(seat) : slot);
+      const dims = getItemDimensions(slot, seat);
       const kind = isPusherSlot(slot) ? 'pusher' : isPlushSlot(slot) ? 'plush' : 'figure';
       const base: Record<string, unknown> = {
         id: it.id,
@@ -494,6 +507,9 @@ function serializeItems(items: GachaBoxItem[], onFigureTex: (key: string, t: { f
         } else {
           ensureFigureTex(slot, it.label).then((t) => onFigureTex(key, t));
         }
+      } else if (kind === 'plush' && isGimmickSlot(slot)) {
+        base.gimmick = getGimmickSeat(seat).gimmick;
+        base.seat = seat;
       } else if (kind === 'plush') {
         base.img = abs(spec.imgSrc);
         base.geo = abs(spec.plushGeoSrc || '/assets/sandrone_plush_geo.json');
@@ -659,6 +675,9 @@ export function startUnityCraneEngine(o: UnityEngineOptions): { control: UnitySi
       ...tuningPayload(t),
       kind,
       machineIndex: idx,
+      turntable: isTurntableSlot(idx)
+        ? { cx: TURNTABLE_CENTER_X, cz: TURNTABLE_CENTER_Z, r: TURNTABLE_RADIUS, top: TURNTABLE_TOP_Y, speed: TURNTABLE_SPEED }
+        : null,
       winSign: kind === 'plush'
         ? drawSign('#064e3b', '#34d399', '배출구 (DROP)', '#a7f3d0')
         : kind === 'pusher'
@@ -669,7 +688,8 @@ export function startUnityCraneEngine(o: UnityEngineOptions): { control: UnitySi
     // 큰 이미지는 blob URL 로 (Unity System.Uri 는 긴 data URL 을 거부)
     const artKey = `${kind}|${idx}`;
     const art = cabinetArt.get(artKey) || Promise.all([
-      canvasToBlobUrl(drawBackboard(kind, getSpec(idx).title || 'AIAL', getSpec(idx).frontAccent || '#22d3ee')),
+      canvasToBlobUrl(drawBackboard(kind, getSpec(idx).title || 'AIAL', getSpec(idx).frontAccent || '#22d3ee',
+        isTurntableSlot(idx) ? ['SPIN &', 'CATCH!'] : isGimmickSlot(idx) ? ['GIMMICK', 'CHALLENGE'] : undefined)),
       canvasToBlobUrl(drawFloorMat(kind)),
     ]);
     cabinetArt.set(artKey, art);

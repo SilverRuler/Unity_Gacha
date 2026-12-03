@@ -49,6 +49,11 @@ public partial class CraneGame
             mn = Vector3.Min(mn, bc.center - bc.size * 0.5f);
             mx = Vector3.Max(mx, bc.center + bc.size * 0.5f);
         }
+        foreach (var sc in p.rb.GetComponents<SphereCollider>())
+        {
+            mn = Vector3.Min(mn, sc.center - Vector3.one * sc.radius);
+            mx = Vector3.Max(mx, sc.center + Vector3.one * sc.radius);
+        }
         if (mn.x > mx.x)
         {
             float r0 = PUSHER_CAPSULE_RADIUS, h0 = PUSHER_CAPSULE_HEIGHT;

@@ -116,6 +116,12 @@ export const MACHINE_PROFILES: readonly MachineProfile[] = [
   { redBarHalfZ: 0.455, outerBarHalfZ: 1.02, outerBarY: 1.06, headScale: 1.00, armLengthScale: 1.00, armSizeScale: 0.96, closeTorque: 5.0, liftTorque: 5.0, clawTipFriction: 0.88 },
   // #14 포켓몬(밀판 · 소형 캡슐 전용 4방향 스틸 집게, 2026-11-30 집게 파워 하향 + 리프트 유지힘 20%→30% 추가 하향)
   { redBarHalfZ: 0.455, outerBarHalfZ: 1.02, outerBarY: 1.06, headScale: 0.86, armLengthScale: 0.88, armSizeScale: 0.88, closeTorque: 4.3, liftTorque: 2.296, clawTipFriction: 1.05 },
+  // #15 캡슐토이(크레인 없음 · 자리 맞춤용으로 #14 값 유지)
+  { redBarHalfZ: 0.455, outerBarHalfZ: 1.02, outerBarY: 1.06, headScale: 0.86, armLengthScale: 0.88, armSizeScale: 0.88, closeTorque: 4.3, liftTorque: 2.296, clawTipFriction: 1.05 },
+  // #16 회전판 크레인 (인형용 4집게)
+  { redBarHalfZ: 0.455, outerBarHalfZ: 1.02, outerBarY: 1.06, headScale: 1.04, armLengthScale: 1.02, armSizeScale: 1.0, closeTorque: 5.0, liftTorque: 5.0, clawTipFriction: 0.92 },
+  // #17 기믹 크레인 (인형용 4집게 · 무거운/미끄러운 상품이 있어 기본 집게)
+  { redBarHalfZ: 0.455, outerBarHalfZ: 1.02, outerBarY: 1.06, headScale: 1.0, armLengthScale: 1.0, armSizeScale: 1.0, closeTorque: 5.0, liftTorque: 5.0, clawTipFriction: 0.9 },
 ] as const;
 
 export function getMachineProfile(machineIndex: number): MachineProfile {
@@ -523,6 +529,50 @@ export const PRIZE_SPECS: PrizeSpec[] = [
     d: 0.34,
     mass: 0.30,
     friction: 0.4,
+    comOffset: [0, 0, 0],
+  },
+  {
+    index: 15,
+    shortName: '16.회전판(신규)',
+    label: '회전판 크레인 #16',
+    title: 'TURNTABLE',
+    difficultyText: '난이도 7 (회전판)',
+    rewardSol: 0.002,
+    imgSrc: '/assets/turntable_thumb.svg',
+    frontAccent: '#a78bfa',
+    frontBg: '#4c1d95',
+    sideAccent: '#c4b5fd',
+    sideBg: '#2e1065',
+    isSquare: false,
+    isPlush: true,
+    strategyTip: '바닥 원판이 천천히 돌아갑니다! 인형이 집게 아래로 돌아오는 타이밍을 노려 내리고, 좌측 앞 배출구에 떨어뜨리세요. 원판 밖 구석에도 인형이 있어요.',
+    w: 0.96,
+    h: 0.44,
+    d: 1.36,
+    mass: 1.4,
+    friction: 0.6,
+    comOffset: [0, -0.03, 0.04],
+  },
+  {
+    index: 16,
+    shortName: '17.기믹(신규)',
+    label: '기믹 크레인 #17',
+    title: 'GIMMICK',
+    difficultyText: '난이도 7.5 (기믹)',
+    rewardSol: 0.002,
+    imgSrc: '/assets/gimmick_thumb.svg',
+    frontAccent: '#fbbf24',
+    frontBg: '#78350f',
+    sideAccent: '#fcd34d',
+    sideBg: '#451a03',
+    isSquare: true,
+    isPlush: true,
+    strategyTip: '무거운 강철 상자(잘 안 들림) · 미끄러운 얼음 상자(집게에서 미끄러짐) · 굴러가는 공 · 2단으로 쌓인 탑 블록! 상품마다 공략법이 다릅니다. 좌측 앞 배출구에 넣으면 GET!',
+    w: 0.52,
+    h: 0.40,
+    d: 0.52,
+    mass: 1.2,
+    friction: 0.5,
     comOffset: [0, 0, 0],
   },
 ];

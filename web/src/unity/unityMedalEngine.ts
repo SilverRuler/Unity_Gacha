@@ -1,5 +1,5 @@
 /**
- * 🪙 메달 푸셔(#16) ↔ Unity 브리지.
+ * 🪙 메달 푸셔(미니게임) ↔ Unity 브리지.
  * 크레인과 같은 Unity 인스턴스(shared)를 이 컨테이너로 옮겨 붙이고, JsMedalEnter 로 메달 기기 모드로 바꾼다.
  * 해제(dispose) 시 JsMedalExit 로 크레인 스테이지를 되돌린다.
  */

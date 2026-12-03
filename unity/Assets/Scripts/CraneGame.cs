@@ -181,6 +181,7 @@ public partial class CraneGame : MonoBehaviour
         backboardUrl = (string)o["backboard"];
         floorUrl = (string)o["floorMat"];
         spectating = false; spectateFrame = null;
+        ConfigureSpecial(o);
         Rebuild();
     }
 
@@ -237,6 +238,7 @@ public partial class CraneGame : MonoBehaviour
             p.startRotR = RQ(p.rb.rotation);
         }
         wonSet.Clear();
+        ttAimRad = 0f;
         ApplyFreeze();
     }
 
@@ -631,6 +633,7 @@ public partial class CraneGame : MonoBehaviour
             BoxCol(phys, new Vector3(g.cx, g.cy, g.cz), new Vector3(g.w / 2, g.h / 2, g.d / 2), null, 0.22f, 0, L_STAGE, "Chute Guard");
         }
         Sign(winSignUrl, new Vector3(PLUSH_CHUTE_HOME_X, -1.42f, PLUSH_CHUTE_HOME_Z), "#064e3b");
+        BuildTurntable();
     }
 
     /// MeshBasicMaterial(조명 무시) 대용: 알베도 0 + 발광 맵
@@ -975,7 +978,12 @@ public partial class CraneGame : MonoBehaviour
         var p = new Prize { id = (string)it["id"], kind = pk, slot = (int?)it["slot"] ?? 0, rb = rb, dims = dims };
         var vis = Mirror(g.transform, "Visual");
 
-        if (pk == Kind.Pusher)
+        string gimmick = (string)it["gimmick"];
+        if (pk == Kind.Plush && !string.IsNullOrEmpty(gimmick))
+        {
+            BuildGimmickPrize(g, vis, rb, gimmick, dims);
+        }
+        else if (pk == Kind.Pusher)
         {
             float r = PUSHER_CAPSULE_RADIUS, h = PUSHER_CAPSULE_HEIGHT;
             var cc = new GameObject("Capsule Collider") { layer = L_PRIZE };
@@ -1154,7 +1162,7 @@ public partial class CraneGame : MonoBehaviour
             if (!p.rb) continue;
             if (aiming && p.startRotR != default)
             {
-                var pu = R(p.startPosR); var qu = RQ(p.startRotR).normalized;
+                TtAimPose(p, out var pu, out var qu);
                 p.rb.isKinematic = true;
                 p.rb.position = pu; p.rb.rotation = qu;
                 p.rb.transform.SetPositionAndRotation(pu, qu);
@@ -1216,6 +1224,8 @@ public partial class CraneGame : MonoBehaviour
             float z = PUSHER_SLIDER_Z_BACK + (PUSHER_SLIDER_Z_FRONT - PUSHER_SLIDER_Z_BACK) * t;
             sliderRb.MovePosition(R(-1.10f, pusherSliderCenterY, z));
         }
+
+        TurntableStep(dt);
 
         if (spectating || !headRb) return;
         VerifyArmSigns();

@@ -39,6 +39,7 @@ import {
   isCapsuleSlot,
   isPlushSlot,
   isPusherSlot,
+  isGimmickSlot,
   PLUSH_CHUTE_HOME_X,
   PLUSH_CHUTE_HOME_Z,
   PLUSH_CHUTE_WALL_HEIGHT,
@@ -5247,6 +5248,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
           const plushCount = machineSummaries.filter((m) => getMachineCategory(m.index) === 'plush').length;
           const pusherCount = machineSummaries.filter((m) => getMachineCategory(m.index) === 'pusher').length;
           const capsuleCount = machineSummaries.filter((m) => getMachineCategory(m.index) === 'capsule').length;
+          const specialCount = machineSummaries.filter((m) => getMachineCategory(m.index) === 'special').length;
           const handleSelectCategory = (cat: GachaMachineCategory | 'all') => {
             setShowSlotMachine(false);
             setShowJanken(false);
@@ -5273,6 +5275,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
                   { key: 'plush' as const, label: '인형', icon: '🧸', count: plushCount, activeCls: 'bg-fuchsia-500/25 border-fuchsia-400 text-fuchsia-100 shadow-sm shadow-fuchsia-500/20' },
                   { key: 'pusher' as const, label: '밀판', icon: '⚡', count: pusherCount, activeCls: 'bg-amber-500/25 border-amber-400 text-amber-100 shadow-sm shadow-amber-500/20' },
                   { key: 'capsule' as const, label: '캡슐', icon: '🎲', count: capsuleCount, activeCls: 'bg-rose-500/25 border-rose-400 text-rose-100 shadow-sm shadow-rose-500/20' },
+                  { key: 'special' as const, label: '회전판·기믹 NEW', icon: '🌀', count: specialCount, activeCls: 'bg-violet-500/25 border-violet-400 text-violet-100 shadow-sm shadow-violet-500/20' },
                 ] as const
               ).map((tab) => {
                 const isCatActive =
@@ -5948,6 +5951,8 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
           <div className="absolute top-11 left-1/2 -translate-x-1/2 z-30 pointer-events-none px-4 py-1.5 rounded-full bg-amber-500 text-slate-950 font-black text-xs sm:text-sm shadow-lg animate-bounce">
             {isPusherSlot(machineIndex)
               ? `🎊 밀어내기 성공!! 캡슐 ${droppedThisTurn}개 획득!`
+              : isGimmickSlot(machineIndex)
+              ? `🎊 배출구 통과!! 기믹 상품 ${droppedThisTurn}개 획득!`
               : isPlushSlot(machineIndex)
               ? `🎊 배출구 통과!! 인형 ${droppedThisTurn}개 획득!`
               : '🎊 통과 성공!! 피규어 획득!'}
@@ -6866,6 +6871,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
                     { key: 'plush' as const, label: '🧸 인형' },
                     { key: 'pusher' as const, label: '⚡ 밀판' },
                     { key: 'capsule' as const, label: '🎲 캡슐' },
+                    { key: 'special' as const, label: '🌀 회전판·기믹' },
                   ] as const
                 ).map((t) => (
                   <button

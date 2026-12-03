@@ -3,7 +3,7 @@ import type { GachaTicketBalance, GachaWinRecord } from '@/types/gacha';
 import { startUnityMedalEngine, type MedalControl, type MedalField, type MedalPrizeView } from '@/unity/unityMedalEngine';
 
 /**
- * 🪙 메달 푸셔 (#16)
+ * 🪙 메달 푸셔 (미니게임)
  *  - 가챠권 1장 → 메달 30개 (서버 영구 적립, 환전 불가)
  *  - [투입] 으로 좌우로 움직이는 투입기에서 메달을 떨어뜨리면 왕복 밀판이 더미를 밀어낸다
  *  - 앞으로 떨어진 메달은 다시 내 메달 / 옆 홈으로 빠지면 소멸
