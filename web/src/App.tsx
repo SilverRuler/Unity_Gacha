@@ -26,6 +26,7 @@ import {
   Radio,
   ArrowDown,
   CheckCircle2,
+  Wallet,
 } from 'lucide-react';
 import { MEMBERS } from '@/constants/members';
 import {
@@ -43,7 +44,7 @@ import { getDefaultTuningForMachine } from '@/constants/prizes';
 import { GachaMachineState, GachaReservationView, GachaTicketBalance, GachaWinRecord } from '@/types/gacha';
 import { MemberWinStats } from '@/types/meal';
 import { RapierUfoMachine3D, TurnFinishPayload } from '@/components/RapierUfoMachine3D';
-import ArcadeLobby, { type LobbyViewer } from '@/components/ArcadeLobby';
+import ArcadeLobby, { ArcadeNavBar, type LobbyViewer } from '@/components/ArcadeLobby';
 
 /** 🔒 멤버 중복 접속 방지용 기기(브라우저) id — 같은 브라우저의 탭끼리는 같은 기기로 본다 */
 const CLIENT_ID = (() => {
@@ -64,11 +65,14 @@ const claimMemberApi = async (action: 'claim' | 'release', member: string) => {
   return (await r.json().catch(() => ({}))) as { success?: boolean; ok?: boolean; message?: string; claimedMembers?: string[] };
 };
 
-/** 🏛️ 3D 오락실 로비: gacha3(oci2)·gacha2(GCP) 도메인 + oci2 4000 포트 (또는 ?lobby=1) */
+/** 🏛️ 3D 오락실 로비: gacha3(oci2)·gacha2(GCP) 도메인 + oci2 4000 · gem 8888(시즌2 개발) 포트 (또는 ?lobby=1) */
 const LOBBY_ENABLED =
   typeof window !== 'undefined' &&
-  (['gacha3.silverruler.xyz', 'gacha2.silverruler.xyz'].includes(window.location.hostname) || window.location.port === '4000' || new URLSearchParams(window.location.search).has('lobby'));
+  (['gacha3.silverruler.xyz', 'gacha2.silverruler.xyz'].includes(window.location.hostname) ||
+    ['4000', '8888'].includes(window.location.port) ||
+    new URLSearchParams(window.location.search).has('lobby'));
 import { GachaWinModal } from '@/components/GachaWinModal';
+import { OperatorBalanceModal } from './components/OperatorBalanceModal';
 import { LeaderboardModal } from '@/components/LeaderboardModal';
 import { RewardModal } from '@/components/RewardModal';
 import { AdminLoginModal } from '@/components/AdminLoginModal';
@@ -133,6 +137,8 @@ export default function App() {
 
   const [machines, setMachines] = useState<GachaMachineState[]>([]);
   // 🏛️ 3D 오락실 로비 (gacha3 · 4000 · ?lobby=1)
+  const [navRequest, setNavRequest] = useState<{ kind: string; nonce: number }>({ kind: 'machine', nonce: 0 });
+  const [gameView, setGameView] = useState('machine');
   const [inLobby, setInLobby] = useState<boolean>(() => LOBBY_ENABLED && !new URLSearchParams(window.location.search).get('machine'));
   const [lobbyViewers, setLobbyViewers] = useState<LobbyViewer[]>([]);
   const [medalOpenNonce, setMedalOpenNonce] = useState(0);
@@ -187,15 +193,9 @@ export default function App() {
 
   const [isLeaderboardOpen, setIsLeaderboardOpen] = useState<boolean>(false);
   const [isUfoNoticeOpen, setIsUfoNoticeOpen] = useState<boolean>(false);
+  const [isWalletOpen, setIsWalletOpen] = useState<boolean>(false);
+  const [gachaSeason, setGachaSeason] = useState<{ season: number; startAt: number; prevSeasonWinStats: MemberWinStats[] } | null>(null);
   const [isPrizeInfoOpen, setIsPrizeInfoOpen] = useState<boolean>(false);
-  const [openNotice261203, setOpenNotice261203] = useState<boolean>(true);
-  const [isUserRequestFixesOpen, setIsUserRequestFixesOpen] = useState<boolean>(false);
-  const [openNotice261129, setOpenNotice261129] = useState<boolean>(false);
-  const [openNotice261127, setOpenNotice261127] = useState<boolean>(false);
-  const [openNotice261126, setOpenNotice261126] = useState<boolean>(false);
-  const [openNotice261125, setOpenNotice261125] = useState<boolean>(false);
-  const [openNotice261124, setOpenNotice261124] = useState<boolean>(false);
-  const [selectedNoticeBoxSlot, setSelectedNoticeBoxSlot] = useState<number | null>(null);
   const [isRewardModalOpen, setIsRewardModalOpen] = useState<boolean>(false);
   const [rewardInitialMember, setRewardInitialMember] = useState<string | null>(null);
   const [rewardStartApply, setRewardStartApply] = useState<boolean>(false);
@@ -244,6 +244,10 @@ export default function App() {
   const serverClockOffsetRef = useRef<number>(0);
   serverClockOffsetRef.current = serverClockOffset;
   const fetchSeqRef = useRef<number>(0);
+  // 12-03: 서버 응답이 폴링 간격(1~2초)보다 느리면 "최신 요청 응답만 반영" 규칙 때문에 모든 응답이 버려져
+  // 영원히 로딩에 머물렀다. → 이미 반영한 것보다 새 요청의 응답이면 반영하고, 응답을 기다리는 중엔 주기 폴링을 건너뛴다.
+  const appliedSeqRef = useRef<number>(0);
+  const stateInFlightRef = useRef<number>(0);
   const logsFetchSeqRef = useRef<number>(0);
   const allLogsFetchSeqRef = useRef<number>(0);
   const [isRefilling, setIsRefilling] = useState<boolean>(false);
@@ -335,6 +339,7 @@ export default function App() {
 
   const fetchState = useCallback(async () => {
     const reqSeq = ++fetchSeqRef.current;
+    stateInFlightRef.current += 1;
     try {
       const meta = presenceMetaRef.current;
       const qs = new URLSearchParams({
@@ -347,7 +352,8 @@ export default function App() {
       });
       const resp = await fetch(`/api/gacha/state?${qs.toString()}`, { cache: 'no-store' });
       const data = await resp.json();
-      if (reqSeq !== fetchSeqRef.current) return;
+      if (reqSeq < appliedSeqRef.current) return; // 이미 더 새 응답을 반영함
+      appliedSeqRef.current = reqSeq;
       if (data.success) {
         if (typeof data.serverNow === 'number') {
           setServerClockOffset(data.serverNow - Date.now());
@@ -429,6 +435,7 @@ export default function App() {
             setAllTotalLogCount(data.allTotalLogCount);
           }
         }
+        if (data.gachaSeason) setGachaSeason(data.gachaSeason);
         if (Array.isArray(data.gachaWinStats)) {
           setGachaWinStats(data.gachaWinStats);
         }
@@ -449,6 +456,8 @@ export default function App() {
     } catch (e) {
       console.warn('Failed to fetch gacha state:', e);
       setStateLoaded(true);
+    } finally {
+      stateInFlightRef.current = Math.max(0, stateInFlightRef.current - 1);
     }
   }, []);
 
@@ -856,6 +865,7 @@ export default function App() {
     if (activeTurnId || isStarting || isFinishing) return;
     const intervalMs = lockedByOther ? 1000 : 2000;
     const timer = setInterval(() => {
+      if (stateInFlightRef.current > 0) return; // 앞 요청이 아직 안 끝남 (서버가 느릴 때 요청이 쌓이지 않게)
       fetchState();
     }, intervalMs);
     return () => clearInterval(timer);
@@ -1109,6 +1119,7 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           member: selectedMember,
+          cid: CLIENT_ID,
           playCount: requestedPlayCount,
           machineIndex: selectedMachineIndex,
         }),
@@ -1194,6 +1205,7 @@ export default function App() {
           body: JSON.stringify({
             turnId,
             member: selectedMember,
+            cid: CLIENT_ID,
             machineIndex: selectedMachineIndex,
             updatedItems: payload.updatedItems,
             wonItemIds: payload.wonItemIds,
@@ -1644,7 +1656,7 @@ export default function App() {
               </h1>
               <p className="text-[10px] sm:text-xs text-slate-400">
                 12인 공유 릴레이 크레인 · Unity WebGL PhysX 120Hz 실제 물리 · 통과 시{' '}
-                <strong className="text-amber-300">0.003 ~ 0.01 SOL</strong> 당첨!
+                <strong className="text-amber-300">0.0001 ~ 0.001 SOL</strong> 당첨! <span className="text-slate-500">(시즌2 · 리워드 1/10)</span>
               </p>
             </div>
           </div>
@@ -1668,6 +1680,16 @@ export default function App() {
             >
               <Megaphone className="w-3.5 h-3.5 text-cyan-400" />
               <span>UFO 공지</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsWalletOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/50 text-emerald-300 hover:text-emerald-200 text-xs font-black transition-all shadow-sm cursor-pointer"
+              title="가챠 운영자 지갑 잔고 (SOL)"
+            >
+              <Wallet className="w-3.5 h-3.5 text-emerald-400" />
+              <span>운영자 지갑 (잔고)</span>
             </button>
 
             <button
@@ -2220,6 +2242,30 @@ export default function App() {
         })()}
 
         {LOBBY_ENABLED && !inLobby && (
+          <ArcadeNavBar
+            machines={machines}
+            reservations={reservations}
+            viewers={lobbyViewers}
+            suspendedMachines={suspendedMachines}
+            allSuspended={isMachineSuspended}
+            medalSuspended={suspendedMinigames.includes('medal')}
+            serverClockOffset={serverClockOffset}
+            selectedMember={selectedMember}
+            clientId={CLIENT_ID}
+            getAdminCreds={getAdminCreds}
+            activeKey={gameView === 'machine' ? String(selectedMachineIndex) : gameView}
+            locked={Boolean(activeTurnId) || isFinishing}
+            onPick={(key) => {
+              if (/^\d+$/.test(key)) {
+                if (Number(key) !== selectedMachineIndex) handleSelectMachine(Number(key));
+                setNavRequest((r) => ({ kind: 'machine', nonce: r.nonce + 1 }));
+              } else {
+                setNavRequest((r) => ({ kind: key, nonce: r.nonce + 1 }));
+              }
+            }}
+          />
+        )}
+        {LOBBY_ENABLED && !inLobby && (
           <div className="flex justify-end -mb-2">
             <button
               type="button"
@@ -2241,8 +2287,11 @@ export default function App() {
             viewers={lobbyViewers}
             suspendedMachines={suspendedMachines}
             allSuspended={isMachineSuspended}
+            medalSuspended={suspendedMinigames.includes('medal')}
             serverClockOffset={serverClockOffset}
             selectedMember={selectedMember}
+            clientId={CLIENT_ID}
+            getAdminCreds={getAdminCreds}
             onEnter={(key) => {
               if (key === 'medal') setMedalOpenNonce((n) => n + 1);
               else handleSelectMachine(Number(key));
@@ -2252,6 +2301,10 @@ export default function App() {
         ) : (
         <RapierUfoMachine3D
           openMedalNonce={medalOpenNonce}
+          navRequest={navRequest}
+          hideMachineNav={LOBBY_ENABLED}
+          onViewChange={setGameView}
+          onBackToLobby={LOBBY_ENABLED && !activeTurnId && !isFinishing ? () => { setInLobby(true); window.scrollTo({ top: 0, behavior: 'smooth' }); } : undefined}
           items={machine?.items || []}
           tuning={getDefaultTuningForMachine(selectedMachineIndex)}
           isMyTurn={Boolean(activeTurnId) && !isFinishing && !pendingNextTurnKey}
@@ -2366,7 +2419,7 @@ export default function App() {
                 </h2>
                 <div className="flex items-center gap-2">
                   <span className="text-[11px] text-slate-400">
-                    상자별 당첨 리워드: 0.003 ~ 0.01 SOL
+                    상자별 당첨 리워드: 0.0001 ~ 0.0005 SOL (시즌2 · 1/10)
                   </span>
                   {showAllRecentWins && totalRecentCount > RECENT_PREVIEW_COUNT && (
                     <button
@@ -2427,8 +2480,16 @@ export default function App() {
                           <button
                             type="button"
                             onClick={() => {
+                              const replayId = w.replayId || w.id;
+                              if (inLobby) {
+                                // 로비에서는 크레인 화면이 없으므로 로비를 나간 뒤 크레인 화면이 뜨면 재생 (RapierUfoMachine3D 마운트 시 처리)
+                                (window as any).__aialPendingReplay = replayId;
+                                setInLobby(false);
+                                setTimeout(() => document.getElementById('aial-machine-stage')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 400);
+                                return;
+                              }
                               document.getElementById('aial-machine-stage')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                              window.dispatchEvent(new CustomEvent('aial-play-replay', { detail: { replayId: w.replayId || w.id } }));
+                              window.dispatchEvent(new CustomEvent('aial-play-replay', { detail: { replayId } }));
                             }}
                             className="px-2.5 py-1 rounded-lg bg-fuchsia-500/15 hover:bg-fuchsia-500/25 border border-fuchsia-500/40 text-fuchsia-200 font-bold text-[10px] shrink-0 cursor-pointer transition-colors"
                             title="당첨 장면 다시 보기"
@@ -3000,556 +3061,72 @@ export default function App() {
         refundedTickets={activeWinRefundedTickets}
       />
 
-      {/* 유저 요청 수정사항 팝업 (261203 공지 하단 버튼) */}
-      {isUserRequestFixesOpen && (
-        <div
-          className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm"
-          onClick={() => setIsUserRequestFixesOpen(false)}
-        >
-          <div
-            className="bg-slate-900 border border-violet-400/50 w-full max-w-sm rounded-3xl shadow-2xl shadow-violet-500/20 overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="px-5 py-4 bg-gradient-to-r from-violet-950/70 via-slate-900 to-slate-900 border-b border-violet-500/30 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <CheckCircle2 className="w-5 h-5 text-violet-300" />
-                <h3 className="text-base font-black text-white">유저 요청 수정사항</h3>
+      {/* UFO 공지사항 모달 (2026-12-03: 기존 공지 정리 · 가챠 시즌2 공지만) */}
+      {isUfoNoticeOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm" onClick={() => setIsUfoNoticeOpen(false)}>
+          <div className="bg-slate-900 border border-slate-700 w-full max-w-lg rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]" onClick={(e) => e.stopPropagation()}>
+            <div className="px-5 py-4 bg-gradient-to-r from-emerald-950/60 via-slate-900 to-slate-900 border-b border-emerald-500/25 flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-400/35 flex items-center justify-center text-emerald-300">
+                  <Megaphone className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 className="text-base font-black text-white">UFO 공지사항</h2>
+                  <p className="text-[11px] text-slate-400">가챠 시즌2 안내</p>
+                </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setIsUserRequestFixesOpen(false)}
-                className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
-                aria-label="닫기"
-              >
+              <button type="button" onClick={() => setIsUfoNoticeOpen(false)} className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer">
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <ul className="p-5 space-y-2 text-sm text-slate-200">
-              {[
-                ['까치발 프레임 가림 현상', '자라관'],
-                ['밀판 집게힘 대폭 감소', '기영'],
-                ['인형뽑기 조준경 강화', '계'],
-                ['룰렛 순간이동현상', '형철'],
-                ['스탑버튼 구현', '엄엉'],
-                ['뽑기들 버튼 떼기 전에 하강 오류', '재철'],
-              ].map(([fix, who], i) => (
-                <li key={fix} className="flex items-start gap-2.5 px-3 py-2 rounded-xl bg-slate-950/80 border border-slate-800">
-                  <span className="shrink-0 w-5 h-5 rounded-full bg-violet-500/25 border border-violet-400/50 text-violet-200 text-[11px] font-black flex items-center justify-center">
-                    {i + 1}
-                  </span>
-                  <span className="flex-1 font-bold leading-snug">
-                    {fix} <span className="text-violet-300 font-black">({who})</span>
-                  </span>
-                  <span className="shrink-0 text-[10px] font-black text-emerald-300 mt-0.5">✅ 반영</span>
-                </li>
-              ))}
-            </ul>
-            <div className="px-5 pb-5">
-              <button
-                type="button"
-                onClick={() => setIsUserRequestFixesOpen(false)}
-                className="w-full py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-black text-sm cursor-pointer"
-              >
-                확인
-              </button>
+            <div className="p-5 space-y-3 overflow-y-auto text-xs sm:text-sm text-slate-200">
+              <div className="bg-slate-950/90 rounded-2xl border border-yellow-400/60 overflow-hidden shadow-[0_0_24px_rgba(250,204,21,0.12)]">
+                <div className="px-4 py-3.5 flex items-center justify-between gap-2 border-b border-slate-800/80">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-yellow-400/20 text-yellow-200 border border-yellow-400/50 shrink-0">📌 261203 공지</span>
+                    <span className="text-xs sm:text-sm font-bold text-white truncate">가챠 강제 시즌2 진행 안내</span>
+                  </div>
+                  <span className="text-[11px] text-slate-400 font-mono hidden sm:inline shrink-0">2026-12-03</span>
+                </div>
+                <div className="px-4 pb-4 pt-3 space-y-2.5 text-slate-200 leading-relaxed font-medium">
+                  <p className="flex items-start gap-2">
+                    <Megaphone className="w-4 h-4 text-yellow-300 shrink-0 mt-0.5" />
+                    <span>운영 미스(리워드 정책)로 인한 <strong className="text-yellow-200">강제 시즌2</strong>를 진행합니다.</span>
+                  </p>
+                  <p className="flex items-start gap-2">
+                    <Sparkles className="w-4 h-4 text-violet-300 shrink-0 mt-0.5" />
+                    <span>가챠의 재미 특성상 실제 리워드가 없으면 안된다는 것이 운영자의 생각.</span>
+                  </p>
+                  <p className="flex items-start gap-2">
+                    <Clock className="w-4 h-4 text-cyan-300 shrink-0 mt-0.5" />
+                    <span>모든 지급은 <strong className="text-white">'선착순'</strong>으로 이루어 지며, 어떠한 꼼수, 얌시, 버그 모두 혼용 사용 가능.</span>
+                  </p>
+                  <p className="flex items-start gap-2">
+                    <Coins className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+                    <span>모든 SOL 리워드는 시즌1의 <strong className="text-amber-300">1/10</strong>로 축소합니다.</span>
+                  </p>
+                  <p className="flex items-start gap-2">
+                    <Info className="w-4 h-4 text-rose-300 shrink-0 mt-0.5" />
+                    <span>가챠 지갑이 오링 나면 새로 잔고 채울 때까지 <strong className="text-rose-300">무기한 무보상 SOL 정책</strong>으로 전환하며 지갑 채워지면 시즌3으로 전환합니다.</span>
+                  </p>
+                  <p className="flex items-start gap-2">
+                    <Trophy className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                    <span>가챠 시즌1의 상위 1,2,3 등에게 가챠권 <strong className="text-amber-300">30, 20, 10</strong>을 지급했습니다.</span>
+                  </p>
+                </div>
+              </div>
+              <div className="pt-1 flex justify-end">
+                <button type="button" onClick={() => setIsUfoNoticeOpen(false)} className="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs sm:text-sm font-bold cursor-pointer transition-colors">
+                  확인
+                </button>
+              </div>
             </div>
           </div>
         </div>
       )}
 
-      {/* UFO 공지사항 모달 */}
-      {isUfoNoticeOpen && (() => {
-        const boxSpecs = [
-          { slot: 0, shortName: '1번 프리렌', fullName: '프리렌 박스 #1', difficulty: '5 / 10 (보통)', shortDiff: '난이도 5', note: '가볍고 컴팩트하여 회전·기울기 공략이 수월한 입문용 상자' },
-          { slot: 1, shortName: '2번 네즈코', fullName: '네즈코 박스 #2', difficulty: '6 / 10 (중상)', shortDiff: '난이도 6', note: '표준 규격과 무게의 정석 아케이드 브릿지 밸런스 상자' },
-          { slot: 2, shortName: '3번 페른', fullName: '페른 박스 #3', difficulty: '5.5 / 10 (보통)', shortDiff: '난이도 5.5', note: '균형 잡힌 중경량 박스 (전체 12종 상세 스펙은 상단 [가챠정보] 참조)' },
-          { slot: 3, shortName: '4번 레제', fullName: '레제 박스 #4', difficulty: '8 / 10 (고난도)', shortDiff: '난이도 8', note: '중앙 Bar 틈새(0.73) 여유가 좁고 가장 길고 무거운 고난도 마스터 상자' },
-          { slot: 4, shortName: '5번 바니카', fullName: '바니카 박스 #5', difficulty: '6.5 / 10 (중상·정사각)', shortDiff: '난이도 6.5', note: '정사각형에 가까운 와이드 스페셜 상자! 평면으로는 안 빠지며 옆으로 세우거나 지그시 눌러 넣는 공략이 유효합니다.' },
-          { slot: 5, shortName: '6번 산드로네(인형)', fullName: '산드로네 쿠션 인형 #6', difficulty: '6.5 / 10 (중상·입체 쿠션)', shortDiff: '난이도 6.5', note: '최초의 3D 입체 다이컷 쿠션 인형! 푹신하고 얇은 두께(0.44)와 실루엣 복합 물리를 활용해 옆으로 기울이거나 눌러 넣으면 틈새로 쏙 빠집니다.' },
-        ] as const;
-
-        const activeSpec = selectedNoticeBoxSlot !== null ? boxSpecs[selectedNoticeBoxSlot] : null;
-        const activeDims = selectedNoticeBoxSlot !== null ? GACHA_SLOT_BOX_DIMS[selectedNoticeBoxSlot] : null;
-        const activeReward = selectedNoticeBoxSlot !== null ? GACHA_SLOT_REWARD_AMOUNTS[selectedNoticeBoxSlot] : null;
-
-        return (
-          <div
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm"
-            onClick={() => setIsUfoNoticeOpen(false)}
-          >
-            <div
-              className="bg-slate-900 border border-slate-700 w-full max-w-lg rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="px-5 py-4 bg-gradient-to-r from-emerald-950/60 via-slate-900 to-slate-900 border-b border-emerald-500/25 flex items-center justify-between shrink-0">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-400/35 flex items-center justify-center text-emerald-300">
-                    <Megaphone className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h2 className="text-base font-black text-white">UFO 공지사항</h2>
-                    <p className="text-[11px] text-slate-400">Rapier3D 3D UFO 브릿지 가챠 업데이트 및 안내</p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setIsUfoNoticeOpen(false)}
-                  className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-
-              <div className="p-5 space-y-3 overflow-y-auto text-xs sm:text-sm text-slate-200">
-                {/* 261203 공지 (최신 · 기본 펼침) */}
-                <div className="bg-slate-950/90 rounded-2xl border border-yellow-400/60 overflow-hidden transition-all shadow-[0_0_24px_rgba(250,204,21,0.12)]">
-                  <button
-                    type="button"
-                    onClick={() => setOpenNotice261203(!openNotice261203)}
-                    className="w-full px-4 py-3.5 flex items-center justify-between gap-2 text-left hover:bg-slate-900/60 transition-colors cursor-pointer"
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-yellow-400/20 text-yellow-200 border border-yellow-400/50 shrink-0">
-                        📌 261203 공지
-                      </span>
-                      <span className="text-xs sm:text-sm font-bold text-white truncate">
-                        ✨ 레어 상품 · 당첨 연출 · 🪙 메달 푸셔 · 🌀 회전판/기믹 크레인
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span className="text-[11px] text-slate-400 font-mono hidden sm:inline">2026-12-03</span>
-                      {openNotice261203 ? (
-                        <ChevronUp className="w-4 h-4 text-yellow-300 shrink-0" />
-                      ) : (
-                        <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
-                      )}
-                    </div>
-                  </button>
-
-                  {openNotice261203 && (
-                    <div className="px-4 pb-4 pt-3 space-y-2.5 border-t border-slate-800/80 text-slate-200 leading-relaxed font-medium">
-                      <p className="flex items-start gap-2">
-                        <Sparkles className="w-4 h-4 text-yellow-300 shrink-0 mt-0.5" />
-                        <span>
-                          <strong className="text-yellow-200">레어 상품 등장!</strong> 가챠판이 새로 채워질 때(정기 리셋 10:30 · 14:00 · 23:00 / 리필)마다 확률적으로 상품 1개가 레어로 바뀝니다.
-                          {' '}<strong className="text-yellow-300">✨ 황금 상품(12%)은 리워드 ×2</strong>,{' '}
-                          <strong className="rl-rainbow-bg bg-clip-text text-transparent">🌈 무지개 상품(3%)은 리워드 ×5</strong>!
-                          레어 상품은 모서리가 빛나는 테두리와 주위를 도는 반짝이로 표시되어 한눈에 알아볼 수 있습니다.
-                        </span>
-                      </p>
-                      <p className="flex items-start gap-2">
-                        <Trophy className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-                        <span>
-                          <strong className="text-amber-300">당첨 연출 대개편:</strong> 상품이 배출구로 떨어지는 순간 <strong className="text-white">슬로모션</strong>과 함께 카메라가 배출구로 다가가고,
-                          색종이가 터지며 기계 조명이 번쩍입니다. 레어 상품을 뽑으면 배출구에서 <strong className="text-yellow-200">황금빛 · 무지개빛 기둥</strong>이 솟아오르고 전용 당첨 문구가 표시됩니다.
-                        </span>
-                      </p>
-                      <p className="flex items-start gap-2">
-                        <Radio className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
-                        <span>
-                          <strong className="text-rose-300">관전자도 함께!</strong> 누군가 당첨되면 관전 중인 모든 사람의 화면에서도 같은 연출(색종이·빛기둥·당첨 문구)이 재생됩니다.
-                          당첨 팝업 · 최근 당첨 현황 · 기록에도 <strong className="text-yellow-300">✨ 황금</strong> / <strong className="text-fuchsia-300">🌈 무지개</strong> 배지가 붙습니다.
-                        </span>
-                      </p>
-                      <p className="flex items-start gap-2">
-                        <Coins className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
-                        <span>
-                          <strong className="text-amber-300">🪙 신규 미니게임 메달 푸셔 오픈!</strong> 상단 탭의 <strong className="text-white">[메달 푸셔]</strong>에서 가챠권 1장으로 메달 30개를 사서(하루 3장까지) 떨어뜨리면, 움직이는 밀판이 메달 더미를 밀어냅니다. 앞으로 떨어진 메달은 다시 내 것이 되고, 포켓몬 캡슐을 떨어뜨리면 <strong className="text-emerald-300">0.001 SOL</strong> 당첨(레어 ×2/×5)! 뽑힌 캡슐은 정기 리필 시각(10:30 · 14:00 · 23:00)에 다시 채워지고, 메달 더미는 다음 사람에게 그대로 이어집니다.
-                        </span>
-                      </p>
-                      <p className="flex items-start gap-2">
-                        <Sparkles className="w-4 h-4 text-violet-300 shrink-0 mt-0.5" />
-                        <span>
-                          <strong className="text-violet-300">🌀 신규 기계 2대 추가!</strong> 상단 <strong className="text-white">[회전판·기믹 NEW]</strong> 탭에서 플레이할 수 있습니다.{' '}
-                          <strong className="text-white">#16 회전판 크레인</strong>은 바닥 원판이 천천히 돌아가서, 인형이 집게 아래로 돌아오는 타이밍을 노려야 합니다.{' '}
-                          <strong className="text-white">#17 기믹 크레인</strong>에는 무거운 강철 상자 · 미끄러운 얼음 상자 · 굴러가는 공 · 2단으로 쌓인 탑 블록이 있어 상품마다 공략법이 다릅니다. (각 <strong className="text-emerald-300">0.002 SOL</strong>, 레어 ×2/×5)
-                        </span>
-                      </p>
-                      <p className="flex items-start gap-2">
-                        <Info className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
-                        <span>
-                          레어 여부와 보상 배수는 서버가 결정하며, 무료 연습실(sandbox)의 레어 표시는 미리보기용으로 보상과 무관합니다.
-                        </span>
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => setIsUserRequestFixesOpen(true)}
-                        className="w-full mt-1 py-2.5 rounded-xl bg-gradient-to-r from-violet-600/80 to-fuchsia-600/80 hover:from-violet-500 hover:to-fuchsia-500 border border-violet-300/50 text-white font-black text-xs sm:text-sm transition-all active:scale-[0.98] cursor-pointer inline-flex items-center justify-center gap-1.5"
-                      >
-                        <CheckCircle2 className="w-4 h-4" />
-                        유저 요청 수정사항
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                {/* 261129 공지 (기본 접힘) */}
-                <div className="bg-slate-950/90 rounded-2xl border border-rose-500/50 overflow-hidden transition-all">
-                  <button
-                    type="button"
-                    onClick={() => setOpenNotice261129(!openNotice261129)}
-                    className="w-full px-4 py-3.5 flex items-center justify-between gap-2 text-left hover:bg-slate-900/60 transition-colors cursor-pointer"
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-500/20 text-rose-300 border border-rose-500/40 shrink-0">
-                        📌 261129 공지
-                      </span>
-                      <span className="text-xs sm:text-sm font-bold text-white truncate">
-                        캡슐토이(#15) 신규 오픈 · 밀판 정상화 · 크레인 물리 개선
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span className="text-[11px] text-slate-400 font-mono hidden sm:inline">2026-11-29</span>
-                      {openNotice261129 ? (
-                        <ChevronUp className="w-4 h-4 text-rose-400 shrink-0" />
-                      ) : (
-                        <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
-                      )}
-                    </div>
-                  </button>
-
-                  {openNotice261129 && (
-                    <div className="px-4 pb-4 pt-3 space-y-2.5 border-t border-slate-800/80 text-slate-200 leading-relaxed font-medium">
-                      <p className="flex items-start gap-2">
-                        <Ticket className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
-                        <span>
-                          <strong className="text-rose-300">신규 캡슐토이(#15) 오픈!</strong> 상단 카테고리의 <strong className="text-white">[캡슐]</strong> 탭에서 입장할 수 있으며, 크레인 조작 없이 <strong className="text-amber-300">가챠권 1장 걸기(당첨 10%) / 2장 걸기(25%) / 3장 걸기(40%)</strong>를 선택해 레버만 돌리면 됩니다. 당첨 시 <strong className="text-white">제로투 · 나미 · 요르 포져</strong> 중 한 명이 <strong className="text-emerald-300">0.005 SOL</strong>과 함께 배출구로 떨어집니다. 드럼 속 캡슐들도 밀판과 동일한 입체(투톤+밴드) 룩으로 다듬었고, 레버를 돌리면 실제로 그 무더기 중 하나가 뽑혀 떨어지는 모션이 재생됩니다.
-                        </span>
-                      </p>
-                      <p className="flex items-start gap-2">
-                        <RefreshCw className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-                        <span>
-                          <strong className="text-amber-300">포켓몬 밀판(#14) 정상화:</strong> 상품이 전혀 보이지 않던 문제를 해결해, 밀판 앞 8개 + 우측 20개, 총 28개의 이상해씨·꼬부기·파이리 캡슐이 다시 정상적으로 채워집니다.
-                        </span>
-                      </p>
-                      <p className="flex items-start gap-2">
-                        <Sparkles className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
-                        <span>
-                          <strong className="text-cyan-300">크레인 조작감 개선:</strong> 아슬아슬하게 중앙을 살짝 벗어나 집힌 경우(Balance Catch), 들어올린 뒤 억지로 다시 꽉 쥐지 않고 느슨하게 유지되도록 손봐서 운반 중 흔들림에 따라 실제로 떨어질 수 있습니다. 집게 체결력도 매번 ±6% 정도 미세하게 달라져 더 현실감 있어졌습니다.
-                        </span>
-                      </p>
-                      <p className="flex items-start gap-2">
-                        <Megaphone className="w-4 h-4 text-violet-400 shrink-0 mt-0.5" />
-                        <span>
-                          <strong className="text-violet-300">사운드 추가:</strong> 캡슐토이 레버를 돌릴 때와 캡슐이 뒤섞일 때 각각 전용 효과음이 재생되고, 모든 가챠(피규어·인형·밀판·캡슐) 당첨 효과음도 2종 중 랜덤으로 재생되도록 다양화했습니다.
-                        </span>
-                      </p>
-                      <p className="flex items-start gap-2">
-                        <Radio className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                        <span>
-                          <strong className="text-white">동접 현황 공개:</strong> 실시간 접속자 수를 이제 관리자가 아니어도 누구나 상단 <strong>[동접]</strong> 버튼으로 확인할 수 있습니다.
-                        </span>
-                      </p>
-                    </div>
-                  )}
-                </div>
-
-                {/* 261127 공지 (기본 접힘) */}
-                <div className="bg-slate-950/90 rounded-2xl border border-amber-500/50 overflow-hidden transition-all">
-                  <button
-                    type="button"
-                    onClick={() => setOpenNotice261127(!openNotice261127)}
-                    className="w-full px-4 py-3.5 flex items-center justify-between gap-2 text-left hover:bg-slate-900/60 transition-colors cursor-pointer"
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40 shrink-0">
-                        📌 261127 공지
-                      </span>
-                      <span className="text-xs sm:text-sm font-bold text-white truncate">
-                        3D 인형가챠 전면 개편 · 13종 개별 물리 세팅 · 편의/UI 대개선
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span className="text-[11px] text-slate-400 font-mono hidden sm:inline">2026-11-27</span>
-                      {openNotice261127 ? (
-                        <ChevronUp className="w-4 h-4 text-amber-400 shrink-0" />
-                      ) : (
-                        <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
-                      )}
-                    </div>
-                  </button>
-
-                  {openNotice261127 && (
-                    <div className="px-4 pb-4 pt-3 space-y-2.5 border-t border-slate-800/80 text-slate-200 leading-relaxed font-medium">
-                      <p className="flex items-start gap-2">
-                        <Sparkles className="w-4 h-4 text-pink-400 shrink-0 mt-0.5" />
-                        <span>
-                          <strong className="text-pink-300">3D 인형 5종 클래식 인형가챠 전면 전환!</strong> (<strong className="text-white">#2 마린 · #5 타야마 · #8 미쿠 · #11 산드로네 · #13 마키마</strong>) — 기존 하시와타시 Bar 대신 <strong className="text-amber-300">볼륨감 있게 키운 경량 3D 인형 5개를 바닥 전역에 넓게 흩뿌려 두고</strong>, <strong className="text-sky-300">상·하·좌·우 4방향 자유 이동 + [가챠] 버튼</strong>과 <strong className="text-cyan-300">타원형 메탈 헤드 + 컴팩트 스틸 4방향 집게(장거리 운반 토크 감쇠·X→Z 직각 운반·확률 강력 그립)</strong>로 집어 올려 <strong className="text-emerald-300">좌측 하단(초기 위치) WIN 구멍 위로 운반·낙하</strong>시키면 당첨됩니다! (재고 5개 소진 시 품절)
-                        </span>
-                      </p>
-                      <p className="flex items-start gap-2">
-                        <Info className="w-4 h-4 text-violet-400 shrink-0 mt-0.5" />
-                        <span>
-                          <strong className="text-violet-300">13종 가챠판별 고유 물리·크레인·Bar 세팅 적용:</strong> #1 페른을 기본값으로 두고 나머지 12개 가챠판의 <strong className="text-white">4개 Bar 간격, 크레인 헤드 크기, 집게 길이/두께, 닫힘·유지 토크, 팁 마찰</strong>을 난이도에 맞춰 모두 다르게 튜닝했습니다. (상단 <strong>[가챠정보]</strong>에서 확인 가능)
-                        </span>
-                      </p>
-                      <p className="flex items-start gap-2">
-                        <RefreshCw className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                        <span>
-                          <strong className="text-emerald-300">집게·낙하 물리 개선:</strong> 다양한 박스 높이에 대응하도록 <code className="text-amber-200">&lt;&gt;</code> 집게 암을 연장하고, 상단 정지 후 집게를 완전히 벌려 수직 낙하한 뒤 크레인이 복귀하도록 개선했습니다. 잡는힘·유지 토크도 현실화해 애매한 각도에서는 미끄러질 수 있습니다.
-                        </span>
-                      </p>
-                      <p className="flex items-start gap-2">
-                        <Gift className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-                        <span>
-                          <strong className="text-amber-300">리워드 밸런스 재조정:</strong> 3D 인형 가챠는 일괄 <strong className="text-white">0.001 SOL</strong>, 일반 피규어 박스 가챠는 <strong className="text-white">0.001 ~ 0.003 SOL</strong> 범위에서 난이도별 적용됩니다.
-                        </span>
-                      </p>
-                      <p className="flex items-start gap-2">
-                        <Radio className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
-                        <span>
-                          <strong className="text-cyan-300">편의 기능 & UI 대개선:</strong> 상단 좌측 <strong className="text-white">[선택] / [랜덤] / [관전]</strong>(진행 중 가챠 자동 이동·다중 선택) 버튼 및 1~13번 탭 가로 스크롤·화살표 추가, <strong className="text-white">전체 통합 + 가챠판별 이중 최근 상황 로그</strong> 적용(모바일 가로 한 줄 정리), PC 가챠 시작 시 <strong className="text-white">스크롤 간섭 없는 확대 집중 모드</strong> 자동 전환 및 모든 팝업 <strong className="text-white">Enter/Esc</strong> 단축키 지원!
-                        </span>
-                      </p>
-                    </div>
-                  )}
-                </div>
-
-                {/* 261126 공지 (기본 접힘) */}
-                <div className="bg-slate-950/80 rounded-2xl border border-slate-700/80 overflow-hidden transition-all">
-                  <button
-                    type="button"
-                    onClick={() => setOpenNotice261126(!openNotice261126)}
-                    className="w-full px-4 py-3.5 flex items-center justify-between gap-2 text-left hover:bg-slate-900/60 transition-colors cursor-pointer"
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/35 shrink-0">
-                        📌 261126 공지
-                      </span>
-                      <span className="text-xs sm:text-sm font-bold text-white truncate">
-                        13종 가챠판 확장 · 실시간 관전(LIVE) · Rapier3D 업그레이드
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span className="text-[11px] text-slate-400 font-mono hidden sm:inline">2026-11-26</span>
-                      {openNotice261126 ? (
-                        <ChevronUp className="w-4 h-4 text-emerald-400 shrink-0" />
-                      ) : (
-                        <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
-                      )}
-                    </div>
-                  </button>
-
-                  {openNotice261126 && (
-                    <div className="px-4 pb-4 pt-3 space-y-2.5 border-t border-slate-800/80 text-slate-200 leading-relaxed font-medium">
-                      <p className="flex items-start gap-2">
-                        <Sparkles className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                        <span>
-                          UFO 가챠 물리 엔진이 <strong className="text-emerald-300">Rapier3D (Rust WASM · 120Hz)</strong>로 전면 업그레이드되었습니다. <strong className="text-white">2축 짐벌 케이블, 실제 토크 관절 집게, 상품 통과폭 맞춤형 중앙 빨간 Bar 간격, 편심 무게중심</strong>으로 실제 오락실 손맛을 구현했습니다.
-                        </span>
-                      </p>
-                      <p className="flex items-start gap-2">
-                        <Gift className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-                        <span>
-                          가챠판이 <strong className="text-amber-300">총 13종(피규어 박스 8종 + 3D 입체 인형 5종)</strong>으로 대폭 확장·랜덤 재배치되었습니다! (노엘 제거 · 페른/루시/렘/시노부 박스 및 <strong className="text-pink-300">키타가와 마린·하쿠네 미쿠·타야마·마키마 3D 인형</strong> 추가)
-                        </span>
-                      </p>
-                      <p className="flex items-start gap-2">
-                        <Info className="w-4 h-4 text-violet-400 shrink-0 mt-0.5" />
-                        <span>
-                          상단 UFO 공지 오른쪽에 <strong className="text-violet-300">[가챠정보]</strong> 버튼이 추가되어 13종 상자·3D 인형의 크기·무게·빨간 Bar 내경·리워드·공략 팁을 한눈에 확인할 수 있습니다.
-                        </span>
-                      </p>
-                      <p className="flex items-start gap-2">
-                        <Radio className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
-                        <span>
-                          <strong className="text-cyan-300">실시간 관전(LIVE)</strong> 기능이 적용되었습니다! 다른 멤버가 가챠를 진행 중일 때 흐린 배경 너머로 크레인과 상품의 움직임을 실시간으로 구경할 수 있습니다.
-                        </span>
-                      </p>
-                      <p className="flex items-start gap-2">
-                        <RefreshCw className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
-                        <span>
-                          신규 효과음·연출(<strong className="text-white">가챠 시작!</strong> · <strong className="text-amber-300">아슬 아슬!</strong> · <strong className="text-emerald-300">당첨!</strong>) 및 <strong className="text-white">최근 상황 로그 접기/펼치기(10건 페이지네이션)</strong>가 추가되었고, 폭죽 잔상 버그와 점검 중 보안 검증을 강화했습니다.
-                        </span>
-                      </p>
-                    </div>
-                  )}
-                </div>
-
-                {/* 261125 공지 (어제 날짜 복구 · 기본 접힘 · 색상 피로도 최소화) */}
-                <div className="bg-slate-950/80 rounded-2xl border border-slate-700/80 overflow-hidden transition-all">
-                  <button
-                    type="button"
-                    onClick={() => setOpenNotice261125(!openNotice261125)}
-                    className="w-full px-4 py-3.5 flex items-center justify-between gap-2 text-left hover:bg-slate-900/60 transition-colors cursor-pointer"
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-800 text-cyan-300 border border-slate-700 shrink-0">
-                        📌 261125 공지
-                      </span>
-                      <span className="text-xs sm:text-sm font-bold text-slate-200 truncate">
-                        개별 6개 가챠판 개편 · 물리 & 리워드 정책
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span className="text-[11px] text-slate-500 font-mono hidden sm:inline">2026-11-25</span>
-                      {openNotice261125 ? (
-                        <ChevronUp className="w-4 h-4 text-cyan-400 shrink-0" />
-                      ) : (
-                        <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
-                      )}
-                    </div>
-                  </button>
-
-                  {openNotice261125 && (
-                    <div className="px-4 pb-4 pt-3 space-y-2.5 border-t border-slate-800/80 text-slate-300 leading-relaxed font-medium">
-                      <div className="space-y-2">
-                        <p className="flex items-start gap-2">
-                          <Sparkles className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
-                          <span>
-                            각 상품끼리 충돌 없이 집중 공략할 수 있도록 <strong className="text-cyan-300">개별 6개 가챠판 (1판 1상품 · 박스 5종 + 입체 쿠션 인형 1종)</strong>으로 개편되었습니다! 상단 <strong className="text-white">1~6번 탭</strong> 또는 하단 <strong className="text-white">[이전 가챠] / [다음 가챠]</strong> 버튼으로 원하는 가챠판을 선택해 도전하세요. (평균 난이도 <strong className="text-white">6.5 중상</strong>)
-                          </span>
-                        </p>
-                        <p className="ml-6 text-[11px] sm:text-xs text-slate-400 font-semibold">
-                          👇 밑에 상자 번호를 누르면 각각의 상자 스펙을 확인할 수 있습니다.
-                        </p>
-                        <div className="ml-6 grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px] sm:text-xs">
-                          {boxSpecs.map((spec) => {
-                            const isSelected = selectedNoticeBoxSlot === spec.slot;
-                            const rewardSol = GACHA_SLOT_REWARD_AMOUNTS[spec.slot];
-                            return (
-                              <button
-                                key={spec.slot}
-                                type="button"
-                                onClick={() =>
-                                  setSelectedNoticeBoxSlot((prev) => (prev === spec.slot ? null : spec.slot))
-                                }
-                                className={`px-2.5 py-1.5 rounded-lg border flex items-center justify-between gap-1 text-left transition-all cursor-pointer ${
-                                  isSelected
-                                    ? 'border-cyan-400/70 bg-cyan-500/10 ring-1 ring-cyan-400/30'
-                                    : 'bg-slate-900 border-slate-800 hover:border-slate-600'
-                                }`}
-                              >
-                                <span className="text-slate-100 font-bold truncate">{spec.shortName}</span>
-                                <span className="font-mono text-[11px] text-slate-400 shrink-0">
-                                  {spec.shortDiff} · <strong className="text-amber-300/90">{rewardSol} SOL</strong>
-                                </span>
-                              </button>
-                            );
-                          })}
-                        </div>
-
-                        {activeSpec && activeDims && activeReward !== null && (
-                          <div className="ml-6 p-3 rounded-xl bg-slate-900/95 border border-slate-700 space-y-2">
-                            <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-1.5">
-                              <span className="text-xs font-black text-white">
-                                📦 {activeSpec.fullName} 스펙
-                              </span>
-                              <span className="text-[11px] font-mono font-black text-amber-300">{activeReward} SOL</span>
-                            </div>
-                            <div className="grid grid-cols-2 gap-1.5 text-[11px]">
-                              <div className="px-2 py-1.5 rounded-lg bg-slate-950/90 border border-slate-800">
-                                <span className="text-slate-400 block text-[10px]">목표 난이도</span>
-                                <span className="font-bold font-mono text-slate-100">{activeSpec.difficulty}</span>
-                              </div>
-                              <div className="px-2 py-1.5 rounded-lg bg-slate-950/90 border border-slate-800">
-                                <span className="text-slate-400 block text-[10px]">무게 (Mass)</span>
-                                <span className="font-bold font-mono text-slate-100">{activeDims.mass}</span>
-                              </div>
-                              <div className="px-2 py-1.5 rounded-lg bg-slate-950/90 border border-slate-800 col-span-2">
-                                <span className="text-slate-400 block text-[10px]">규격 — 가로(W) × 높이(H) × 세로 길이(D)</span>
-                                <span className="font-bold font-mono text-slate-100">
-                                  {activeDims.w} × {activeDims.h} × {activeDims.d}
-                                </span>
-                                <span className="text-[10px] text-slate-400 ml-1.5">(중앙 Bar 틈새 0.73)</span>
-                              </div>
-                            </div>
-                            <p className="text-[11px] text-slate-300 leading-snug">💡 {activeSpec.note}</p>
-                          </div>
-                        )}
-                      </div>
-
-                      <p className="flex items-start gap-2">
-                        <RefreshCw className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
-                        <span>
-                          각 가챠판 상품은 초기 세팅·재정렬·리필 시 <strong className="text-white">중앙 정위치</strong>에 배치되며, 한쪽 집게가 상자에 걸려도 끝까지 하강해 반대쪽 집게로 파고들어 밀어내거나 비스듬히 들어올리는 등 <strong className="text-white">실제 오락실에 가까운 크레인 물리</strong>로 대폭 개선했습니다.
-                        </span>
-                      </p>
-                      <p className="flex items-start gap-2">
-                        <Sparkles className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
-                        <span>
-                          재정렬 원위치 상태에서 상품 정중앙 근처를 들어올리면 <strong className="text-emerald-300">Balance Catch!</strong>, 이후 중앙 빨간 Bar 근처에서 집게를 들어올리면 <strong className="text-amber-300">극한 드르륵!</strong> 특수 팝업 및 효과음이 재생됩니다.
-                        </span>
-                      </p>
-                      <p className="flex items-start gap-2">
-                        <Camera className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
-                        <span>
-                          항공뷰·측면뷰(우측뷰)에서는 크레인 조작이 불가능하며, 가챠를 시작하면 <strong className="text-white">자동으로 정면뷰로 전환</strong>되어 진행됩니다. (정면에서 <strong className="text-white">까치발 업/다운 최대 45°</strong>까지는 조작 가능)
-                        </span>
-                      </p>
-                      <p className="flex items-start gap-2">
-                        <Coins className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
-                        <span>
-                          가챠 리워드는 식사배틀 리워드와 별도로 운영되며, 보유 중인 가챠 리워드 잔고 내에서 <strong className="text-white">원하는 SOL 수량을 직접 입력</strong>해 신청(업비트 입금 시 <strong className="text-amber-300">0.02 SOL 이상</strong> 권장)하거나 <strong className="text-white">0.001 SOL당 가챠권 1회</strong>로 즉시 교환할 수 있습니다.
-                        </span>
-                      </p>
-                      <p className="flex items-start gap-2">
-                        <ShieldCheck className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
-                        <span>
-                          연속 가챠 도중 상품을 조기 당첨하면 <strong className="text-emerald-300">남은 미사용 가챠권은 자동 반환</strong>되며, 승점 교환은 신청 가능 리워드 WIN(1WIN 이상)만 가능합니다.
-                        </span>
-                      </p>
-                    </div>
-                  )}
-                </div>
-
-                {/* 261124 공지 (정기 운영 안내 · 기본 접힘) */}
-                <div className="bg-slate-950/75 rounded-2xl border border-slate-800 overflow-hidden transition-all">
-                  <button
-                    type="button"
-                    onClick={() => setOpenNotice261124(!openNotice261124)}
-                    className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-slate-900/60 transition-colors cursor-pointer"
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-800/90 text-slate-300 border border-slate-700 shrink-0">
-                        📌 261124 공지
-                      </span>
-                      <span className="text-xs sm:text-sm font-bold text-slate-300 truncate">
-                        정기 재정렬·리필 및 시스템 오류 안내
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span className="text-[11px] text-slate-500 font-mono hidden sm:inline">2026-11-24</span>
-                      {openNotice261124 ? (
-                        <ChevronUp className="w-4 h-4 text-slate-300 shrink-0" />
-                      ) : (
-                        <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
-                      )}
-                    </div>
-                  </button>
-
-                  {openNotice261124 && (
-                    <div className="px-4 pb-3.5 pt-2.5 space-y-2 border-t border-slate-800/80 text-xs text-slate-300 leading-relaxed font-medium">
-                      <p className="flex items-start gap-2">
-                        <Clock className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
-                        <span>
-                          가챠 상품의 재정렬과 refill은 <strong className="text-amber-300">10:30, 14:00, 23:00</strong>에 자동으로 진행됩니다.
-                        </span>
-                      </p>
-                      <p className="flex items-start gap-2 text-slate-400">
-                        <Info className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
-                        <span>
-                          불가피한 에러나 억울한 시스템 오류는 관리자에게 요청하면 재정렬 해드립니다.
-                        </span>
-                      </p>
-                    </div>
-                  )}
-                </div>
-
-                <div className="pt-1 flex justify-end">
-                  <button
-                    type="button"
-                    onClick={() => setIsUfoNoticeOpen(false)}
-                    className="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs sm:text-sm font-bold cursor-pointer transition-colors"
-                  >
-                    확인
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        );
-      })()}
+      {/* 가챠 운영자 지갑 (2026-12-03 지갑 분리) */}
+      <OperatorBalanceModal isOpen={isWalletOpen} onClose={() => setIsWalletOpen(false)} isAdmin={isAdmin} wallet="gacha" />
 
       {/* UFO 가챠 명예의 전당 모달 */}
       <LeaderboardModal
@@ -3557,6 +3134,8 @@ export default function App() {
         onClose={() => setIsLeaderboardOpen(false)}
         stats={gachaWinStats}
         mode="gacha"
+        season={gachaSeason?.season}
+        prevSeasonStats={gachaSeason?.prevSeasonWinStats}
         usedWinsByMember={usedWinsByMember}
         availableSolByMember={availableGachaSolByMember}
         onSelectMemberReward={(member) => handleOpenGachaReward(member, false)}

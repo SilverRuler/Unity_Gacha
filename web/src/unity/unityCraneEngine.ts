@@ -538,10 +538,34 @@ export const shared: {
   onLoadError: ((msg: string) => void) | null;
 } = { instance: null, wrap: null, loading: null, ready: false, started: false, error: null, handler: null, onLoadError: null };
 
+/** 지갑 등 브라우저 확장 프로그램이 낸 오류인지 (예: MetaMask "Failed to connect") */
+const EXT_ERR_RE = /-extension:\/\/|MetaMask|ethereum|phantom/i;
+function isExtensionError(e: Event): boolean {
+  const ev = e as ErrorEvent & PromiseRejectionEvent;
+  const err = (ev.reason ?? ev.error) as { stack?: string; message?: string } | string | undefined;
+  const text = [ev.message, ev.filename, typeof err === 'string' ? err : err?.message, typeof err === 'object' ? err?.stack : ''].join(' ');
+  return EXT_ERR_RE.test(text);
+}
+let extGuardInstalled = false;
+/** Unity 로더는 window 의 모든 error/unhandledrejection 을 잡아 alert 를 띄우거나 (로딩 중이면) 시작을 실패시킨다.
+ *  로더보다 먼저 리스너를 달아 확장 프로그램 오류는 Unity 까지 가지 않게 막는다. */
+function installExtensionErrorGuard() {
+  if (extGuardInstalled) return;
+  extGuardInstalled = true;
+  const guard = (e: Event) => {
+    if (!isExtensionError(e)) return;
+    e.stopImmediatePropagation();
+    console.warn('[Unity] 확장 프로그램 오류 무시', (e as PromiseRejectionEvent).reason ?? (e as ErrorEvent).message);
+  };
+  window.addEventListener('error', guard);
+  window.addEventListener('unhandledrejection', guard);
+}
+
 let loaderPromise: Promise<void> | null = null;
 function loadUnityLoader(src: string): Promise<void> {
   if (window.createUnityInstance) return Promise.resolve();
   if (loaderPromise) return loaderPromise;
+  installExtensionErrorGuard();
   loaderPromise = new Promise((resolve, reject) => {
     const s = document.createElement('script');
     s.src = src;
@@ -604,6 +628,16 @@ export function ensureShared(): HTMLDivElement {
           devicePixelRatio: Math.min(window.devicePixelRatio || 1, 2),
           matchWebGLToCanvasSize: true,
           autoSyncPersistentDataPath: true,
+          // Unity 로더는 페이지의 모든 오류(지갑 확장 프로그램 포함)를 잡아 alert 로 띄운다.
+          // 확장 프로그램(MetaMask 등)에서 난 오류는 Unity 와 무관하므로 무시한다 (true = 처리함 → 기본 alert 안 띄움).
+          errorHandler: (message: unknown, filename: unknown) => {
+            const text = `${String(message ?? '')} ${String(filename ?? '')}`;
+            if (EXT_ERR_RE.test(text)) {
+              console.warn('[Unity] 확장 프로그램 오류 무시:', text.slice(0, 200));
+              return true;
+            }
+            return false;
+          },
         },
         (p) => {
           if (bar) bar.style.width = `${Math.round(p * 100)}%`;

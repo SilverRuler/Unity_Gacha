@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import { X, Trophy, Crown, Flame, Award, Coins } from 'lucide-react';
 import { MemberWinStats } from '@/types/meal';
 import { getMemberInfo } from '@/constants/members';
@@ -13,6 +13,9 @@ interface LeaderboardModalProps {
   mode?: 'meal' | 'gacha';
   usedWinsByMember?: Record<string, number>;
   availableSolByMember?: Record<string, number>;
+  /** 가챠 시즌 (2026-12-03 시즌2) — prevSeasonStats 가 있으면 [시즌N] / [시즌1] 탭 */
+  season?: number;
+  prevSeasonStats?: MemberWinStats[];
 }
 
 export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
@@ -23,10 +26,16 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
   mode = 'meal',
   usedWinsByMember = {},
   availableSolByMember = {},
+  season,
+  prevSeasonStats,
 }) => {
+  const [tab, setTab] = useState<'cur' | 'prev'>('cur');
   if (!isOpen) return null;
 
   const isGacha = mode === 'gacha';
+  const hasSeasons = isGacha && !!season && season > 1 && !!prevSeasonStats?.length;
+  const viewPrev = hasSeasons && tab === 'prev';
+  const rows = viewPrev ? prevSeasonStats! : stats;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm animate-fade-in overflow-y-auto">
@@ -73,9 +82,33 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
           </div>
         </div>
 
+        {/* 시즌 탭 */}
+        {hasSeasons && (
+          <div className="px-4 sm:px-5 pt-4 flex gap-2">
+            {[
+              { k: 'cur' as const, t: `🏆 시즌${season} (진행 중)` },
+              { k: 'prev' as const, t: `📜 시즌${season! - 1} 기록` },
+            ].map((b) => (
+              <button
+                key={b.k}
+                type="button"
+                onClick={() => setTab(b.k)}
+                className={`flex-1 py-2 rounded-xl text-xs font-black border transition-colors cursor-pointer ${tab === b.k ? 'bg-amber-500/20 border-amber-400/60 text-amber-200' : 'bg-slate-800/60 border-slate-700 text-slate-400 hover:text-slate-200'}`}
+              >
+                {b.t}
+              </button>
+            ))}
+          </div>
+        )}
+        {viewPrev && (
+          <div className="mx-4 sm:mx-5 mt-3 px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-200 font-bold">
+            시즌{season! - 1} 최종 기록 · 1·2·3위에게 가챠권 30 · 20 · 10장 지급 완료
+          </div>
+        )}
+
         {/* 랭킹 목록 */}
         <div className="p-4 sm:p-5 space-y-2.5 max-h-[70vh] overflow-y-auto">
-          {stats.map((stat, idx) => {
+          {rows.map((stat, idx) => {
             const memberInfo = getMemberInfo(stat.member);
             const rank = idx + 1;
             const isFirst = rank === 1 && stat.totalWins > 0;
@@ -127,7 +160,12 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                           {isGacha ? '가챠 고수' : '미식가'}
                         </span>
                       )}
-                      {isGacha && availSol > 0 && (
+                      {viewPrev && rank <= 3 && stat.totalWins > 0 && (
+                        <span className="px-1.5 py-0.5 rounded-md bg-amber-500/20 border border-amber-500/40 text-amber-200 text-[10px] font-bold">
+                          🎟️ +{[30, 20, 10][rank - 1]}
+                        </span>
+                      )}
+                      {isGacha && !viewPrev && availSol > 0 && (
                         <span className="px-1.5 py-0.5 rounded-md bg-cyan-500/20 border border-cyan-500/40 text-cyan-300 text-[10px] font-bold font-mono">
                           신청가능 {availSol} SOL
                         </span>

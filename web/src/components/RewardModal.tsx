@@ -38,6 +38,18 @@ import {
   isSubjectiveCorrect,
 } from '@/constants/quizzes';
 
+/** 기기 id (가챠 사이트의 멤버 잠금과 같은 키) — 리워드 신청 본인 기기 확인용 */
+function getAialClientId(): string {
+  if (typeof window === 'undefined') return '';
+  let id = localStorage.getItem('aial_client_id') || '';
+  if (!/^[\w-]{8,64}$/.test(id)) {
+    id = `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+    localStorage.setItem('aial_client_id', id);
+  }
+  return id;
+}
+
+
 interface RewardModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -186,7 +198,7 @@ export const RewardModal: React.FC<RewardModalProps> = ({
     return () => window.removeEventListener('resize', updateMemberTabScrollState);
   }, [updateMemberTabScrollState, rewards, isOpen]);
 
-  const roundSol = (n: number) => Math.round(n * 10000) / 10000;
+  const roundSol = (n: number) => Math.round(n * 1e6) / 1e6;
 
   const gachaTotalSol = useMemo(() => {
     if (!isGacha || selectedMember === 'all') return 0;
@@ -650,6 +662,7 @@ export const RewardModal: React.FC<RewardModalProps> = ({
           isGacha
             ? {
                 member: selectedMember,
+                cid: getAialClientId(),
                 requestedSol: parsedRequestedSol,
                 walletAddress: applyWallet.trim(),
                 memo: applyMemo.trim(),
@@ -1089,7 +1102,7 @@ export const RewardModal: React.FC<RewardModalProps> = ({
                   <p className="text-xs text-slate-400 max-w-md mx-auto leading-relaxed">
                     {isGacha ? (
                       <>
-                        UFO 가챠 리워드는 상자별 획득한 SOL(상품별 0.003 ~ 0.01 SOL) 중{' '}
+                        UFO 가챠 리워드는 상자별 획득한 SOL(시즌2: 상품별 0.0001 ~ 0.001 SOL) 중{' '}
                         <strong className="text-purple-300 font-bold">원하는 SOL 수량을 직접 입력</strong>해 신청하실 수 있습니다.
                         현재 {selectedMember}님의 누적 획득액은 <strong className="text-amber-400 font-mono">{gachaTotalSol} SOL</strong>이며,
                         {(gachaAppliedSol > 0 || gachaExchangedSol > 0) && (

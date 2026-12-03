@@ -60,6 +60,7 @@ public partial class CraneGame : MonoBehaviour
     bool FourProng => kind != Kind.Figure;
     bool IsPlush => kind == Kind.Plush;
     bool IsPusher => kind == Kind.Pusher;
+    bool pusherPendingDrop;
 
     // 파생값 (Rapier 좌표)
     float armPivotX, armBottomReach, effectiveDropY, effectiveLiftY, homeX, homeY, homeZ;
@@ -252,6 +253,7 @@ public partial class CraneGame : MonoBehaviour
         if (p == phase) return;
         phase = p;
         upLimitTimer = 0f;
+        pusherPendingDrop = false;
         if (p == "idle") ResetFreeMove();
         ApplyFreeze();
     }
@@ -267,6 +269,8 @@ public partial class CraneGame : MonoBehaviour
     public void JsStartDescending()
     {
         if (spectating || AutoPhases.Contains(phase)) return;
+        // 밀판: 아직 캡슐 구역에 못 들어갔으면 들어간 직후 하강 (PUSH판 앞 구역에서는 절대 하강 금지)
+        if (IsPusher && gantryX < PUSHER_AIM_MIN_X) { pusherPendingDrop = true; return; }
         StartDescending();
     }
 
@@ -1238,7 +1242,10 @@ public partial class CraneGame : MonoBehaviour
             {
                 int dx = (fmRight ? 1 : 0) - (fmLeft ? 1 : 0);
                 int dz = (fmDown ? 1 : 0) - (fmUp ? 1 : 0);
+                // 밀판: 시작 위치(PUSH판 위)에서는 자동으로 오른쪽 벽 너머 캡슐 구역까지 이동
+                if (IsPusher && gantryX < PUSHER_AIM_MIN_X) dx = 1;
                 DriveGantry(dx * MOVE_SPEED_X, dz * MOVE_SPEED_Z, dt);
+                if (pusherPendingDrop && gantryX >= PUSHER_AIM_MIN_X - 0.001f) { pusherPendingDrop = false; StartDescending(); }
                 break;
             }
             case "moving_right":
@@ -1318,7 +1325,9 @@ public partial class CraneGame : MonoBehaviour
     {
         gantryVX = Mathf.MoveTowards(gantryVX, targetVX, (Mathf.Abs(targetVX) > Mathf.Abs(gantryVX) ? GANTRY_ACCEL : GANTRY_DECEL) * dt);
         gantryVZ = Mathf.MoveTowards(gantryVZ, targetVZ, (Mathf.Abs(targetVZ) > Mathf.Abs(gantryVZ) ? GANTRY_ACCEL : GANTRY_DECEL) * dt);
-        float nx = Mathf.Clamp(gantryX + gantryVX * dt, CLAW_MIN_X, CLAW_MAX_X);
+        // 밀판 조준 중에는 벽 너머 캡슐 구역 왼쪽 한계(PUSHER_AIM_MIN_X)보다 왼쪽으로 못 감 (이미 왼쪽이면 현재 위치가 한계)
+        float minX = IsPusher && AimPhases.Contains(phase) ? Mathf.Max(CLAW_MIN_X, Mathf.Min(gantryX, PUSHER_AIM_MIN_X)) : CLAW_MIN_X;
+        float nx = Mathf.Clamp(gantryX + gantryVX * dt, minX, CLAW_MAX_X);
         float nz = Mathf.Clamp(gantryZ + gantryVZ * dt, CLAW_MIN_Z, CLAW_MAX_Z);
         if (nx == gantryX) gantryVX = 0f;
         if (nz == gantryZ) gantryVZ = 0f;

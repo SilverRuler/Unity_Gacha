@@ -2,9 +2,14 @@
  * 🏛️ 3D 오락실 로비
  *  - 가챠판 17대 + 메달 푸셔가 늘어선 Unity 오락실. 누가 어느 기계를 하는지 아바타로, 예약 대기는 줄 선 모습으로 보여준다.
  *  - 기계를 누르면 정보 카드 → [들어가기] 를 누르면 카메라가 기계 앞으로 날아가고 그 기계 화면으로 전환된다.
+ *  - 12-03: 방향키(터치·키보드)로 내 캐릭터 이동, 다른 사람 위치 실시간 표시, 로비 채팅(말풍선).
+ *  - 12-03 시즌2: 시스템 부스 5개(룰렛·사다리·예측·명예의 전당·모의투자). 가까이 가서 스페이스/상호작용 → 패널.
+ *    기계 앞에서 스페이스 → 정보 카드, 한 번 더 → 들어가기.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { startUnityLobbyEngine, type LobbyCabinetSpec, type LobbyControl, type LobbyAvatarState } from '../unity/unityLobbyEngine';
+import { flushSync } from 'react-dom';
+import { startUnityLobbyEngine, LOBBY_BOOTHS, isBoothKey, type LobbyBoothKind, type LobbyCabinetSpec, type LobbyControl, type LobbyAvatarState } from '../unity/unityLobbyEngine';
+import ArcadePanel from './ArcadePanels';
 import {
   GACHA_MACHINE_COUNT,
   GACHA_SLOT_LABELS,
@@ -35,10 +40,22 @@ interface Props {
   viewers: LobbyViewer[];
   suspendedMachines: number[];
   allSuspended: boolean;
+  /** 메달 푸셔만 점검 중 (미니게임 운영 중단) */
+  medalSuspended?: boolean;
   serverClockOffset: number;
   selectedMember: string;
+  clientId: string;
+  getAdminCreds: () => { adminId: string; adminPw: string };
   onEnter: (key: string) => void;
 }
+
+interface LobbyPos { member: string; x: number; z: number; yaw: number; at: number }
+interface LobbyChatMsg { id: string; member: string; text: string; ts: number }
+const SAY_MS = 7000;
+const kstTime = (ts: number) => {
+  const d = new Date(ts + 9 * 3600_000);
+  return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
+};
 
 const MEMBER_COLORS = ['#34d399', '#fbbf24', '#fb7185', '#60a5fa', '#c084fc', '#2dd4bf', '#fb923c', '#22d3ee', '#818cf8', '#38bdf8', '#e879f9', '#a3e635'];
 const memberColor = (name: string) => {
@@ -90,7 +107,7 @@ function buildCabinets(): LobbyCabinetSpec[] {
     row: 1,
     slot: 8,
     accent: KIND_ACCENT.medal,
-    number: '🪙',
+    number: '#18',
     title: '메달 푸셔',
     sub: '캡슐을 떨어뜨리면 SOL!',
     img: '/assets/pokemon_pusher.png',
@@ -98,7 +115,7 @@ function buildCabinets(): LobbyCabinetSpec[] {
   return list;
 }
 
-export default function ArcadeLobby({ machines, reservations, viewers, suspendedMachines, allSuspended, serverClockOffset, selectedMember, onEnter }: Props) {
+export default function ArcadeLobby({ machines, reservations, viewers, suspendedMachines, allSuspended, medalSuspended = false, serverClockOffset, selectedMember, clientId, getAdminCreds, onEnter }: Props) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const ctrlRef = useRef<LobbyControl | null>(null);
   const cabinets = useMemo(buildCabinets, []);
@@ -108,6 +125,121 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
   const [pickKey, setPickKey] = useState('');
   const [flying, setFlying] = useState('');
   const [medalLock, setMedalLock] = useState<string | null>(null);
+  // 실시간 위치 · 채팅
+  const [positions, setPositions] = useState<LobbyPos[]>([]);
+  const [chat, setChat] = useState<LobbyChatMsg[]>([]);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatText, setChatText] = useState('');
+  const [chatErr, setChatErr] = useState('');
+  const [unread, setUnread] = useState(0);
+  const [notice, setNotice] = useState('');
+  const chatSinceRef = useRef(0);
+  const chatIdsRef = useRef(new Set<string>());
+  const chatOpenRef = useRef(false);
+  chatOpenRef.current = chatOpen;
+  const chatListRef = useRef<HTMLDivElement | null>(null);
+  const chatInputRef = useRef<HTMLInputElement | null>(null);
+  const histListRef = useRef<HTMLDivElement | null>(null);
+  const [isDesktop, setIsDesktop] = useState(() => typeof window !== 'undefined' && window.matchMedia('(min-width: 640px)').matches);
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 640px)');
+    const on = () => setIsDesktop(mq.matches);
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
+  /** 입력칸 포커스 — 화면이 입력칸 쪽으로 스크롤되지 않게 */
+  const focusChat = () => chatInputRef.current?.focus({ preventScroll: true });
+  // ── 부스 패널 · 근처 대상 · 칭호 ──
+  const [panel, setPanel] = useState<LobbyBoothKind | null>(null);
+  const panelRef = useRef(panel);
+  panelRef.current = panel;
+  const [nearKey, setNearKey] = useState('');
+  const nearRef = useRef(nearKey);
+  nearRef.current = nearKey;
+  const pickRef = useRef('');
+  const [titles, setTitles] = useState<Record<string, string>>({});
+  const loadTitles = useCallback(async () => {
+    try {
+      const r = await fetch(`/api/arcade/profile?titles=1&_t=${Date.now()}`, { cache: 'no-store' });
+      const d = await r.json();
+      if (d?.success && d.titles) setTitles(d.titles);
+    } catch {
+      /* 다음에 */
+    }
+  }, []);
+  useEffect(() => {
+    loadTitles();
+    const t = setInterval(loadTitles, 60_000);
+    return () => clearInterval(t);
+  }, [loadTitles]);
+  const openBooth = useCallback((key: string) => {
+    const b = LOBBY_BOOTHS.find((x) => x.key === key);
+    if (!b) return;
+    held.current.clear();
+    ctrlRef.current?.move(0, 0);
+    setPickKey('');
+    setPanel(b.kind);
+  }, []);
+  const interact = useCallback(() => {
+    const k = nearRef.current;
+    if (!meRef.current) {
+      setNotice('위에서 멤버를 선택하면 내 캐릭터로 상호작용할 수 있어요.');
+      return;
+    }
+    if (!k) {
+      setNotice('기계나 부스 앞으로 가까이 가서 스페이스를 눌러보세요!');
+      return;
+    }
+    ctrlRef.current?.faceNear();
+    if (isBoothKey(k)) {
+      openBooth(k);
+      return;
+    }
+    // 기계: 첫 번째 = 정보 카드, 카드가 떠 있으면 = 들어가기
+    if (pickRef.current === k) enterRef.current(k);
+    else setPickKey(k);
+  }, [openBooth]);
+  const interactRef = useRef(interact);
+  interactRef.current = interact;
+  const meRef = useRef(selectedMember);
+  meRef.current = selectedMember;
+  const credsRef = useRef(getAdminCreds);
+  credsRef.current = getAdminCreds;
+  const postLobby = useCallback(async (body: Record<string, unknown>) => {
+    const r = await fetch('/api/gacha/lobby', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...body, member: meRef.current, cid: clientId, ...credsRef.current() }),
+    });
+    return { ok: r.ok, data: await r.json().catch(() => ({})) };
+  }, [clientId]);
+  // 내 위치 전송 (최대 4회/초, 마지막 값만)
+  const movePending = useRef<{ x: number; z: number; yaw: number } | null>(null);
+  const moveBusy = useRef(false);
+  const flushMove = useCallback(async () => {
+    if (moveBusy.current || !movePending.current || !meRef.current) return;
+    const p = movePending.current;
+    movePending.current = null;
+    moveBusy.current = true;
+    try {
+      await postLobby({ action: 'move', ...p });
+    } catch {
+      /* 다음에 */
+    }
+    setTimeout(() => {
+      moveBusy.current = false;
+      flushMove();
+    }, 250);
+  }, [postLobby]);
+  const onMeRef = useRef((p: { x: number; z: number; yaw: number }) => {
+    movePending.current = p;
+    flushMove();
+  });
+  onMeRef.current = (p) => {
+    movePending.current = p;
+    flushMove();
+  };
+  const enterRef = useRef<(key: string) => void>(() => {});
   const enteredRef = useRef(false);
   const fallbackRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onEnterRef = useRef((key: string) => {
@@ -132,17 +264,180 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
       cabinets,
       onReady: () => setReady(true),
       onHover: (k) => setHoverKey(k),
-      onPick: (k) => setPickKey(k),
+      onPick: (k) => (isBoothKey(k) ? openBooth(k) : setPickKey(k)),
+      onNear: (k) => setNearKey(k),
       onArrive: (k) => onEnterRef.current(k),
       onError: (m) => setError(m),
+      onMe: (p) => onMeRef.current(p),
     });
+    control.setMe(meRef.current);
     ctrlRef.current = control;
     (window as any).__aialLobby = control; // 베타 디버그용 (콘솔에서 상태 주입)
     return () => {
       ctrlRef.current = null;
       dispose();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cabinets]);
+
+  useEffect(() => {
+    ctrlRef.current?.setMe(selectedMember);
+    movePending.current = null;
+  }, [selectedMember]);
+
+  // ── 로비 위치 · 채팅 폴링 (1초) ──
+  useEffect(() => {
+    let stop = false;
+    let t: ReturnType<typeof setTimeout>;
+    const load = async () => {
+      try {
+        const r = await fetch(`/api/gacha/lobby?since=${chatSinceRef.current}&_t=${Date.now()}`, { cache: 'no-store' });
+        const d = await r.json();
+        if (stop || !d?.success) return;
+        setPositions(Array.isArray(d.positions) ? d.positions : []);
+        const fresh: LobbyChatMsg[] = Array.isArray(d.chat) ? d.chat : [];
+        if (fresh.length) {
+          const first = chatSinceRef.current === 0;
+          chatSinceRef.current = Math.max(chatSinceRef.current, ...fresh.map((c) => c.ts));
+          const known = chatIdsRef.current;
+          const added = fresh.filter((c) => !known.has(c.id));
+          added.forEach((c) => known.add(c.id));
+          if (added.length) setChat((prev) => [...prev, ...added].slice(-80));
+          if (!first && !chatOpenRef.current) setUnread((u) => u + added.filter((c) => c.member !== meRef.current).length);
+        }
+      } catch {
+        /* 다음에 */
+      } finally {
+        if (!stop) t = setTimeout(load, document.hidden ? 4000 : 1000);
+      }
+    };
+    load();
+    return () => {
+      stop = true;
+      clearTimeout(t);
+    };
+  }, []);
+
+  useEffect(() => {
+    for (const el of [chatListRef.current, histListRef.current]) if (el) el.scrollTop = el.scrollHeight;
+    if (chatOpen) setUnread(0);
+  }, [chatOpen, chat.length, isDesktop]);
+  // 채팅을 열면 입력칸에 바로 포커스 (모바일은 키보드가 바로 올라옴)
+  useEffect(() => {
+    if (!chatOpen || !meRef.current) return;
+    const t = setTimeout(() => chatInputRef.current?.focus({ preventScroll: true }), 30);
+    return () => clearTimeout(t);
+  }, [chatOpen]);
+
+  const sendChat = async () => {
+    const text = chatText.trim();
+    if (!text) return;
+    if (!selectedMember) {
+      setChatErr('위에서 멤버를 먼저 선택하세요.');
+      return;
+    }
+    setChatErr('');
+    try {
+      const { ok, data } = await postLobby({ action: 'chat', text });
+      if (!ok || !data?.success) {
+        setChatErr(data?.message || '전송에 실패했어요.');
+        return;
+      }
+      setChatText('');
+      const m = data.message as LobbyChatMsg;
+      chatSinceRef.current = Math.max(chatSinceRef.current, m.ts);
+      if (!chatIdsRef.current.has(m.id)) {
+        chatIdsRef.current.add(m.id);
+        setChat((prev) => [...prev, m].slice(-80));
+      }
+    } catch {
+      setChatErr('전송에 실패했어요.');
+    }
+  };
+
+  // ── 방향키 (터치 버튼 + 키보드 방향키/WASD) ──
+  const held = useRef(new Set<string>());
+  const pushMove = useCallback(() => {
+    const h = held.current;
+    const x = (h.has('right') ? 1 : 0) - (h.has('left') ? 1 : 0);
+    const y = (h.has('up') ? 1 : 0) - (h.has('down') ? 1 : 0);
+    const n = Math.hypot(x, y) || 1;
+    ctrlRef.current?.move(x / n, y / n);
+  }, []);
+  const press = useCallback((dir: string, on: boolean) => {
+    if (on && !meRef.current) {
+      setNotice('위에서 멤버를 선택하면 내 캐릭터를 움직일 수 있어요.');
+      return;
+    }
+    if (on) held.current.add(dir);
+    else held.current.delete(dir);
+    pushMove();
+  }, [pushMove]);
+  useEffect(() => {
+    const KEY: Record<string, string> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', w: 'up', s: 'down', a: 'left', d: 'right', W: 'up', S: 'down', A: 'left', D: 'right' };
+    const typing = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      return !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
+    };
+    const down = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+      if (panelRef.current) return; // 부스 패널이 열려 있으면 로비 조작 안 함 (Esc 는 패널이 처리)
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (!typing(e) && tag !== 'BUTTON' && tag !== 'SELECT' && tag !== 'A') {
+        // 엔터 = 채팅 열고 바로 입력, 스페이스 = 상호작용
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          if (!chatOpenRef.current) setChatOpen(true);
+          else chatInputRef.current?.focus({ preventScroll: true });
+          return;
+        }
+        if (e.key === ' ' && !e.repeat) {
+          e.preventDefault();
+          interactRef.current();
+          return;
+        }
+        // - 축소 · = 확대 (오른쪽 위 －/＋ 버튼과 같음, 누르고 있으면 계속)
+        if (e.key === '-' || e.key === '_' || e.code === 'NumpadSubtract') {
+          e.preventDefault();
+          ctrlRef.current?.cam(0, 0, 1.25, 0, 0);
+          return;
+        }
+        if (e.key === '=' || e.key === '+' || e.code === 'NumpadAdd') {
+          e.preventDefault();
+          ctrlRef.current?.cam(0, 0, 0.8, 0, 0);
+          return;
+        }
+      }
+      if (e.key === ' ' && !typing(e) && tag !== 'BUTTON') e.preventDefault();
+      const dir = KEY[e.key];
+      if (!dir || typing(e)) return;
+      if (!meRef.current) return;
+      e.preventDefault();
+      if (!held.current.has(dir)) press(dir, true);
+    };
+    const up = (e: KeyboardEvent) => {
+      const dir = KEY[e.key];
+      if (dir && held.current.has(dir)) press(dir, false);
+    };
+    const blur = () => {
+      held.current.clear();
+      pushMove();
+    };
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    window.addEventListener('blur', blur);
+    return () => {
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+      window.removeEventListener('blur', blur);
+      held.current.clear();
+    };
+  }, [press, pushMove]);
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(''), 2600);
+    return () => clearTimeout(t);
+  }, [notice]);
 
   // ── 메달 푸셔 이용자 (가챠 state 에 없음 → 따로 조회) ──
   useEffect(() => {
@@ -178,7 +473,7 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
       const empty = m ? (m.items?.length ?? 0) === 0 : false;
       byKey[String(idx)] = { status: off ? 'off' : player ? 'busy' : empty ? 'empty' : 'free', player, queue, watchers: [] };
     }
-    byKey.medal = { status: allSuspended ? 'off' : medalLock ? 'busy' : 'free', player: medalLock, queue: [], watchers: [] };
+    byKey.medal = { status: allSuspended || medalSuspended ? 'off' : medalLock ? 'busy' : 'free', player: medalLock, queue: [], watchers: [] };
 
     const placed = new Map<string, LobbyAvatarState>();
     for (const [key, v] of Object.entries(byKey)) {
@@ -188,6 +483,17 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
       v.queue.forEach((name, n) => {
         if (!placed.has(name)) placed.set(name, { name, color: memberColor(name), spot: 'queue', key, n });
       });
+    }
+    // 방향키로 돌아다니는 사람 (로비에 있는 사람만)
+    const posBy = new Map(positions.map((p) => [p.member, p]));
+    const inMachine = new Set(viewers.filter((v) => !v.lobby && v.machineIndex !== null && v.machineIndex >= 0).map((v) => v.member));
+    if (selectedMember && !placed.has(selectedMember)) {
+      const p = posBy.get(selectedMember);
+      placed.set(selectedMember, { name: selectedMember, color: memberColor(selectedMember), spot: 'me', x: p?.x, z: p?.z, yaw: p?.yaw });
+    }
+    for (const p of positions) {
+      if (placed.has(p.member) || inMachine.has(p.member)) continue;
+      placed.set(p.member, { name: p.member, color: memberColor(p.member), spot: 'free', x: p.x, z: p.z, yaw: p.yaw });
     }
     for (const vw of viewers) {
       if (!vw.member || placed.has(vw.member)) continue;
@@ -200,10 +506,19 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
         v.watchers.push(vw.member);
       }
     }
-    // 나는 로비에 있으니 항상 보이게
-    if (selectedMember && !placed.has(selectedMember)) placed.set(selectedMember, { name: selectedMember, color: memberColor(selectedMember), spot: 'plaza' });
+    // 말풍선: 최근 7초 안에 한 마지막 말
+    const sayBy = new Map<string, LobbyChatMsg>();
+    for (const c of chat) if (now - c.ts < SAY_MS) sayBy.set(c.member, c);
+    for (const a of placed.values()) {
+      if (titles[a.name]) a.title = titles[a.name];
+      const c = sayBy.get(a.name);
+      if (c) {
+        a.say = c.text;
+        a.sayId = c.id;
+      }
+    }
     return { byKey, avatars: [...placed.values()] };
-  }, [machines, reservations, viewers, suspendedMachines, allSuspended, medalLock, selectedMember, Math.floor(now / 3000)]);
+  }, [machines, reservations, viewers, suspendedMachines, allSuspended, medalSuspended, medalLock, selectedMember, positions, chat, titles, Math.floor(now / 3000)]);
 
   useEffect(() => {
     if (!ready || (window as any).__aialLobbyFreeze) return; // 테스트에서 가짜 상태를 넣을 때 실제 상태로 덮어쓰지 않게
@@ -275,12 +590,19 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
 
   const enter = useCallback((key: string) => {
     if (!key) return;
+    const st = info.byKey[key]?.status;
+    if (st === 'off') {
+      setNotice('🛠️ 이 기기는 점검 중입니다. 다른 기기를 이용해주세요!');
+      return;
+    }
     setFlying(key);
     setPickKey('');
     if (ctrlRef.current) ctrlRef.current.focus(key);
     // 혹시 도착 이벤트가 안 오면 바로 전환
     fallbackRef.current = setTimeout(() => onEnterRef.current(key), 1800);
-  }, []);
+  }, [info]);
+  enterRef.current = enter;
+  pickRef.current = pickKey;
 
   const cabName = (key: string) => cabinets.find((c) => c.key === key);
   const card = pickKey || hoverKey;
@@ -292,6 +614,32 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
 
   const onlineCount = info.avatars.length;
 
+  const renderMessages = () => (
+    <>
+      {chat.length === 0 && <div className="text-center text-xs text-slate-500 py-8">아직 대화가 없어요. 먼저 인사해 보세요! 👋</div>}
+      {chat.map((c) => c.member === 'SYSTEM' ? (
+        <div key={c.id} className="flex justify-center">
+          <div className="max-w-[92%] rounded-xl px-3 py-1 text-[12px] font-bold bg-amber-500/15 border border-amber-400/40 text-amber-100 text-center">
+            📢 {c.text} <span className="ml-1 text-[9px] opacity-60">{kstTime(c.ts)}</span>
+          </div>
+        </div>
+      ) : (
+        <div key={c.id} className={`flex ${c.member === selectedMember ? 'justify-end' : 'justify-start'}`}>
+          <div className={`max-w-[85%] rounded-2xl px-3 py-1.5 text-sm ${c.member === selectedMember ? 'bg-violet-600 text-white' : 'bg-slate-800 text-slate-100'}`}>
+            {c.member !== selectedMember && (
+              <div className="text-[10px] font-black" style={{ color: memberColor(c.member) }}>
+                {titles[c.member] && <span className="mr-1 text-amber-300">「{titles[c.member]}」</span>}
+                {c.member}
+              </div>
+            )}
+            <span className="break-words">{c.text}</span>
+            <span className="ml-1.5 text-[9px] opacity-60">{kstTime(c.ts)}</span>
+          </div>
+        </div>
+      ))}
+    </>
+  );
+
   return (
     <div className="w-full rounded-3xl border border-violet-500/40 bg-slate-950 overflow-hidden shadow-2xl shadow-violet-900/30">
       <div className="flex items-center justify-between gap-2 px-4 py-3 bg-gradient-to-r from-violet-950 via-slate-950 to-fuchsia-950 border-b border-violet-500/30">
@@ -300,11 +648,47 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
             🏛️ AIAL 오락실 로비
             <span className="text-[10px] px-2 py-0.5 rounded-full bg-violet-500/25 border border-violet-400/50 text-violet-200">BETA</span>
           </div>
-          <div className="text-[11px] text-slate-400 truncate">기계를 눌러 들어가세요 · 드래그 회전 · 휠/핀치 확대 · 우클릭(두 손가락) 이동</div>
+          <div className="text-[11px] text-slate-400 truncate">방향키 이동 · 스페이스 상호작용 · 엔터 채팅 · -/= 축소·확대 · 기계/부스를 눌러 열기 · 드래그 회전</div>
         </div>
         <div className="shrink-0 text-[11px] font-black text-emerald-300 px-2.5 py-1 rounded-xl bg-emerald-500/10 border border-emerald-400/40">👥 {onlineCount}명</div>
       </div>
 
+      {/* 기계 목록 (#1 ~ 메달 푸셔) — 로비 화면 위 */}
+      <div className="p-3 border-b border-slate-800 grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+        {cabinets.map((c) => {
+          const v = info.byKey[c.key];
+          return (
+            <button
+              key={c.key}
+              type="button"
+              onClick={() => setPickKey(c.key)}
+              onMouseEnter={() => setHoverKey(c.key)}
+              className={`text-left px-2 py-1.5 rounded-xl border bg-slate-900/80 hover:bg-slate-800 cursor-pointer ${pickKey === c.key ? 'border-violet-400' : 'border-slate-700/80'}`}
+            >
+              <div className="text-[10px] font-black text-amber-300 flex items-center justify-between gap-1">
+                <span>{c.number}</span>
+                <span className={`w-2 h-2 rounded-full ${v?.status === 'busy' ? 'bg-orange-400 animate-pulse' : v?.status === 'free' ? 'bg-emerald-400' : 'bg-slate-600'}`} />
+              </div>
+              <div className="text-[11px] font-bold text-slate-200 truncate">{c.title}</div>
+              <div className="text-[10px] text-slate-500 truncate">{v?.player ? `🕹️ ${v.player}` : v?.queue.length ? `⏳ ${v.queue.length}명` : ' '}</div>
+            </button>
+          );
+        })}
+      </div>
+      {/* 시스템 부스 바로가기 */}
+      <div className="px-3 py-2 border-b border-slate-800 flex gap-1.5 overflow-x-auto">
+        {LOBBY_BOOTHS.map((b) => (
+          <button
+            key={b.key}
+            type="button"
+            onClick={() => openBooth(b.key)}
+            className={`shrink-0 px-3 py-1.5 rounded-full border text-[11px] font-black cursor-pointer hover:brightness-125 ${nearKey === b.key ? 'ring-2 ring-amber-300' : ''}`}
+            style={{ borderColor: `${b.accent}99`, background: `${b.accent}22`, color: '#fff' }}
+          >
+            {b.icon} {b.title}
+          </button>
+        ))}
+      </div>
       <div
         className="relative w-full h-[430px] sm:h-[560px] select-none touch-none"
         onContextMenu={(e) => e.preventDefault()}
@@ -332,11 +716,11 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
         {/* 카메라 버튼 */}
         <div className="absolute right-2 top-2 z-20 flex flex-col gap-1.5">
           {[
-            { t: '＋', f: () => ctrlRef.current?.cam(0, 0, 0.8, 0, 0) },
-            { t: '－', f: () => ctrlRef.current?.cam(0, 0, 1.25, 0, 0) },
-            { t: '⟲', f: () => ctrlRef.current?.resetCam() },
+            { t: '＋', k: '확대 (=)', f: () => ctrlRef.current?.cam(0, 0, 0.8, 0, 0) },
+            { t: '－', k: '축소 (-)', f: () => ctrlRef.current?.cam(0, 0, 1.25, 0, 0) },
+            { t: '⟲', k: '시점 초기화', f: () => ctrlRef.current?.resetCam() },
           ].map((b) => (
-            <button key={b.t} type="button" onClick={b.f} className="w-9 h-9 rounded-xl bg-slate-950/85 border border-slate-700 text-slate-200 font-black hover:border-violet-400 cursor-pointer">
+            <button key={b.t} type="button" title={b.k} onClick={b.f} className="w-9 h-9 rounded-xl bg-slate-950/85 border border-slate-700 text-slate-200 font-black hover:border-violet-400 cursor-pointer">
               {b.t}
             </button>
           ))}
@@ -358,10 +742,17 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
               {cardInfo.player && <div>🕹️ 플레이 중: <b className="text-white">{cardInfo.player}</b></div>}
               {cardInfo.queue.length > 0 && <div>⏳ 대기: {cardInfo.queue.join(' → ')}</div>}
               {cardInfo.watchers.length > 0 && <div>👀 구경: {cardInfo.watchers.join(', ')}</div>}
-              {!cardInfo.player && cardInfo.queue.length === 0 && cardInfo.watchers.length === 0 && <div className="text-slate-500">아무도 없어요. 지금 바로 할 수 있어요!</div>}
+              {cardInfo.status === 'off' ? (
+                <div className="font-black text-amber-300">🛠️ 이 기기는 점검 중입니다. 다른 기기를 이용해주세요!</div>
+              ) : cardInfo.status === 'empty' ? (
+                <div className="font-black text-slate-400">📦 상품이 모두 소진됐어요. 다음 보충을 기다려주세요!</div>
+              ) : (
+                !cardInfo.player && cardInfo.queue.length === 0 && cardInfo.watchers.length === 0 && <div className="text-slate-500">아무도 없어요. 지금 바로 할 수 있어요!</div>
+              )}
             </div>
             {pickKey && (
               <div className="mt-2.5 flex gap-2">
+                {pickKey === nearKey && isDesktop && <span className="self-center text-[10px] text-slate-400">스페이스=들어가기</span>}
                 <button type="button" onClick={() => enter(pickKey)} className="flex-1 py-2 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white text-xs font-black cursor-pointer hover:brightness-110">
                   ▶ 들어가기
                 </button>
@@ -372,35 +763,284 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
             )}
           </div>
         )}
+        {nearKey && !flying && !(cardSpec && cardInfo) && (
+          <div className="absolute inset-x-0 bottom-3 z-20 flex justify-center pointer-events-none px-3">
+            <div className="px-4 py-2 rounded-full bg-slate-950/90 border border-amber-400/70 text-amber-100 text-xs font-black shadow-lg">
+              {isDesktop ? '⎵ 스페이스' : '🟠 상호작용'} : {isBoothKey(nearKey) ? `${LOBBY_BOOTHS.find((b) => b.key === nearKey)?.icon} ${LOBBY_BOOTHS.find((b) => b.key === nearKey)?.title} 열기` : `${cabName(nearKey)?.number} ${cabName(nearKey)?.title} 살펴보기`}
+            </div>
+          </div>
+        )}
         {flying && (
           <div className="absolute inset-x-0 bottom-6 z-20 flex justify-center pointer-events-none">
             <div className="px-4 py-2 rounded-full bg-violet-600/90 text-white text-xs font-black animate-pulse">🚶 {cabName(flying)?.title} 앞으로 이동 중...</div>
           </div>
         )}
+        {notice && (
+          <div className="absolute inset-x-0 top-3 z-30 flex justify-center pointer-events-none px-3">
+            <div className="px-4 py-2 rounded-full bg-slate-900/95 border border-amber-400/60 text-amber-200 text-xs font-black text-center">{notice}</div>
+          </div>
+        )}
       </div>
 
-      {/* 기계 목록 (작은 화면 · 빠른 이동용) */}
-      <div className="p-3 border-t border-slate-800 grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+      {/* 조작 바: 방향키 · 상호작용 · 채팅 */}
+      <div className="px-3 py-3 border-t border-slate-800 bg-slate-950 flex items-center justify-center gap-4 sm:gap-8 select-none">
+        <div className="grid grid-cols-3 grid-rows-3 gap-1 w-[138px] h-[138px] shrink-0 touch-none" onContextMenu={(e) => e.preventDefault()}>
+          {[
+            { d: 'up', t: '▲', c: 'col-start-2 row-start-1' },
+            { d: 'left', t: '◀', c: 'col-start-1 row-start-2' },
+            { d: 'right', t: '▶', c: 'col-start-3 row-start-2' },
+            { d: 'down', t: '▼', c: 'col-start-2 row-start-3' },
+          ].map((b) => (
+            <button
+              key={b.d}
+              type="button"
+              aria-label={b.d}
+              className={`${b.c} rounded-xl bg-slate-800 border border-slate-600 text-slate-100 text-lg font-black active:bg-violet-600 active:border-violet-300 touch-none ${selectedMember ? '' : 'opacity-50'}`}
+              onPointerDown={(e) => {
+                e.preventDefault();
+                (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+                press(b.d, true);
+              }}
+              onPointerUp={() => press(b.d, false)}
+              onPointerCancel={() => press(b.d, false)}
+              onLostPointerCapture={() => press(b.d, false)}
+            >
+              {b.t}
+            </button>
+          ))}
+          <div className="col-start-2 row-start-2 rounded-full bg-slate-900 border border-slate-700 flex items-center justify-center text-[10px] text-slate-500 font-black">
+            {selectedMember ? '⭐' : '🔒'}
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={interact}
+          title="상호작용 (스페이스 바)"
+          className={`w-[76px] h-[76px] rounded-full bg-gradient-to-b from-amber-400 to-orange-600 border-4 text-white font-black text-xs shadow-lg shadow-orange-900/40 active:scale-95 ${nearKey ? 'border-white animate-pulse' : 'border-amber-200/60 opacity-80'}`}
+        >
+          {nearKey ? (isBoothKey(nearKey) ? LOBBY_BOOTHS.find((b) => b.key === nearKey)?.icon : pickKey === nearKey ? '▶' : '🔍') : '✋'}
+          <br />
+          {nearKey && pickKey === nearKey && !isBoothKey(nearKey) ? '들어가기' : '상호작용'}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            if (chatOpen) {
+              setChatOpen(false);
+              return;
+            }
+            // 탭한 그 순간에 포커스해야 모바일(iOS) 키보드가 바로 올라온다
+            flushSync(() => setChatOpen(true));
+            if (meRef.current) focusChat();
+          }}
+          title="채팅 (엔터)"
+          className={`relative w-[76px] h-[76px] rounded-full border-4 text-white font-black text-xs shadow-lg active:scale-95 ${chatOpen ? 'bg-gradient-to-b from-sky-300 to-sky-600 border-white/70' : 'bg-gradient-to-b from-sky-400 to-indigo-600 border-sky-200/60 shadow-indigo-900/40'}`}
+        >
+          💬<br />채팅
+          {unread > 0 && !chatOpen && (
+            <span className="absolute -top-1 -right-1 min-w-[22px] h-[22px] px-1 rounded-full bg-rose-500 border-2 border-slate-950 text-[11px] leading-[18px]">{unread > 99 ? '99+' : unread}</span>
+          )}
+        </button>
+      </div>
+      {!selectedMember && (
+        <div className="px-3 pb-3 -mt-1 text-center text-[11px] text-slate-500">위에서 멤버를 선택하면 내 캐릭터(⭐)가 로비에 나타나요.</div>
+      )}
+
+      {/* 로비 채팅
+          - 엔터/채팅 버튼 → 화면에 떠 있는 채팅 창 (스크롤 이동 없음). 모바일은 위쪽 팝업(키보드에 안 가리게), 데스크톱은 화면 아래 가운데.
+          - 데스크톱은 로비 아래에 대화 기록을 항상 보여준다. */}
+      {chatOpen && !isDesktop && <div className="fixed inset-0 z-[80] bg-black/60" onClick={() => setChatOpen(false)} />}
+      {chatOpen && (
+        <div
+          className={
+            isDesktop
+              ? 'fixed left-1/2 -translate-x-1/2 bottom-5 z-[90] w-[min(560px,calc(100vw-2rem))] rounded-2xl border border-violet-400/70 bg-slate-900/95 backdrop-blur shadow-2xl shadow-violet-950/60 overflow-hidden'
+              : 'fixed inset-x-2 top-3 z-[90] rounded-2xl border border-violet-400/60 bg-slate-900 shadow-2xl overflow-hidden'
+          }
+        >
+          <div className="flex items-center justify-between px-3 py-1.5 border-b border-slate-800">
+            <div className="text-sm font-black text-white">
+              💬 로비 채팅 {isDesktop && <span className="ml-1 text-[10px] font-bold text-slate-400">엔터 전송 · 빈 칸에서 엔터/Esc 닫기</span>}
+            </div>
+            <button type="button" onClick={() => setChatOpen(false)} className="w-7 h-7 rounded-lg bg-slate-800 text-slate-300 font-black cursor-pointer">✕</button>
+          </div>
+          <div ref={chatListRef} className={`${isDesktop ? 'h-32' : 'h-[34vh]'} overflow-y-auto px-3 py-2 space-y-1.5`}>
+            {renderMessages()}
+          </div>
+          <form
+            className="flex gap-2 p-2 border-t border-slate-800"
+            onSubmit={(e) => {
+              e.preventDefault();
+              sendChat();
+            }}
+          >
+            <input
+              ref={chatInputRef}
+              enterKeyHint="send"
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing) return;
+                if (e.key === 'Escape' || (e.key === 'Enter' && !chatText.trim())) {
+                  e.preventDefault();
+                  (e.target as HTMLInputElement).blur();
+                  setChatOpen(false);
+                }
+              }}
+              value={chatText}
+              onChange={(e) => setChatText(e.target.value.slice(0, 80))}
+              maxLength={80}
+              placeholder={selectedMember ? `${selectedMember}(으)로 말하기 · 엔터로 전송` : '멤버를 선택하면 채팅할 수 있어요'}
+              disabled={!selectedMember}
+              className="flex-1 min-w-0 rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white placeholder:text-slate-500 outline-none focus:border-violet-400 disabled:opacity-50"
+            />
+            <button type="submit" disabled={!selectedMember || !chatText.trim()} className="shrink-0 px-4 rounded-xl bg-violet-600 text-white text-sm font-black disabled:opacity-40 cursor-pointer">
+              전송
+            </button>
+          </form>
+          {chatErr && <div className="px-3 pb-2 text-[11px] text-rose-300">{chatErr}</div>}
+        </div>
+      )}
+      {isDesktop && (
+        <div className="border-t border-slate-800 bg-slate-900/60">
+          <div className="flex items-center justify-between px-3 pt-2 text-[11px]">
+            <span className="font-black text-slate-300">💬 로비 대화 기록</span>
+            <span className="text-slate-500">엔터를 누르면 바로 채팅할 수 있어요</span>
+          </div>
+          <div ref={histListRef} className="h-44 overflow-y-auto px-3 py-2 space-y-1.5">
+            {renderMessages()}
+          </div>
+        </div>
+      )}
+      {panel && (
+        <ArcadePanel
+          kind={panel}
+          ctx={{ member: selectedMember, clientId, getAdminCreds }}
+          isDesktop={isDesktop}
+          onClose={() => setPanel(null)}
+          onTitleChanged={loadTitles}
+          lobbyMembers={info.avatars.map((a) => a.name)}
+        />
+      )}
+    </div>
+  );
+}
+
+/**
+ * 🏛️ 게임 화면 위 오락실 메뉴 (로비와 같은 모양)
+ *  - 기계 18대(#1~#17 + 메달 푸셔) 바로가기 + 시스템 부스 5개(룰렛·사다리·예측·명예의 전당·모의투자) + 미니게임
+ *  - 2026-12-03: 기계에 들어가도 로비와 같은 메뉴가 보이도록 (예전 카테고리 탭 대체)
+ */
+export type ArcadeNavKey = string; // '0'~'16' | 'medal' | 'slot' | 'janken' | 'pachinko' | 'roulette' | 'spectate'
+interface NavBarProps {
+  machines: (MachineLite | undefined)[];
+  reservations: Record<number, GachaReservationView>;
+  viewers: LobbyViewer[];
+  suspendedMachines: number[];
+  allSuspended: boolean;
+  medalSuspended?: boolean;
+  serverClockOffset: number;
+  selectedMember: string;
+  clientId: string;
+  getAdminCreds: () => { adminId: string; adminPw: string };
+  /** 지금 보고 있는 화면 ('0'~'16' 기계, 'medal', 'slot' 등) */
+  activeKey: string;
+  /** 플레이 중이라 이동 불가 */
+  locked: boolean;
+  onPick: (key: ArcadeNavKey) => void;
+}
+const NAV_MINIGAMES: { key: string; icon: string; title: string; accent: string }[] = [
+  { key: 'slot', icon: '🎰', title: '777', accent: '#ef4444' },
+  { key: 'janken', icon: '✊', title: '짱켄맨', accent: '#3b82f6' },
+  { key: 'pachinko', icon: '🪙', title: '파친코', accent: '#10b981' },
+  { key: 'roulette', icon: '🎡', title: '룰렛', accent: '#f43f5e' },
+  { key: 'spectate', icon: '📡', title: '관전(대기)', accent: '#f59e0b' },
+];
+export function ArcadeNavBar({ machines, reservations, viewers, suspendedMachines, allSuspended, medalSuspended = false, serverClockOffset, selectedMember, clientId, getAdminCreds, activeKey, locked, onPick }: NavBarProps) {
+  const cabinets = useMemo(buildCabinets, []);
+  const [panel, setPanel] = useState<LobbyBoothKind | null>(null);
+  const [isDesktop, setIsDesktop] = useState(() => typeof window !== 'undefined' && window.matchMedia('(min-width: 640px)').matches);
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 640px)');
+    const on = () => setIsDesktop(mq.matches);
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
+  const now = Date.now() + serverClockOffset;
+  const susp = new Set(suspendedMachines);
+  const statusOf = (key: string) => {
+    if (key === 'medal') return { status: allSuspended || medalSuspended ? 'off' : 'free', player: null as string | null, queue: 0 };
+    const idx = Number(key);
+    const m = machines[idx];
+    const off = allSuspended || susp.has(idx);
+    const player = !off && m?.lock?.active && (!m.lock.expiresAt || m.lock.expiresAt >= now) ? m.lock.member || null : null;
+    const resv = reservations[idx];
+    const queue = (resv?.queue?.length || 0) + (resv?.hold && resv.hold.until > now ? 1 : 0);
+    const empty = m ? (m.items?.length ?? 0) === 0 : false;
+    return { status: off ? 'off' : player ? 'busy' : empty ? 'empty' : 'free', player, queue };
+  };
+  return (
+    <div className="w-full rounded-3xl border border-violet-500/40 bg-slate-950 overflow-hidden shadow-xl shadow-violet-900/20">
+      <div className="p-3 border-b border-slate-800 grid grid-cols-3 sm:grid-cols-6 gap-1.5">
         {cabinets.map((c) => {
-          const v = info.byKey[c.key];
+          const v = statusOf(c.key);
+          const active = activeKey === c.key;
           return (
             <button
               key={c.key}
               type="button"
-              onClick={() => setPickKey(c.key)}
-              onMouseEnter={() => setHoverKey(c.key)}
-              className={`text-left px-2 py-1.5 rounded-xl border bg-slate-900/80 hover:bg-slate-800 cursor-pointer ${pickKey === c.key ? 'border-violet-400' : 'border-slate-700/80'}`}
+              disabled={locked && !active}
+              onClick={() => onPick(c.key)}
+              className={`text-left px-2 py-1.5 rounded-xl border cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                active ? 'border-violet-400 bg-violet-600/25 ring-1 ring-violet-400/60' : 'border-slate-700/80 bg-slate-900/80 hover:bg-slate-800'
+              }`}
             >
               <div className="text-[10px] font-black text-amber-300 flex items-center justify-between gap-1">
                 <span>{c.number}</span>
-                <span className={`w-2 h-2 rounded-full ${v?.status === 'busy' ? 'bg-orange-400 animate-pulse' : v?.status === 'free' ? 'bg-emerald-400' : 'bg-slate-600'}`} />
+                <span className={`w-2 h-2 rounded-full ${v.status === 'busy' ? 'bg-orange-400 animate-pulse' : v.status === 'free' ? 'bg-emerald-400' : 'bg-slate-600'}`} />
               </div>
               <div className="text-[11px] font-bold text-slate-200 truncate">{c.title}</div>
-              <div className="text-[10px] text-slate-500 truncate">{v?.player ? `🕹️ ${v.player}` : v?.queue.length ? `⏳ ${v.queue.length}명` : ' '}</div>
+              <div className="text-[10px] text-slate-500 truncate">{v.player ? `🕹️ ${v.player}` : v.queue ? `⏳ ${v.queue}명` : v.status === 'off' ? '점검 중' : v.status === 'empty' ? '상품 없음' : ' '}</div>
             </button>
           );
         })}
       </div>
+      <div className="px-3 py-2 flex gap-1.5 overflow-x-auto items-center">
+        {LOBBY_BOOTHS.map((b) => (
+          <button
+            key={b.key}
+            type="button"
+            onClick={() => setPanel(b.kind)}
+            className="shrink-0 px-3 py-1.5 rounded-full border text-[11px] font-black cursor-pointer hover:brightness-125"
+            style={{ borderColor: `${b.accent}99`, background: `${b.accent}22`, color: '#fff' }}
+          >
+            {b.icon} {b.title}
+          </button>
+        ))}
+        <span className="shrink-0 w-px h-5 bg-slate-700 mx-1" />
+        {NAV_MINIGAMES.map((g) => {
+          const active = activeKey === g.key;
+          return (
+            <button
+              key={g.key}
+              type="button"
+              disabled={locked}
+              onClick={() => onPick(g.key)}
+              className={`shrink-0 px-3 py-1.5 rounded-full border text-[11px] font-black cursor-pointer hover:brightness-125 disabled:opacity-40 disabled:cursor-not-allowed ${active ? 'ring-2 ring-amber-300' : ''}`}
+              style={{ borderColor: `${g.accent}99`, background: `${g.accent}${active ? '44' : '1a'}`, color: '#fff' }}
+            >
+              {g.icon} {g.title}
+            </button>
+          );
+        })}
+      </div>
+      {panel && (
+        <ArcadePanel
+          kind={panel}
+          ctx={{ member: selectedMember, clientId, getAdminCreds }}
+          isDesktop={isDesktop}
+          onClose={() => setPanel(null)}
+          lobbyMembers={viewers.map((v) => v.member).filter(Boolean)}
+        />
+      )}
     </div>
   );
 }

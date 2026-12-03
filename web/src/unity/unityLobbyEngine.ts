@@ -17,12 +17,42 @@ export interface LobbyCabinetSpec {
   img?: string;           // 간판 썸네일
 }
 
+/** 시즌2 시스템 부스 — key 는 'booth:<kind>' (Unity 에서 기계와 같은 hover/pick/near 이벤트로 돌아온다) */
+export type LobbyBoothKind = 'roulette' | 'ladder' | 'predict' | 'fame' | 'trade';
+export interface LobbyBoothSpec {
+  key: string;
+  kind: LobbyBoothKind;
+  x: number;
+  z: number;
+  accent: string;
+  icon: string;
+  title: string;
+  sub: string;
+}
+export const LOBBY_BOOTHS: LobbyBoothSpec[] = [
+  { key: 'booth:roulette', kind: 'roulette', x: -10.0, z: 3.4, accent: '#f59e0b', icon: '🎡', title: '데일리 룰렛', sub: '하루 1번 무료!' },
+  { key: 'booth:ladder', kind: 'ladder', x: -8.5, z: 3.4, accent: '#eab308', icon: '🪜', title: '사다리타기', sub: '커피 내기 한 판?' },
+  { key: 'booth:predict', kind: 'predict', x: -9.3, z: -3.4, accent: '#ec4899', icon: '🎯', title: '우승 예측', sub: '식사배틀 승자 맞히기' },
+  { key: 'booth:fame', kind: 'fame', x: 8.1, z: -3.4, accent: '#fbbf24', icon: '🏆', title: '도감/업적', sub: '도감 · 업적 · 랭킹' },
+  { key: 'booth:trade', kind: 'trade', x: 8.1, z: 3.4, accent: '#22c55e', icon: '📈', title: '모의투자', sub: '주간 수익률 대결' },
+];
+export const isBoothKey = (k: string) => k.startsWith('booth:');
+
 export interface LobbyAvatarState {
   name: string;
   color: string;
-  spot: 'play' | 'queue' | 'watch' | 'plaza';
+  /** me = 이 기기에서 조작하는 내 캐릭터, free = 방향키로 돌아다니는 다른 사람 (x/z/yaw) */
+  spot: 'play' | 'queue' | 'watch' | 'plaza' | 'free' | 'me';
   key?: string;
   n?: number;
+  x?: number;
+  z?: number;
+  yaw?: number;
+  /** 말풍선 (채팅) — sayId 가 바뀔 때만 새로 띄운다 */
+  say?: string;
+  sayId?: string;
+  /** 장착한 칭호 (이름표에 표시) */
+  title?: string;
 }
 
 export interface LobbyControl {
@@ -31,6 +61,12 @@ export interface LobbyControl {
   resetCam: () => void;
   point: (nx: number, ny: number, click: boolean) => void;
   focus: (key: string) => void;
+  /** 내 캐릭터 (빈 문자열 = 구경만) */
+  setMe: (name: string) => void;
+  /** 방향 입력 -1~1 (y+ = 화면 안쪽) */
+  move: (x: number, y: number) => void;
+  /** 근처 기계/부스를 바라보게 */
+  faceNear: () => void;
 }
 
 export interface LobbyEngineOptions {
@@ -41,6 +77,10 @@ export interface LobbyEngineOptions {
   onPick: (key: string) => void;
   onArrive: (key: string) => void;
   onError: (msg: string) => void;
+  /** 내 캐릭터 위치 (움직일 때 ~6회/초, 멈춰 있으면 2초마다) */
+  onMe?: (p: { x: number; z: number; yaw: number }) => void;
+  /** 내 캐릭터 근처의 기계/부스 키 (없으면 '') */
+  onNear?: (key: string) => void;
 }
 
 const toBlobUrl = (c: HTMLCanvasElement) =>
@@ -174,9 +214,35 @@ function drawNeonSign(lines: [string, string], w: number, h: number, colors: [st
   return toBlobUrl(c);
 }
 
+async function drawBoothSign(b: LobbyBoothSpec): Promise<string> {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 180;
+  const g = c.getContext('2d')!;
+  const bg = g.createLinearGradient(0, 0, 512, 180);
+  bg.addColorStop(0, '#0b0720');
+  bg.addColorStop(1, b.accent);
+  g.fillStyle = bg;
+  g.fillRect(0, 0, 512, 180);
+  g.strokeStyle = '#fef9c3';
+  g.lineWidth = 8;
+  g.strokeRect(6, 6, 500, 168);
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.shadowColor = '#000';
+  g.shadowBlur = 8;
+  g.fillStyle = '#ffffff';
+  g.font = `900 58px ${FONT}`;
+  g.fillText(`${b.icon} ${b.title}`, 256, 72);
+  g.fillStyle = '#fef08a';
+  g.font = `bold 30px ${FONT}`;
+  g.fillText(b.sub, 256, 135);
+  return toBlobUrl(c);
+}
+
 const tagCache = new Map<string, Promise<string>>();
-function drawTag(name: string, color: string, spot: string): Promise<string> {
-  const k = `${name}|${color}|${spot}`;
+function drawTag(name: string, color: string, spot: string, title?: string): Promise<string> {
+  const k = `${name}|${color}|${spot}|${title || ''}`;
   const hit = tagCache.get(k);
   if (hit) return hit;
   const c = document.createElement('canvas');
@@ -190,20 +256,91 @@ function drawTag(name: string, color: string, spot: string): Promise<string> {
   g.strokeStyle = color;
   g.lineWidth = 6;
   g.stroke();
-  const icon = spot === 'play' ? '🕹️' : spot === 'queue' ? '⏳' : spot === 'watch' ? '👀' : '🚶';
+  const icon = spot === 'play' ? '🕹️' : spot === 'queue' ? '⏳' : spot === 'watch' ? '👀' : spot === 'me' ? '⭐' : '🚶';
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   g.fillStyle = '#ffffff';
   let size = 36;
   g.font = `900 ${size}px ${FONT}`;
   const text = `${icon} ${name}`;
-  while (g.measureText(text).width > 280 && size > 18) {
-    size -= 2;
+  if (title) {
+    // 칭호: 위에 작게, 이름은 아래
+    g.fillStyle = '#fcd34d';
+    let ts = 22;
+    g.font = `900 ${ts}px ${FONT}`;
+    while (g.measureText(`「${title}」`).width > 270 && ts > 14) g.font = `900 ${(ts -= 2)}px ${FONT}`;
+    g.fillText(`「${title}」`, 156, 25);
+    g.fillStyle = '#ffffff';
+    size = 28;
     g.font = `900 ${size}px ${FONT}`;
+    while (g.measureText(text).width > 280 && size > 16) g.font = `900 ${(size -= 2)}px ${FONT}`;
+    g.fillText(text, 156, 55);
+  } else {
+    while (g.measureText(text).width > 280 && size > 18) {
+      size -= 2;
+      g.font = `900 ${size}px ${FONT}`;
+    }
+    g.fillText(text, 156, 42);
   }
-  g.fillText(text, 156, 42);
   const p = toBlobUrl(c);
   tagCache.set(k, p);
+  return p;
+}
+
+// 채팅 말풍선 (512×160, 최대 2줄)
+const bubbleCache = new Map<string, Promise<string>>();
+function drawBubble(id: string, text: string, color: string): Promise<string> {
+  const hit = bubbleCache.get(id);
+  if (hit) return hit;
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 160;
+  const g = c.getContext('2d')!;
+  g.fillStyle = 'rgba(255,255,255,0.97)';
+  g.beginPath();
+  g.roundRect(6, 6, 500, 122, 34);
+  g.fill();
+  g.beginPath();
+  g.moveTo(236, 126);
+  g.lineTo(256, 154);
+  g.lineTo(276, 126);
+  g.fill();
+  g.strokeStyle = color;
+  g.lineWidth = 6;
+  g.beginPath();
+  g.roundRect(6, 6, 500, 122, 34);
+  g.stroke();
+  g.fillStyle = '#0f172a';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  let size = 40;
+  const lines: string[] = [];
+  const wrap = () => {
+    lines.length = 0;
+    g.font = `800 ${size}px ${FONT}`;
+    let cur = '';
+    for (const ch of text) {
+      if (g.measureText(cur + ch).width > 460) {
+        lines.push(cur);
+        cur = ch;
+      } else cur += ch;
+    }
+    if (cur) lines.push(cur);
+  };
+  wrap();
+  while (lines.length > 2 && size > 22) {
+    size -= 3;
+    wrap();
+  }
+  if (lines.length > 2) {
+    lines.length = 2;
+    lines[1] = lines[1].slice(0, -1) + '…';
+  }
+  const lh = size * 1.12;
+  lines.forEach((l, i) => g.fillText(l, 256, 67 + (i - (lines.length - 1) / 2) * lh));
+  const p = toBlobUrl(c);
+  bubbleCache.set(id, p);
+  if (bubbleCache.size > 120) bubbleCache.delete(bubbleCache.keys().next().value as string);
   return p;
 }
 
@@ -212,6 +349,7 @@ export function startUnityLobbyEngine(o: LobbyEngineOptions): { control: LobbyCo
   let entered = false;
   let enterPayload: string | null = null;
   let lastState: Parameters<LobbyControl['setState']>[0] | null = null;
+  let meName = '';
 
   const send = (method: string, arg?: string) => {
     if (!shared.instance || !shared.ready || disposed) return false;
@@ -237,6 +375,7 @@ export function startUnityLobbyEngine(o: LobbyEngineOptions): { control: LobbyCo
     if (!enterPayload || entered) return;
     if (send('JsLobbyEnter', enterPayload)) {
       entered = true;
+      send('JsLobbyMe', meName);
       if (lastState) pushState(lastState);
     }
   };
@@ -247,20 +386,26 @@ export function startUnityLobbyEngine(o: LobbyEngineOptions): { control: LobbyCo
     cached('sign', () => drawNeonSign(['AIAL ARCADE', '★ 크레인 · 메달 · 캡슐 · 회전판 · 기믹 ★'], 1024, 256, ['#f472b6', '#67e8f9'])),
     cached('welcome', () => drawNeonSign(['WELCOME!', 'AIAL 오락실에 오신 걸 환영합니다'], 1024, 170, ['#facc15', '#f9a8d4'])),
     Promise.all(o.cabinets.map((c) => cached(`mq|${c.key}|${c.title}|${c.sub}`, () => drawMarquee(c)))),
-  ]).then(([carpet, sign, welcome, marquees]) => {
+    Promise.all(LOBBY_BOOTHS.map((b) => cached(`booth|${b.key}|${b.title}|${b.sub}`, () => drawBoothSign(b)))),
+  ]).then(([carpet, sign, welcome, marquees, boothSigns]) => {
     if (disposed) return;
     enterPayload = JSON.stringify({
       carpet,
       sign,
       welcome,
       cabinets: o.cabinets.map((c, i) => ({ key: c.key, kind: c.kind, row: c.row, slot: c.slot, accent: c.accent, marquee: marquees[i] })),
+      booths: LOBBY_BOOTHS.map((b, i) => ({ key: b.key, kind: b.kind, x: b.x, z: b.z, accent: b.accent, sign: boothSigns[i] })),
     });
     if (shared.ready) doEnter();
   });
 
   const pushState = async (s: Parameters<LobbyControl['setState']>[0]) => {
     const avatars = await Promise.all(
-      s.avatars.map(async (a) => ({ ...a, tag: await drawTag(a.name, a.color, a.spot) }))
+      s.avatars.map(async (a) => ({
+        ...a,
+        tag: await drawTag(a.name, a.color, a.spot, a.title),
+        say: a.say && a.sayId ? await drawBubble(a.sayId, a.say, a.color) : undefined,
+      }))
     );
     if (disposed || !entered) return;
     send('JsLobbyState', JSON.stringify({ cabinets: s.cabinets, avatars }));
@@ -290,6 +435,12 @@ export function startUnityLobbyEngine(o: LobbyEngineOptions): { control: LobbyCo
       case 'lobby_arrive':
         o.onArrive(String(data?.key || ''));
         break;
+      case 'lobby_near':
+        o.onNear?.(String(data?.key || ''));
+        break;
+      case 'lobby_me':
+        if (data && Number.isFinite(data.x)) o.onMe?.({ x: Number(data.x), z: Number(data.z), yaw: Number(data.yaw) || 0 });
+        break;
     }
   };
   shared.handler = handler;
@@ -311,6 +462,16 @@ export function startUnityLobbyEngine(o: LobbyEngineOptions): { control: LobbyCo
     },
     focus: (key) => {
       send('JsLobbyFocus', key);
+    },
+    setMe: (name) => {
+      meName = name || '';
+      if (entered) send('JsLobbyMe', meName);
+    },
+    move: (x, y) => {
+      send('JsLobbyMove', `${f(x)}|${f(y)}`);
+    },
+    faceNear: () => {
+      send('JsLobbyFaceNear');
     },
   };
 

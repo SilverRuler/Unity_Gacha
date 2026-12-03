@@ -33,6 +33,7 @@ import {
   GachaMachineCategory,
   getBoxDimensions,
   getBoxRewardAmount,
+  scaleGachaSol,
   getMachineCategory,
   getPokemonCapsuleInfo,
   isBoxAtInitialPose,
@@ -73,6 +74,7 @@ import { isPrizeSpanningRedAndBlueBar } from '@/lib/gachaEffects';
 import { PachinkoBoard, PachinkoBoardHandle } from '@/components/PachinkoBoard';
 import AdminQuotaReset from './AdminQuotaReset';
 import { MedalPusherStage } from '@/components/MedalPusherStage';
+import { LobbyBackButton } from '@/components/LobbyBackButton';
 import { CheerLayer } from '@/components/CheerLayer';
 import { GACHA2_MODE, isUnityMachine, startUnityCraneEngine } from '@/unity/unityCraneEngine';
 import { CapsuleMachine, JankenCabinet, ROULETTE_SPIN_MS, RouletteCabinet, SlotCabinet } from './ArcadeMinigames';
@@ -107,6 +109,14 @@ export interface TurnFinishPayload {
 interface RapierUfoMachine3DProps {
   /** 🏛️ 로비에서 메달 푸셔를 골랐을 때 증가 → 메달 푸셔 탭을 연다 */
   openMedalNonce?: number;
+  /** 🏛️ 위쪽 오락실 메뉴에서 보낸 화면 전환 요청 ('machine' | 'slot' | 'janken' | 'pachinko' | 'roulette' | 'medal' | 'spectate') */
+  navRequest?: { kind: string; nonce: number };
+  /** 위쪽 오락실 메뉴를 쓰는 경우 예전 카테고리 탭·선택 줄을 숨김 */
+  hideMachineNav?: boolean;
+  /** 지금 보이는 화면 알림 ('machine' 또는 미니게임 키) */
+  onViewChange?: (view: string) => void;
+  /** 로비 모드: 점검 안내 화면에 [로비로 돌아가기] */
+  onBackToLobby?: () => void;
   items: GachaBoxItem[];
   isMyTurn: boolean;
   lockedByOther: string | null;
@@ -218,12 +228,12 @@ interface SlotSymbol {
   reward: number;
 }
 const SLOT_SYMBOLS: SlotSymbol[] = [
-  { key: 'cherry', label: '🍒', reward: 0.003 },
-  { key: 'lemon', label: '🍋', reward: 0.003 },
-  { key: 'bell', label: '🔔', reward: 0.005 },
-  { key: 'star', label: '⭐', reward: 0.005 },
-  { key: 'diamond', label: '💎', reward: 0.007 },
-  { key: 'seven', label: '7⃣', reward: 0.01 },
+  { key: 'cherry', label: '🍒', reward: scaleGachaSol(0.003) },
+  { key: 'lemon', label: '🍋', reward: scaleGachaSol(0.003) },
+  { key: 'bell', label: '🔔', reward: scaleGachaSol(0.005) },
+  { key: 'star', label: '⭐', reward: scaleGachaSol(0.005) },
+  { key: 'diamond', label: '💎', reward: scaleGachaSol(0.007) },
+  { key: 'seven', label: '7⃣', reward: scaleGachaSol(0.01) },
 ];
 const SLOT_SYMBOL_LABEL: Record<string, string> = Object.fromEntries(
   SLOT_SYMBOLS.map((s) => [s.key, s.label])
@@ -868,6 +878,10 @@ const makeGroup = (membership: number, filter: number) =>
 
 export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
   openMedalNonce = 0,
+  navRequest,
+  hideMachineNav = false,
+  onViewChange,
+  onBackToLobby,
   items,
   isMyTurn,
   lockedByOther,
@@ -997,7 +1011,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
       const capsule = capsuleKey === 'miss'
         ? MISS_CAPSULE
         : CAPSULE_PRIZES.find((c) => c.key === capsuleKey) || MISS_CAPSULE;
-      const rewardAmount = 0.005;
+      const rewardAmount = scaleGachaSol(0.005);
 
       // 드럼 안에 실제로 섞여있던 캡슐들 중, 결과와 같은 종류(당첨=같은 캐릭터 이미지 / 꽝=일반 캡슐) 하나를 골라
       // 그 위치에서부터 배출구로 떨어지게 해서 "그 무더기 중 하나가 진짜로 뽑힌" 느낌을 줌
@@ -2470,6 +2484,12 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
       }
     };
     window.addEventListener('aial-play-replay', onReq);
+    // 로비에서 리플레이를 누른 경우: 이 화면이 뜬 직후 대기 중인 리플레이 재생
+    const pending = (window as any).__aialPendingReplay;
+    if (pending) {
+      (window as any).__aialPendingReplay = null;
+      onReq(new CustomEvent('aial-play-replay', { detail: { replayId: pending } }));
+    }
     return () => window.removeEventListener('aial-play-replay', onReq);
   }, [onSelectMachine, stopReplay]);
 
@@ -4852,6 +4872,33 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
   }, [machineIndex, isMiniGameActive, playTone, setCranePhase, triggerExtremeDrr, triggerBalanceCatch, triggerNearNear, triggerFinishWin, triggerStrongGrip]);
 
   const isCraneLockedToFront = isMyTurn || isFinishing || phase !== 'idle';
+  // 🏛️ 위쪽 오락실 메뉴의 화면 전환 요청
+  useEffect(() => {
+    if (!navRequest?.nonce) return;
+    const k = navRequest.kind;
+    if (k === 'spectate') {
+      const live = machineSummaries.filter((m) => Boolean(m.lockedBy) && !m.suspended);
+      setShowSlotMachine(false);
+      setShowJanken(false);
+      setShowPachinko(false);
+      setShowRoulette(false);
+      setShowMedal(false);
+      if (live.length === 0) setSpectateWaiting((v) => !v);
+      else if (live.length === 1) onSelectMachine?.(live[0].index);
+      else setIsSpectatePickerOpen(true);
+      return;
+    }
+    setShowSlotMachine(k === 'slot');
+    setShowJanken(k === 'janken');
+    setShowPachinko(k === 'pachinko');
+    setShowRoulette(k === 'roulette');
+    setShowMedal(k === 'medal');
+    if (k !== 'machine') setSpectateWaiting(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [navRequest?.nonce]);
+  useEffect(() => {
+    onViewChange?.(showSlotMachine ? 'slot' : showJanken ? 'janken' : showPachinko ? 'pachinko' : showRoulette ? 'roulette' : showMedal ? 'medal' : 'machine');
+  }, [showSlotMachine, showJanken, showPachinko, showRoulette, showMedal, onViewChange]);
 
   // 다음 순번 예약 현황 (현재 가챠판)
   const curReservation = machineSummaries.find((m) => m.index === machineIndex);
@@ -5261,7 +5308,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
           </div>
         </div>
 
-        {machineSummaries.length > 0 && (() => {
+        {!hideMachineNav && machineSummaries.length > 0 && (() => {
           const liveMachines = machineSummaries.filter((m) => Boolean(m.lockedBy) && !m.suspended);
           const categorySummaries = machineSummaries.filter((m) => activeCategory === 'all' || getMachineCategory(m.index) === activeCategory);
           const availableRandomPool = categorySummaries.filter((m) => m.hasStock && !m.suspended);
@@ -5642,12 +5689,14 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
             suspended={suspendedMinigames.includes('medal' as any)}
             playTone={playTone}
             onPlayed={onPachinkoPlayed}
+            onBackToLobby={onBackToLobby}
           />
         </div>
       ) : showPachinko ? (
         <div key="stage-pachinko" className="relative w-full h-full flex items-center justify-center p-2 sm:p-4 bg-gradient-to-b from-[#0a1410] via-[#071008] to-[#030806] overflow-hidden">
           {isPachinkoSuspended && (
             <div className="absolute inset-0 z-40 bg-slate-950 flex flex-col items-center justify-center p-5 text-center space-y-3">
+              <LobbyBackButton onClick={onBackToLobby} />
               <div className="w-12 h-12 rounded-2xl bg-amber-500/20 border border-amber-400/50 flex items-center justify-center text-2xl">
                 🛠️
               </div>
@@ -5724,6 +5773,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
             overlay={<>
           {isJankenSuspended && (
             <div className="absolute inset-0 z-40 bg-slate-950 flex flex-col items-center justify-center p-5 text-center space-y-3">
+              <LobbyBackButton onClick={onBackToLobby} />
               <div className="w-12 h-12 rounded-2xl bg-amber-500/20 border border-amber-400/50 flex items-center justify-center text-2xl">
                 🛠️
               </div>
@@ -5752,6 +5802,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
             overlay={<>
           {isSlotSuspended && (
             <div className="absolute inset-0 z-40 bg-slate-950 flex flex-col items-center justify-center p-5 text-center space-y-3">
+              <LobbyBackButton onClick={onBackToLobby} />
               <div className="w-12 h-12 rounded-2xl bg-amber-500/20 border border-amber-400/50 flex items-center justify-center text-2xl">
                 🛠️
               </div>
@@ -5781,6 +5832,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
             overlay={<>
           {isRouletteSuspended && (
             <div className="absolute inset-0 z-40 bg-slate-950 flex flex-col items-center justify-center p-5 text-center space-y-3">
+              <LobbyBackButton onClick={onBackToLobby} />
               <div className="w-12 h-12 rounded-2xl bg-amber-500/20 border border-amber-400/50 flex items-center justify-center text-2xl">
                 🛠️
               </div>
@@ -5848,6 +5900,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
             가려 "가챠 시작을 눌러봐야 아는" 게 아니라 한눈에 바로 인식할 수 있게 함 */}
         {isMachineSuspended && (
           <div className="absolute inset-0 z-40 bg-slate-950 flex flex-col items-center justify-center p-5 text-center space-y-3">
+              <LobbyBackButton onClick={onBackToLobby} />
             <div className="w-12 h-12 rounded-2xl bg-amber-500/20 border border-amber-400/50 flex items-center justify-center text-2xl">
               🛠️
             </div>
@@ -6125,7 +6178,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
           <div className="text-[11px] sm:text-xs text-slate-300 leading-relaxed space-y-1">
             <p><strong className="text-amber-300">🪙 메달 푸셔 규칙</strong> · 가챠권 1장 = 메달 30개 (하루 3장까지) · 메달은 환전되지 않고 이 기기에서만 사용됩니다.</p>
             <p>좌우로 움직이는 투입기에서 <strong className="text-white">[투입]</strong>(또는 스페이스바)으로 메달을 떨어뜨리면 밀판이 더미를 밀어냅니다. 앞으로 떨어진 메달은 다시 내 메달, 옆 홈으로 빠지면 사라집니다.</p>
-            <p><strong className="text-yellow-200">포켓몬 캡슐</strong>을 앞으로 떨어뜨리면 <strong className="text-amber-300">0.001 SOL</strong> 당첨! (✨ 황금 ×2 · 🌈 무지개 ×5 · 상품마다 메달 8개 이상 투입 · 하루 8회) 당첨된 캡슐은 매일 <strong className="text-white">10:30 · 14:00 · 23:00</strong>에 다시 채워집니다. 1명씩 이용하며, 메달 더미는 다음 사람에게 그대로 이어집니다.</p>
+            <p><strong className="text-yellow-200">포켓몬 캡슐</strong>을 앞으로 떨어뜨리면 <strong className="text-amber-300">{scaleGachaSol(0.001)} SOL</strong> 당첨! (✨ 황금 ×2 · 🌈 무지개 ×5 · 상품마다 메달 8개 이상 투입 · 하루 8회) 당첨된 캡슐은 매일 <strong className="text-white">10:30 · 14:00 · 23:00</strong>에 다시 채워집니다. 1명씩 이용하며, 메달 더미는 다음 사람에게 그대로 이어집니다.</p>
           </div>
         ) : showPachinko ? (
           <div className="flex flex-col gap-2">

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { X, Info, Box, Sparkles, Coins, Scale, Ruler, ArrowRight, Layers, Dice5 } from 'lucide-react';
 import { DEFAULT_PHYSICS_TUNING, getMachineProfile, PRIZE_SPECS } from '@/constants/prizes';
-import { GACHA_PHYSICS, PLUSH_MOUND_COUNT, PUSHER_DECK_COUNT, PUSHER_PIT_COUNT } from '@/constants/gacha';
+import { GACHA_PHYSICS, PLUSH_MOUND_COUNT, PUSHER_DECK_COUNT, PUSHER_PIT_COUNT, scaleGachaSol } from '@/constants/gacha';
 
 interface GachaPrizeInfoModalProps {
   isOpen: boolean;
@@ -44,12 +44,12 @@ export const GachaPrizeInfoModal: React.FC<GachaPrizeInfoModalProps> = ({
   const showRouletteCard = filter === 'all' || filter === 'roulette';
   // 서버 /api/gacha/slot과 동일한 심볼/가중치/보상 테이블 (전체 당첨률 12%)
   const SLOT_PROB_TABLE = [
-    { key: 'seven', label: '7⃣', pct: 0.36, reward: 0.01 },
-    { key: 'diamond', label: '💎', pct: 0.84, reward: 0.007 },
-    { key: 'star', label: '⭐', pct: 1.8, reward: 0.005 },
-    { key: 'bell', label: '🔔', pct: 2.4, reward: 0.005 },
-    { key: 'lemon', label: '🍋', pct: 3.0, reward: 0.003 },
-    { key: 'cherry', label: '🍒', pct: 3.6, reward: 0.003 },
+    { key: 'seven', label: '7⃣', pct: 0.36, reward: scaleGachaSol(0.01) },
+    { key: 'diamond', label: '💎', pct: 0.84, reward: scaleGachaSol(0.007) },
+    { key: 'star', label: '⭐', pct: 1.8, reward: scaleGachaSol(0.005) },
+    { key: 'bell', label: '🔔', pct: 2.4, reward: scaleGachaSol(0.005) },
+    { key: 'lemon', label: '🍋', pct: 3.0, reward: scaleGachaSol(0.003) },
+    { key: 'cherry', label: '🍒', pct: 3.6, reward: scaleGachaSol(0.003) },
   ];
   // 2026-12-01 피버 휠 개편: 승리 시 12칸짜리 원판(서버 /api/gacha/janken의 FEVER_WHEEL과 동일,
   // 12시 방향부터 시계방향으로 4·1·2·7·4·2·20·1·2·4·7·2)이 돌아가다 한 칸에 멈춰 그 숫자만큼 가챠권 지급.
@@ -323,7 +323,7 @@ export const GachaPrizeInfoModal: React.FC<GachaPrizeInfoModalProps> = ({
                       <span className="font-bold text-slate-300">{spec.difficultyText}</span>
                       <span className="inline-flex items-center gap-0.5 font-mono font-black text-amber-300">
                         <Coins className="w-3 h-3" />
-                        {spec.rewardSol} SOL
+                        {scaleGachaSol(spec.rewardSol)} SOL
                       </span>
                     </div>
                   </div>

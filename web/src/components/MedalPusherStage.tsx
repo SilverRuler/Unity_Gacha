@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { LobbyBackButton } from '@/components/LobbyBackButton';
 import type { GachaTicketBalance, GachaWinRecord } from '@/types/gacha';
 import { startUnityMedalEngine, type MedalControl, type MedalField, type MedalPrizeView } from '@/unity/unityMedalEngine';
 
@@ -17,6 +18,8 @@ const AUTO_DROP_MS = 340;
 const IDLE_LEAVE_MS = 90 * 1000;
 
 interface Props {
+  /** 로비 모드일 때 점검 안내에 [로비로 돌아가기] */
+  onBackToLobby?: () => void;
   selectedMember: string;
   selectedMemberTickets: number;
   sandboxMode: boolean;
@@ -53,7 +56,7 @@ const sandboxPrize = (i: number): MedalPrizeView => {
   };
 };
 
-export function MedalPusherStage({ selectedMember, selectedMemberTickets, sandboxMode, suspended, playTone, onPlayed }: Props) {
+export function MedalPusherStage({ selectedMember, selectedMemberTickets, sandboxMode, suspended, playTone, onPlayed, onBackToLobby }: Props) {
   const mountRef = useRef<HTMLDivElement>(null);
   const ctrlRef = useRef<MedalControl | null>(null);
   const [engineReady, setEngineReady] = useState(false);
@@ -564,6 +567,7 @@ export function MedalPusherStage({ selectedMember, selectedMemberTickets, sandbo
 
       {suspended && (
         <div className="absolute inset-0 z-30 bg-slate-950 flex flex-col items-center justify-center p-5 text-center space-y-3">
+          <LobbyBackButton onClick={onBackToLobby} />
           <div className="text-3xl">🛠️</div>
           <h3 className="text-base sm:text-lg font-black text-white">메달 푸셔 점검중입니다</h3>
           <p className="text-xs text-slate-300">관리자에 의해 일시 운영 중단 상태입니다. 다른 가챠를 이용해주세요!</p>

@@ -27,6 +27,9 @@ public static class GachaConfig
     public const float PUSHER_SLIDER_WIDTH = 1.24f, PUSHER_SLIDER_HEIGHT = 0.26f, PUSHER_SLIDER_DEPTH = 0.90f;
     public const float PUSHER_SLIDER_Z_BACK = -1.50f, PUSHER_SLIDER_Z_FRONT = -0.96f, PUSHER_SLIDER_SPEED = 2.35f;
     public const float PUSHER_DROP_HOME_X = -1.10f, PUSHER_DROP_HOME_Z = -0.74f;
+    // 2026-12-03 버그 수정: 조준 중 크레인은 바리케이드(오른쪽 벽) 너머 캡슐 구역에서만 이동 가능.
+    // 벽 중심(-0.41) + 0.42 → 벌린 집게 끝(약 0.37)이 벽을 넘어 PUSH판 앞 구역에 닿지 않는 위치
+    public const float PUSHER_AIM_MIN_X = PUSHER_BARRICADE_X + 0.42f;
     public const float PUSHER_CHUTE_CENTER_X = -1.10f, PUSHER_CHUTE_CENTER_Z = 1.20f;
 
     public struct ArmSegment

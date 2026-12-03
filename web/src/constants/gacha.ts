@@ -405,6 +405,10 @@ export const GACHA_DEFAULT_REWARD_AMOUNT = 0.01;
 /**
  * 슬롯별(1번~14번) 상품 리워드 금액 (SOL)
  */
+/** 💸 가챠 시즌2 (2026-12-03): 모든 SOL 리워드 = 시즌1 × 1/10 (서버 constants/gacha.ts 와 동일) */
+export const GACHA_SOL_SCALE = 0.1;
+export const scaleGachaSol = (sol: number) => Number((sol * GACHA_SOL_SCALE).toFixed(6));
+
 export const GACHA_SLOT_REWARD_AMOUNTS = [
   0.0015, 0.001, 0.0025, 0.001, 0.001, 0.002,
   0.0025, 0.001, 0.002, 0.003, 0.001, 0.0015, 0.001, 0.001, 0.005, 0.002, 0.002,
@@ -412,7 +416,7 @@ export const GACHA_SLOT_REWARD_AMOUNTS = [
 
 export function getBoxRewardAmount(slotIndex: number): number {
   const safeIdx = Math.max(0, Math.min(GACHA_SLOT_REWARD_AMOUNTS.length - 1, slotIndex));
-  return GACHA_SLOT_REWARD_AMOUNTS[safeIdx];
+  return scaleGachaSol(GACHA_SLOT_REWARD_AMOUNTS[safeIdx]);
 }
 
 /**
