@@ -30,11 +30,12 @@ export interface LobbyBoothSpec {
   sub: string;
 }
 export const LOBBY_BOOTHS: LobbyBoothSpec[] = [
-  { key: 'booth:roulette', kind: 'roulette', x: -10.0, z: 3.4, accent: '#f59e0b', icon: '🎡', title: '데일리 룰렛', sub: '하루 1번 무료!' },
-  { key: 'booth:ladder', kind: 'ladder', x: -8.5, z: 3.4, accent: '#eab308', icon: '🪜', title: '사다리타기', sub: '커피 내기 한 판?' },
-  { key: 'booth:predict', kind: 'predict', x: -9.3, z: -3.4, accent: '#ec4899', icon: '🎯', title: '우승 예측', sub: '식사배틀 승자 맞히기' },
+  // 2026-12-04 버튼 순서: 도감/업적 · 데일리 룰렛 · 우승 예측 · 모의투자 · 사다리타기 (3D 위치는 x/z 로 따로 정해짐)
   { key: 'booth:fame', kind: 'fame', x: 8.1, z: -3.4, accent: '#fbbf24', icon: '🏆', title: '도감/업적', sub: '도감 · 업적 · 랭킹' },
+  { key: 'booth:roulette', kind: 'roulette', x: -10.0, z: 3.4, accent: '#f59e0b', icon: '🎡', title: '데일리 룰렛', sub: '하루 1번 무료!' },
+  { key: 'booth:predict', kind: 'predict', x: -9.3, z: -3.4, accent: '#ec4899', icon: '🎯', title: '우승 예측', sub: '식사배틀 승자 맞히기' },
   { key: 'booth:trade', kind: 'trade', x: 8.1, z: 3.4, accent: '#22c55e', icon: '📈', title: '모의투자', sub: '주간 수익률 대결' },
+  { key: 'booth:ladder', kind: 'ladder', x: -8.5, z: 3.4, accent: '#eab308', icon: '🪜', title: '사다리타기', sub: '커피 내기 한 판?' },
 ];
 export const isBoothKey = (k: string) => k.startsWith('booth:');
 
