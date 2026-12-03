@@ -12,7 +12,7 @@ import { startUnityMedalEngine, type MedalControl, type MedalField, type MedalPr
  */
 const MEDAL_API = '/api/gacha/medal';
 const SYNC_MS = 2500;
-const SNAPSHOT_EVERY = 3; // 동기화 3번에 1번 필드 스냅샷 포함
+const SNAPSHOT_EVERY = 2; // 동기화 2번(5초)에 1번 필드 스냅샷을 서버에 저장 (로컬 스냅샷은 매번)
 const AUTO_DROP_MS = 340;
 const IDLE_LEAVE_MS = 90 * 1000;
 
@@ -123,7 +123,7 @@ export function MedalPusherStage({ selectedMember, selectedMemberTickets, sandbo
         if (data.turnId && !turnIdRef.current) setTurnId(data.turnId);
       }
       if (enterField) {
-        const field: MedalField = { medals: data.field?.medals || [], prizes: data.field?.prizes || [] };
+        const field: MedalField = { medals: data.field?.medals || [], prizes: data.field?.prizes || [], pp: data.field?.pp };
         if (sandboxMode && field.prizes.length === 0) field.prizes = [0, 1, 2].map(sandboxPrize);
         prizesRef.current = field.prizes;
         fieldRef.current = field;
@@ -135,6 +135,16 @@ export function MedalPusherStage({ selectedMember, selectedMemberTickets, sandbo
     }
   }, [sandboxMode]);
 
+  // 🛠️ 관리자가 이 멤버의 하루 제한을 초기화하면 구매 한도 표시를 바로 갱신
+  useEffect(() => {
+    const onReset = (e: Event) => {
+      const d = (e as CustomEvent).detail || {};
+      if (d.game === 'medal' && d.member === memberRef.current) void loadState(false);
+    };
+    window.addEventListener('aial-quota-reset', onReset);
+    return () => window.removeEventListener('aial-quota-reset', onReset);
+  }, [loadState]);
+
   // ── 동기화 (투입/회수/상품/필드) ──
   const sync = useCallback(async (action: 'sync' | 'leave' = 'sync') => {
     if (sandboxMode) return;
@@ -144,9 +154,11 @@ export function MedalPusherStage({ selectedMember, selectedMemberTickets, sandbo
     try {
       let field: any = undefined;
       syncTick.current += 1;
+      // 로컬 스냅샷은 매번 갱신해 두고(탭 이탈 대비), 서버에는 SNAPSHOT_EVERY 번에 1번 + 종료/당첨 때 보낸다
+      const snap = action === 'leave' ? ctrlRef.current?.snapshotNow() || (await ctrlRef.current?.snapshot()) : await ctrlRef.current?.snapshot();
+      if (snap) lastFieldRef.current = snap;
       if (action === 'leave' || pending.current.won.length > 0 || syncTick.current % SNAPSHOT_EVERY === 0) {
-        field = (await ctrlRef.current?.snapshot()) || lastFieldRef.current || undefined;
-        if (field) lastFieldRef.current = field;
+        field = lastFieldRef.current || undefined;
       }
       const sent = { ...pending.current, won: [...pending.current.won] };
       pending.current = { inserted: 0, returned: 0, won: [] };
@@ -241,6 +253,8 @@ export function MedalPusherStage({ selectedMember, selectedMemberTickets, sandbo
       if (tid && !sandboxMode) {
         const sent = { ...pending.current };
         pending.current = { inserted: 0, returned: 0, won: [] };
+        // 엔진을 정리하기 전에 지금 판 그대로를 저장 (예전엔 최대 7.5초 묵은 스냅샷이 저장돼 다시 들어오면 판이 달랐다)
+        const finalField = ctrlRef.current?.snapshotNow() || lastFieldRef.current || undefined;
         void post({
           action: 'leave',
           member: memberRef.current,
@@ -248,7 +262,7 @@ export function MedalPusherStage({ selectedMember, selectedMemberTickets, sandbo
           inserted: sent.inserted,
           returned: sent.returned,
           wonPrizeIds: sent.won,
-          field: lastFieldRef.current || undefined,
+          field: finalField,
         });
       }
       eng.dispose();
@@ -295,7 +309,7 @@ export function MedalPusherStage({ selectedMember, selectedMemberTickets, sandbo
       // 다른 사람이 끝냈으면 그 사람이 남긴 필드로 다시 그린다
       const holder = data.lock?.active ? data.lock.member : null;
       if (prevLockMember.current && !holder) {
-        const field: MedalField = { medals: data.field?.medals || [], prizes: data.field?.prizes || [] };
+        const field: MedalField = { medals: data.field?.medals || [], prizes: data.field?.prizes || [], pp: data.field?.pp };
         prizesRef.current = field.prizes;
         ctrlRef.current?.enter(field);
       } else if (!holder && Array.isArray(data.field?.prizes)) {

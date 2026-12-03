@@ -71,6 +71,7 @@ import {
 } from '@/constants/prizes';
 import { isPrizeSpanningRedAndBlueBar } from '@/lib/gachaEffects';
 import { PachinkoBoard, PachinkoBoardHandle } from '@/components/PachinkoBoard';
+import AdminQuotaReset from './AdminQuotaReset';
 import { MedalPusherStage } from '@/components/MedalPusherStage';
 import { CheerLayer } from '@/components/CheerLayer';
 import { GACHA2_MODE, isUnityMachine, startUnityCraneEngine } from '@/unity/unityCraneEngine';
@@ -1611,6 +1612,14 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
   // 돌아와도(컴포넌트가 다시 마운트되어 로컬 상태가 초기화돼도) 폴링 응답이 도착하는 즉시 한도 초과
   // 여부가 재확인되므로, "한 번은 더 쏠 수 있는" 틈이 생기지 않는다. 멤버를 바꾸면 그 멤버 기준으로
   // 다시 판정된다(한도는 멤버별로 독립적).
+  useEffect(() => {
+    const onReset = (e: Event) => {
+      const d = (e as CustomEvent).detail || {};
+      if (d.game === 'pachinko' && d.member === selectedMember) setPachinkoLaunchBlocked(false);
+    };
+    window.addEventListener('aial-quota-reset', onReset);
+    return () => window.removeEventListener('aial-quota-reset', onReset);
+  }, [selectedMember]);
   useEffect(() => {
     if (sandboxMode) return;
     if (!pachinkoDailyLaunchFromServer) return;
@@ -5615,6 +5624,14 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
         )}
       </div>
 
+      {isAdmin && !sandboxMode && (showSlotMachine || showJanken || showPachinko || showMedal) && (
+        <div className="px-3 py-1.5 bg-amber-950/30 border-b border-amber-500/30">
+          <AdminQuotaReset
+            game={showSlotMachine ? 'slot' : showJanken ? 'janken' : showPachinko ? 'pachinko' : 'medal'}
+            member={selectedMember}
+          />
+        </div>
+      )}
       <div className={`relative w-full bg-[#040c14] select-none overflow-hidden ${isFocusedMode ? 'flex-1 min-h-[360px]' : showSlotMachine ? 'h-[560px] sm:h-[600px]' : showJanken ? 'h-[540px] sm:h-[600px]' : showMedal ? 'h-[520px] sm:h-[560px]' : showPachinko ? 'h-[540px] sm:h-[560px]' : showRoulette ? 'h-[460px] sm:h-[500px]' : isCapsuleSlot(machineIndex) ? 'h-[560px] sm:h-[580px]' : 'h-[300px] sm:h-[450px]'}`}>
       {showMedal ? (
         <div key="stage-medal" className="relative w-full h-full">
@@ -6522,7 +6539,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
                   </>
                 ) : (
                   <>
-                    선택된 플레이어: <strong className="text-amber-400">{selectedMember}</strong>{' '}
+                    선택된 플레이어: <strong className="text-amber-400">{selectedMember || "(멤버를 선택하세요)"}</strong>{' '}
                     <span className="text-slate-400">(보유 가챠권 {selectedMemberTickets}장)</span>
                   </>
                 )}

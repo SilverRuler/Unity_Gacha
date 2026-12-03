@@ -45,10 +45,29 @@ import { MemberWinStats } from '@/types/meal';
 import { RapierUfoMachine3D, TurnFinishPayload } from '@/components/RapierUfoMachine3D';
 import ArcadeLobby, { type LobbyViewer } from '@/components/ArcadeLobby';
 
-/** 🏛️ 3D 오락실 로비: gacha3 도메인 + oci2 4000 포트 (또는 ?lobby=1) */
+/** 🔒 멤버 중복 접속 방지용 기기(브라우저) id — 같은 브라우저의 탭끼리는 같은 기기로 본다 */
+const CLIENT_ID = (() => {
+  if (typeof window === 'undefined') return '';
+  let id = localStorage.getItem('aial_client_id') || '';
+  if (!/^[\w-]{8,64}$/.test(id)) {
+    id = `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+    localStorage.setItem('aial_client_id', id);
+  }
+  return id;
+})();
+const claimMemberApi = async (action: 'claim' | 'release', member: string) => {
+  const r = await fetch('/api/gacha/member-claim', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action, member, cid: CLIENT_ID }),
+  });
+  return (await r.json().catch(() => ({}))) as { success?: boolean; ok?: boolean; message?: string; claimedMembers?: string[] };
+};
+
+/** 🏛️ 3D 오락실 로비: gacha3(oci2)·gacha2(GCP) 도메인 + oci2 4000 포트 (또는 ?lobby=1) */
 const LOBBY_ENABLED =
   typeof window !== 'undefined' &&
-  (window.location.hostname === 'gacha3.silverruler.xyz' || window.location.port === '4000' || new URLSearchParams(window.location.search).has('lobby'));
+  (['gacha3.silverruler.xyz', 'gacha2.silverruler.xyz'].includes(window.location.hostname) || window.location.port === '4000' || new URLSearchParams(window.location.search).has('lobby'));
 import { GachaWinModal } from '@/components/GachaWinModal';
 import { LeaderboardModal } from '@/components/LeaderboardModal';
 import { RewardModal } from '@/components/RewardModal';
@@ -161,7 +180,10 @@ export default function App() {
   const [isSolExchangeModalOpen, setIsSolExchangeModalOpen] = useState<boolean>(false);
   const [solExchangeInput, setSolExchangeInput] = useState<string>('1');
   const [solExchangeError, setSolExchangeError] = useState<string>('');
-  const [selectedMember, setSelectedMember] = useState<string>(MEMBERS[0].name);
+  // 기본값은 "선택 안 함" — 다른 기기가 쓰는 멤버(예: 첫 번째 멤버)를 자동으로 잡지 않도록
+  const [selectedMember, setSelectedMember] = useState<string>('');
+  const [claimedMembers, setClaimedMembers] = useState<string[]>([]);
+  const [memberClaimNotice, setMemberClaimNotice] = useState<string>('');
 
   const [isLeaderboardOpen, setIsLeaderboardOpen] = useState<boolean>(false);
   const [isUfoNoticeOpen, setIsUfoNoticeOpen] = useState<boolean>(false);
@@ -179,6 +201,8 @@ export default function App() {
   const [rewardStartApply, setRewardStartApply] = useState<boolean>(false);
 
   const [activeTurnId, setActiveTurnId] = useState<string | null>(null);
+  const activeTurnIdRef = useRef(activeTurnId);
+  activeTurnIdRef.current = activeTurnId;
   const [activeTurnKey, setActiveTurnKey] = useState<string | null>(null);
   const [pendingNextTurnKey, setPendingNextTurnKey] = useState<string | null>(null);
   const [sessionProgress, setSessionProgress] = useState<{
@@ -319,6 +343,7 @@ export default function App() {
         machine: String(meta.machineIndex),
         member: meta.member || '',
         playing: meta.playing ? '1' : '0',
+        cid: CLIENT_ID,
       });
       const resp = await fetch(`/api/gacha/state?${qs.toString()}`, { cache: 'no-store' });
       const data = await resp.json();
@@ -331,6 +356,7 @@ export default function App() {
           setActiveUsersCount(data.activeUsersCount);
         }
         if (Array.isArray(data.viewers)) setLobbyViewers(data.viewers as LobbyViewer[]);
+        if (Array.isArray(data.claimedMembers)) setClaimedMembers(data.claimedMembers as string[]);
         if (data.machineOps && typeof data.machineOps.suspended === 'boolean') {
           setIsMachineSuspended(data.machineOps.suspended);
           setSuspendedMachines(
@@ -707,10 +733,61 @@ export default function App() {
     }
   }, [isRecentLogsExpanded, recentLogsPage, recentLogs, selectedMachineIndex, fetchRecentLogsPage]);
 
-  const handleSelectMember = (name: string) => {
+  const handleSelectMember = async (name: string) => {
+    if (name === selectedMember) return;
+    // 관리자는 다른 멤버의 제한 초기화 등을 위해 잠금과 무관하게 고를 수 있다 (관리자 선택은 잠금도 걸지 않음)
+    if (!isAdmin) {
+      try {
+        const r = await claimMemberApi('claim', name);
+        if (Array.isArray(r.claimedMembers)) setClaimedMembers(r.claimedMembers);
+        if (r.success && r.ok === false) {
+          setMemberClaimNotice(r.message || `${name}님은 지금 다른 기기에서 접속 중이에요.`);
+          return;
+        }
+      } catch {
+        /* 네트워크 오류 시에는 막지 않음 (하트비트가 다시 확인) */
+      }
+      if (selectedMember) claimMemberApi('release', selectedMember).catch(() => {});
+    }
+    setMemberClaimNotice('');
     setSelectedMember(name);
     localStorage.setItem('aial_gacha_member', name);
   };
+
+  // 🔒 선택한 멤버를 10초마다 잡아 둔다. 그 사이 다른 기기가 가져갔으면(예: 오래 자리를 비움) 선택을 해제한다.
+  useEffect(() => {
+    if (!selectedMember || isAdmin) return;
+    let stop = false;
+    const beat = async () => {
+      try {
+        const r = await claimMemberApi('claim', selectedMember);
+        if (stop) return;
+        if (Array.isArray(r.claimedMembers)) setClaimedMembers(r.claimedMembers);
+        if (r.success && r.ok === false && !activeTurnIdRef.current) {
+          setSelectedMember('');
+          localStorage.removeItem('aial_gacha_member');
+          setMemberClaimNotice(`${selectedMember}님은 지금 다른 기기에서 접속 중이라 선택이 해제됐어요. 내 이름을 다시 골라주세요.`);
+        }
+      } catch {
+        /* 다음 주기에 재시도 */
+      }
+    };
+    beat();
+    const t = setInterval(beat, 10_000);
+    const onHide = () => {
+      try {
+        navigator.sendBeacon('/api/gacha/member-claim', JSON.stringify({ action: 'release', member: selectedMember, cid: CLIENT_ID }));
+      } catch {
+        /* 무시 */
+      }
+    };
+    window.addEventListener('pagehide', onHide);
+    return () => {
+      stop = true;
+      clearInterval(t);
+      window.removeEventListener('pagehide', onHide);
+    };
+  }, [selectedMember, isAdmin]);
 
   const selectedBalance = useMemo(() => {
     return (
@@ -1763,23 +1840,32 @@ export default function App() {
             </div>
           </div>
 
+          {(memberClaimNotice || !selectedMember) && (
+            <div className={`mb-2 px-3 py-2 rounded-xl text-[11px] font-bold border ${memberClaimNotice ? 'bg-rose-500/10 border-rose-400/40 text-rose-200' : 'bg-amber-500/10 border-amber-400/40 text-amber-200'}`}>
+              {memberClaimNotice || '👆 내 이름을 골라주세요. 한 멤버는 한 기기에서만 선택할 수 있어요 (🔒 = 다른 기기에서 접속 중).'}
+            </div>
+          )}
           <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
             {MEMBERS.map((m) => {
               const bal = ticketsByMember[m.name]?.tickets ?? 0;
               const isSelected = selectedMember === m.name;
+              const takenElsewhere = !isSelected && claimedMembers.includes(m.name);
               return (
                 <button
                   key={m.id}
                   type="button"
-                  disabled={!!activeTurnId}
+                  disabled={!!activeTurnId || (takenElsewhere && !isAdmin)}
                   onClick={() => handleSelectMember(m.name)}
-                  className={`p-2 rounded-xl border text-left transition-all cursor-pointer disabled:opacity-60 ${
+                  title={takenElsewhere ? `${m.name}님은 다른 기기에서 접속 중이에요` : undefined}
+                  className={`p-2 rounded-xl border text-left transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
                     isSelected
                       ? 'bg-amber-500 text-slate-950 border-amber-300 shadow-md scale-[1.02]'
+                      : takenElsewhere
+                      ? 'bg-slate-900/80 border-slate-700 text-slate-500'
                       : `${m.avatarBg} ${m.borderColor} hover:border-slate-500`
                   }`}
                 >
-                  <div className="text-xs font-black truncate">{m.name}</div>
+                  <div className="text-xs font-black truncate">{takenElsewhere ? '🔒 ' : ''}{m.name}</div>
                   <div
                     className={`text-[10px] font-mono mt-0.5 ${
                       isSelected ? 'text-slate-900 font-bold' : 'text-slate-300'

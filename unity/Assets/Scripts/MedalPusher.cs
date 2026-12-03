@@ -39,6 +39,7 @@ public partial class CraneGame
     Material mpMedalMat, mpLedMat; readonly List<Renderer> mpLeds = new List<Renderer>();
     Light mpTrayLight; float mpTrayFlash;
     Vector3? fxOriginOverride;
+    float mpCalmUntil;   // 진입 직후 잠깐 속도를 눌러 복원 오차로 메달이 튀지 않게 (12-03 버그 제보)
 
     static readonly Dictionary<string, (string color, string img)> MP_POKE = new Dictionary<string, (string, string)>
     {
@@ -52,7 +53,7 @@ public partial class CraneGame
     // React → Unity
     // ======================================================================
 
-    /// {"base": "https://host", "medals": [[x,y,z,qx,qy,qz,qw]...], "prizes": [{id,type,rarity,p?,q?}]}
+    /// {"base": "https://host", "medals": [[x,y,z,qx,qy,qz,qw]...], "prizes": [{id,type,rarity,p?,q?}], "pp": 밀판 위상}
     public void JsMedalEnter(string json)
     {
         var o = string.IsNullOrEmpty(json) ? new JObject() : JObject.Parse(json);
@@ -69,6 +70,13 @@ public partial class CraneGame
         Time.fixedDeltaTime = 1f / 60f;
         BuildMedalCabinet();
 
+        // 밀판을 스냅샷 찍힌 순간의 위치로 (예전엔 이전 위상이 남아 있어서, 저장 당시 밀판 앞에 있던 메달이
+        // 밀판 몸체 안에 겹쳐 생성 → 물리 엔진이 튕겨내며 메달이 수십 개씩 튀었다)
+        mpPusherPhase = o["pp"] != null ? F(o["pp"], 0f) : 0f;
+        float pFace = PusherFaceZ();
+        var pPos = new Vector3(0, MP_PUSHER_H / 2 + 0.002f, pFace + MP_PUSHER_DEPTH / 2);
+        mpPusher.transform.position = pPos; mpPusher.position = pPos;
+
         var arr = o["medals"] as JArray;
         if (arr != null && arr.Count > 0)
         {
@@ -77,6 +85,10 @@ public partial class CraneGame
                 var a = m as JArray;
                 if (a == null || a.Count < 7) continue;
                 var pos = new Vector3((float)a[0], (float)a[1], (float)a[2]);
+                // 밀판 몸체·긁개 벽과 겹치는 메달, 이미 떨어지던 메달은 복원하지 않는다
+                if (pos.y < MP_PUSHER_H + 0.004f && pos.z > pFace - MEDAL_R * 0.4f && pos.z < MP_BACK_Z) continue;
+                if (pos.y > MP_PUSHER_H && Mathf.Abs(pos.z - (MP_WALL_Z + 0.03f)) < 0.03f + MEDAL_R * 0.5f) continue;
+                if (pos.y < -0.004f || pos.z < MP_FRONT_Z) continue;
                 var rot = new Quaternion((float)a[3], (float)a[4], (float)a[5], (float)a[6]);
                 if (rot.x * rot.x + rot.y * rot.y + rot.z * rot.z + rot.w * rot.w < 0.5f) rot = Quaternion.identity;
                 var rb = SpawnMedal(pos, rot.normalized);
@@ -86,6 +98,8 @@ public partial class CraneGame
         else SeedMedalField();
 
         SetMedalPrizes(o["prizes"] as JArray, true);
+        Physics.SyncTransforms();
+        mpCalmUntil = Time.time + 1.5f;
         fxOriginOverride = new Vector3(0f, 0.15f, MP_FRONT_Z - 0.25f);
         camBaseInit = false;
         Emit("medal_ready", "{}");
@@ -131,20 +145,25 @@ public partial class CraneGame
         {
             if (!rb) continue;
             var p = rb.position; var q = rb.rotation;
-            if (p.y < -0.05f) continue;
-            medals.Add(new JArray(R3(p.x), R3(p.y), R3(p.z), R3(q.x), R3(q.y), R3(q.z), R3(q.w)));
+            // 떨어지는 중(앞 낭떠러지 너머·홈 속)인 메달은 저장하지 않는다 → 다음 진입 때 바로 떨어지는 문제 방지
+            if (p.y < -0.004f || p.z < MP_FRONT_Z) continue;
+            if (Mathf.Abs(p.x) > MP_FLOOR_HALF_W && p.z < MP_GUTTER_START_Z && p.y < 0.02f) continue;
+            medals.Add(new JArray(R4(p.x), R4(p.y), R4(p.z), R4(q.x), R4(q.y), R4(q.z), R4(q.w)));
         }
         var prizesArr = new JArray();
         foreach (var kv in medalPrizes)
         {
             if (!kv.Value.rb) continue;
             var p = kv.Value.rb.position; var q = kv.Value.rb.rotation;
-            prizesArr.Add(new JObject { ["id"] = kv.Key, ["p"] = new JArray(R3(p.x), R3(p.y), R3(p.z)), ["q"] = new JArray(R3(q.x), R3(q.y), R3(q.z), R3(q.w)) });
+            if (p.y < -0.02f) continue; // 떨어지는 중 → 서버의 이전 위치 유지
+            prizesArr.Add(new JObject { ["id"] = kv.Key, ["p"] = new JArray(R4(p.x), R4(p.y), R4(p.z)), ["q"] = new JArray(R4(q.x), R4(q.y), R4(q.z), R4(q.w)) });
         }
-        Emit("medal_field", new JObject { ["medals"] = medals, ["prizes"] = prizesArr });
+        Emit("medal_field", new JObject { ["medals"] = medals, ["prizes"] = prizesArr, ["pp"] = R4(Mathf.Repeat(mpPusherPhase, Mathf.PI * 2f)) });
     }
 
     static float R3(float v) => Mathf.Round(v * 1000f) / 1000f;
+    static float R4(float v) => Mathf.Round(v * 10000f) / 10000f;
+    float PusherFaceZ() => Mathf.Lerp(MP_PUSHER_FACE_BACK, MP_PUSHER_FACE_FRONT, (1 - Mathf.Cos(mpPusherPhase)) * 0.5f);
 
     // ======================================================================
     // 빌드
@@ -349,6 +368,7 @@ public partial class CraneGame
                 string rarity = (string)t["rarity"];
                 Vector3 pos; Quaternion rot = Quaternion.identity;
                 var pa = t["p"] as JArray; var qa = t["q"] as JArray;
+                bool restored = pa != null && pa.Count == 3;
                 if (pa != null && pa.Count == 3)
                 {
                     pos = new Vector3((float)pa[0], (float)pa[1], (float)pa[2]);
@@ -362,6 +382,8 @@ public partial class CraneGame
                                   : new Vector3(x, 0.8f, MP_DROP_Z - 0.05f);
                 }
                 SpawnMedalPrize(id, type, rarity, pos, rot);
+                // 저장된 자리에서 복원된 캡슐은 잠재워 두어 진입 순간 흔들리지 않게 (새 캡슐은 그대로 떨어진다)
+                if (restored && initial && medalPrizes.TryGetValue(id, out var sp) && sp.rb) sp.rb.Sleep();
                 i++;
             }
         }
@@ -409,10 +431,26 @@ public partial class CraneGame
     void MedalFixedUpdate(float dt)
     {
         if (!mpPusher) return;
-        if (medalRunning) mpPusherPhase += dt * 1.55f;
-        float t = (1 - Mathf.Cos(mpPusherPhase)) * 0.5f; // 0 = 뒤, 1 = 앞
-        float face = Mathf.Lerp(MP_PUSHER_FACE_BACK, MP_PUSHER_FACE_FRONT, t);
+        bool calm = Time.time < mpCalmUntil;
+        if (medalRunning && !calm) mpPusherPhase += dt * 1.55f;
+        float face = PusherFaceZ(); // 0 = 뒤, 1 = 앞 (cos 위상)
         mpPusher.MovePosition(new Vector3(0, MP_PUSHER_H / 2 + 0.002f, face + MP_PUSHER_DEPTH / 2));
+        if (calm)
+        {
+            // 진입 직후: 복원 반올림 오차로 생긴 작은 겹침이 '폭발'하지 않도록 속도를 눌러 둔다
+            const float vmax = 0.25f;
+            foreach (var rb in mpMedals)
+            {
+                if (!rb || rb.IsSleeping()) continue;
+                if (rb.linearVelocity.sqrMagnitude > vmax * vmax) rb.linearVelocity = rb.linearVelocity.normalized * vmax;
+                if (rb.angularVelocity.sqrMagnitude > 9f) rb.angularVelocity = rb.angularVelocity.normalized * 3f;
+            }
+            foreach (var kv in medalPrizes)
+            {
+                var rb = kv.Value.rb;
+                if (rb && rb.linearVelocity.sqrMagnitude > vmax * vmax) rb.linearVelocity = rb.linearVelocity.normalized * vmax;
+            }
+        }
 
         // 떨어진 메달/상품 판정
         for (int i = mpMedals.Count - 1; i >= 0; i--)

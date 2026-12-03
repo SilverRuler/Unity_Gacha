@@ -15,6 +15,8 @@ export interface MedalPrizeView {
 export interface MedalField {
   medals: number[][];
   prizes: MedalPrizeView[];
+  /** 스냅샷 당시 밀판 위상 (복원 시 메달이 밀판과 겹쳐 튀는 것 방지) */
+  pp?: number;
 }
 
 export interface MedalEngineOptions {
@@ -32,7 +34,9 @@ export interface MedalControl {
   drop: () => void;
   setPrizes: (prizes: MedalPrizeView[]) => void;
   setCamera: (view: 'front' | 'top') => void;
-  snapshot: () => Promise<{ medals: number[][]; prizes: { id: string; p: number[]; q: number[] }[] } | null>;
+  snapshot: () => Promise<{ medals: number[][]; prizes: { id: string; p: number[]; q: number[] }[]; pp?: number } | null>;
+  /** 지금 즉시(동기) 스냅샷 — 탭을 떠나며 엔진을 정리하기 직전에 정확한 최종 필드를 저장하는 용도 */
+  snapshotNow: () => { medals: number[][]; prizes: { id: string; p: number[]; q: number[] }[]; pp?: number } | null;
 }
 
 // 메달 푸셔 백보드 (캔버스로 그려 blob URL 로 전달)
@@ -103,6 +107,8 @@ export function startUnityMedalEngine(o: MedalEngineOptions): { control: MedalCo
   let pendingEnter: MedalField | null = null;
   let entered = false;
   let snapWaiters: Array<(v: any) => void> = [];
+  let capturing = false;
+  let captured: any = null;
 
   const send = (method: string, arg?: string) => {
     if (!shared.instance || !shared.ready || disposed) return false;
@@ -128,7 +134,7 @@ export function startUnityMedalEngine(o: MedalEngineOptions): { control: MedalCo
   const doEnter = () => {
     if (!pendingEnter) return;
     const f = pendingEnter;
-    if (send('JsMedalEnter', JSON.stringify({ base: window.location.origin, backboard: bbUrl, medals: f.medals || [], prizes: f.prizes || [] }))) {
+    if (send('JsMedalEnter', JSON.stringify({ base: window.location.origin, backboard: bbUrl, medals: f.medals || [], prizes: f.prizes || [], ...(typeof f.pp === 'number' ? { pp: f.pp } : {}) }))) {
       pendingEnter = null;
       entered = true;
     }
@@ -163,6 +169,7 @@ export function startUnityMedalEngine(o: MedalEngineOptions): { control: MedalCo
         o.onPrize(String(data?.id || ''), data?.rarity || undefined);
         break;
       case 'medal_field': {
+        if (capturing) captured = data;
         const ws = snapWaiters;
         snapWaiters = [];
         ws.forEach((w) => w(data));
@@ -194,22 +201,35 @@ export function startUnityMedalEngine(o: MedalEngineOptions): { control: MedalCo
     setCamera: (view) => {
       send('JsSetCamera', view);
     },
+    snapshotNow: () => {
+      if (!entered) return null;
+      capturing = true;
+      captured = null;
+      try {
+        send('JsMedalSnapshot'); // Unity SendMessage → AialEmit 는 동기 호출이라 바로 값이 들어온다
+      } finally {
+        capturing = false;
+      }
+      return captured;
+    },
     snapshot: () =>
       new Promise((resolve) => {
-        if (!entered || !send('JsMedalSnapshot')) return resolve(null);
+        if (!entered) return resolve(null);
         let done = false;
-        const t = setTimeout(() => {
-          if (!done) {
-            done = true;
-            resolve(null);
-          }
-        }, 1500);
-        snapWaiters.push((v) => {
+        const finish = (v: any) => {
           if (done) return;
           done = true;
           clearTimeout(t);
           resolve(v);
-        });
+        };
+        const t = setTimeout(() => finish(null), 1500);
+        // ⚠️ 대기자를 먼저 등록한 뒤 보낸다: Unity 의 응답(medal_field)은 SendMessage 안에서 동기로 돌아오므로,
+        //    예전처럼 보낸 뒤에 등록하면 응답을 항상 놓쳐 필드가 서버에 한 번도 저장되지 않았다 (12-03 버그).
+        snapWaiters.push(finish);
+        if (!send('JsMedalSnapshot')) {
+          snapWaiters = snapWaiters.filter((w) => w !== finish);
+          finish(null);
+        }
       }),
   };
 
@@ -224,5 +244,7 @@ export function startUnityMedalEngine(o: MedalEngineOptions): { control: MedalCo
     if (wrap.parentNode === o.container) o.container.removeChild(wrap);
   };
 
+  // 디버그/테스트용 읽기 전용 훅: 현재 필드 스냅샷 (서버 저장 없음)
+  (window as any).__aialMedalSnapshot = () => control.snapshotNow();
   return { control, dispose };
 }
