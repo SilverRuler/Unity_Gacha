@@ -45,10 +45,10 @@ import { MemberWinStats } from '@/types/meal';
 import { RapierUfoMachine3D, TurnFinishPayload } from '@/components/RapierUfoMachine3D';
 import ArcadeLobby, { type LobbyViewer } from '@/components/ArcadeLobby';
 
-/** 🏛️ 3D 오락실 로비: gacha3 도메인 + oci2 4000·4100 포트 (또는 ?lobby=1) */
+/** 🏛️ 3D 오락실 로비: gacha3 도메인 + oci2 4000 포트 (또는 ?lobby=1) */
 const LOBBY_ENABLED =
   typeof window !== 'undefined' &&
-  (window.location.hostname === 'gacha3.silverruler.xyz' || ['4000', '4100'].includes(window.location.port) || new URLSearchParams(window.location.search).has('lobby'));
+  (window.location.hostname === 'gacha3.silverruler.xyz' || window.location.port === '4000' || new URLSearchParams(window.location.search).has('lobby'));
 import { GachaWinModal } from '@/components/GachaWinModal';
 import { LeaderboardModal } from '@/components/LeaderboardModal';
 import { RewardModal } from '@/components/RewardModal';
@@ -113,7 +113,7 @@ export default function App() {
   const [authChecked, setAuthChecked] = useState<boolean>(false);
 
   const [machines, setMachines] = useState<GachaMachineState[]>([]);
-  // 🏛️ 3D 오락실 로비 (4100 개발판 또는 ?lobby=1)
+  // 🏛️ 3D 오락실 로비 (gacha3 · 4000 · ?lobby=1)
   const [inLobby, setInLobby] = useState<boolean>(() => LOBBY_ENABLED && !new URLSearchParams(window.location.search).get('machine'));
   const [lobbyViewers, setLobbyViewers] = useState<LobbyViewer[]>([]);
   const [medalOpenNonce, setMedalOpenNonce] = useState(0);
