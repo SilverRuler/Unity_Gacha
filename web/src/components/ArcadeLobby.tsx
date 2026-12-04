@@ -115,6 +115,10 @@ function buildCabinets(): LobbyCabinetSpec[] {
   return list;
 }
 
+// 모바일 게임판 목록 접힘 상태 — 로비와 게임 화면 위 메뉴가 함께 쓴다.
+// 사용자가 직접 펼치기 전까지는 접힌 채로 두고, 새로고침(새 접속)하면 다시 접힘.
+let mobileGridOpenShared = false;
+
 export default function ArcadeLobby({ machines, reservations, viewers, suspendedMachines, allSuspended, medalSuspended = false, serverClockOffset, selectedMember, clientId, getAdminCreds, onEnter }: Props) {
   const [showOnline, setShowOnline] = useState(false);
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -124,7 +128,13 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
   const [error, setError] = useState('');
   const [hoverKey, setHoverKey] = useState('');
   const [pickKey, setPickKey] = useState('');
-  const [gridOpen, setGridOpen] = useState(false);
+  const [gridOpen, setGridOpenRaw] = useState(() => mobileGridOpenShared);
+  const setGridOpen = (f: (v: boolean) => boolean) =>
+    setGridOpenRaw((v) => {
+      const n = f(v);
+      mobileGridOpenShared = n;
+      return n;
+    });
   const [flying, setFlying] = useState('');
   const [medalLock, setMedalLock] = useState<string | null>(null);
   // 실시간 위치 · 채팅
@@ -1049,9 +1059,29 @@ export function ArcadeNavBar({ machines, reservations, viewers, suspendedMachine
     return { status: off ? 'off' : player ? 'busy' : empty ? 'empty' : 'free', player, queue };
   };
   const liveCount = cabinets.filter((c) => c.key !== 'medal' && statusOf(c.key).status === 'busy').length;
+  const [gridOpen, setGridOpenRaw] = useState(() => mobileGridOpenShared);
+  const toggleGrid = () =>
+    setGridOpenRaw((v) => {
+      mobileGridOpenShared = !v;
+      return !v;
+    });
+  const activeCab = cabinets.find((c) => c.key === activeKey);
   return (
     <div className="w-full rounded-3xl border border-violet-500/40 bg-slate-950 overflow-hidden shadow-xl shadow-violet-900/20">
-      <div className="p-3 border-b border-slate-800 grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+      {/* 모바일: 게임판 목록 접기/펼치기 (로비와 상태 공유, 기본 접힘) */}
+      <button
+        type="button"
+        onClick={toggleGrid}
+        className="sm:hidden w-full px-3 py-2 border-b border-slate-800 flex items-center justify-between gap-2 text-left cursor-pointer"
+      >
+        <span className="text-[11px] font-black text-slate-200 truncate">
+          🎮 게임판 목록{activeCab ? ` · 현재 ${activeCab.number} ${activeCab.title}` : ''}
+        </span>
+        <span className="shrink-0 px-2.5 py-1 rounded-xl bg-violet-500/20 border border-violet-400/50 text-violet-100 text-[11px] font-black">
+          {gridOpen ? '▲ 접기' : '▼ 게임판 펼치기'}
+        </span>
+      </button>
+      <div className={`p-3 border-b border-slate-800 grid-cols-3 sm:grid-cols-6 gap-1.5 ${gridOpen ? 'grid' : 'hidden sm:grid'}`}>
         {cabinets.map((c) => {
           const v = statusOf(c.key);
           const active = activeKey === c.key;

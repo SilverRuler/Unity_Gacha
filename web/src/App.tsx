@@ -130,6 +130,24 @@ interface RecentLogEntry {
   machineIndex?: number;
 }
 
+// 미니게임 당첨(가챠권·쇠구슬 보상) 피드 항목 → 당첨 현황 카드 형식
+function minigameWinToRecord(w: any): GachaWinRecord {
+  return {
+    id: String(w.id),
+    member: w.member,
+    boxId: '',
+    boxLabel: w.boxLabel,
+    colorTheme: 'cyan',
+    rewardType: 'SOL',
+    rewardAmount: 0,
+    rewardText: w.rewardText,
+    source: w.source,
+    unboxed: true,
+    claimStatus: 'completed',
+    createdAt: Number(w.createdAt) || 0,
+  } as GachaWinRecord;
+}
+
 export default function App() {
   const [isAdmin, setIsAdmin] = useState<boolean>(false);
   const [isAdminLoginOpen, setIsAdminLoginOpen] = useState<boolean>(false);
@@ -165,6 +183,9 @@ export default function App() {
   const [recentWins, setRecentWins] = useState<GachaWinRecord[]>([]);
   const [showAllRecentWins, setShowAllRecentWins] = useState<boolean>(false);
   const [recentWinsPage, setRecentWinsPage] = useState<number>(1);
+  // 당첨 현황 전체 건수(서버 집계)와 "더 보기" 페이지 내용 (/api/gacha/wins)
+  const [winsFeedTotal, setWinsFeedTotal] = useState<number>(0);
+  const [pagedWins, setPagedWins] = useState<GachaWinRecord[] | null>(null);
   const [recentLogs, setRecentLogs] = useState<RecentLogEntry[]>([]);
   const [totalLogCount, setTotalLogCount] = useState<number>(0);
   const [isRecentLogsExpanded, setIsRecentLogsExpanded] = useState<boolean>(false);
@@ -339,6 +360,25 @@ export default function App() {
     };
   }, [selectedMember, selectedMachineIndex, activeTurnId, inLobby]);
 
+  useEffect(() => {
+    if (!showAllRecentWins) {
+      setPagedWins(null);
+      return;
+    }
+    let cancelled = false;
+    const PAGE = 10;
+    fetch(`/api/gacha/wins?offset=${(Math.max(1, recentWinsPage) - 1) * PAGE}&limit=${PAGE}`, { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((d) => {
+        if (cancelled || !d?.success || !Array.isArray(d.items)) return;
+        setPagedWins(d.items.map((w: any) => (w.kind === 'minigame' ? minigameWinToRecord(w) : w)));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [showAllRecentWins, recentWinsPage, winsFeedTotal]);
+
   const fetchState = useCallback(async () => {
     const reqSeq = ++fetchSeqRef.current;
     stateInFlightRef.current += 1;
@@ -351,6 +391,7 @@ export default function App() {
         member: meta.member || '',
         playing: meta.playing ? '1' : '0',
         cid: CLIENT_ID,
+        lite: '1', // 당첨 기록은 최근 몇 건만 (전체는 /api/gacha/wins 페이지 조회)
       });
       const resp = await fetch(`/api/gacha/state?${qs.toString()}`, { cache: 'no-store' });
       const data = await resp.json();
@@ -403,21 +444,9 @@ export default function App() {
           // SOL 당첨(gacha_wins) + 미니게임 당첨(가챠권·쇠구슬 보상) 피드를 시간순으로 합침
           const solWins: GachaWinRecord[] = Array.isArray(data.recentWins) ? data.recentWins : [];
           const miniWins: GachaWinRecord[] = Array.isArray(data.minigameWins)
-            ? data.minigameWins.map((w: any) => ({
-                id: String(w.id),
-                member: w.member,
-                boxId: '',
-                boxLabel: w.boxLabel,
-                colorTheme: 'cyan',
-                rewardType: 'SOL',
-                rewardAmount: 0,
-                rewardText: w.rewardText,
-                source: w.source,
-                unboxed: true,
-                claimStatus: 'completed',
-                createdAt: Number(w.createdAt) || 0,
-              }))
+            ? data.minigameWins.map(minigameWinToRecord)
             : [];
+          if (typeof data.winsFeedTotal === 'number') setWinsFeedTotal(data.winsFeedTotal);
           setRecentWins([...solWins, ...miniWins].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)));
         }
         if (Array.isArray(data.recentLogs)) {
@@ -2399,12 +2428,12 @@ export default function App() {
         {(() => {
           const RECENT_PREVIEW_COUNT = 4;
           const RECENT_PAGE_SIZE = 10;
-          const totalRecentCount = recentWins.length;
+          const totalRecentCount = Math.max(winsFeedTotal, recentWins.length);
           const totalPages = Math.max(1, Math.ceil(totalRecentCount / RECENT_PAGE_SIZE));
           const safePage = Math.min(Math.max(1, recentWinsPage), totalPages);
           const startIdx = (safePage - 1) * RECENT_PAGE_SIZE;
           const displayedRecentWins = showAllRecentWins
-            ? recentWins.slice(startIdx, startIdx + RECENT_PAGE_SIZE)
+            ? pagedWins ?? recentWins.slice(startIdx, startIdx + RECENT_PAGE_SIZE)
             : recentWins.slice(0, RECENT_PREVIEW_COUNT);
 
           const getPageNumbers = (): Array<number | 'ellipsis'> => {
