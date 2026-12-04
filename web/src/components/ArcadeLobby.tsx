@@ -116,6 +116,7 @@ function buildCabinets(): LobbyCabinetSpec[] {
 }
 
 export default function ArcadeLobby({ machines, reservations, viewers, suspendedMachines, allSuspended, medalSuspended = false, serverClockOffset, selectedMember, clientId, getAdminCreds, onEnter }: Props) {
+  const [showOnline, setShowOnline] = useState(false);
   const mountRef = useRef<HTMLDivElement | null>(null);
   const ctrlRef = useRef<LobbyControl | null>(null);
   const cabinets = useMemo(buildCabinets, []);
@@ -123,6 +124,7 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
   const [error, setError] = useState('');
   const [hoverKey, setHoverKey] = useState('');
   const [pickKey, setPickKey] = useState('');
+  const [gridOpen, setGridOpen] = useState(false);
   const [flying, setFlying] = useState('');
   const [medalLock, setMedalLock] = useState<string | null>(null);
   // 실시간 위치 · 채팅
@@ -613,6 +615,7 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
     s === 'busy' ? 'text-orange-300 border-orange-400/50' : s === 'off' || s === 'empty' ? 'text-slate-400 border-slate-600' : 'text-emerald-300 border-emerald-400/50';
 
   const onlineCount = info.avatars.length;
+  const spotRank = (sp: string) => (sp === 'play' ? 0 : sp === 'queue' ? 1 : sp === 'watch' ? 2 : 3);
 
   const renderMessages = () => (
     <>
@@ -650,11 +653,18 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
           </div>
           <div className="text-[11px] text-slate-400 truncate">방향키 이동 · 스페이스 상호작용 · 엔터 채팅 · -/= 축소·확대 · 기계/부스를 눌러 열기 · 드래그 회전</div>
         </div>
-        <div className="shrink-0 text-[11px] font-black text-emerald-300 px-2.5 py-1 rounded-xl bg-emerald-500/10 border border-emerald-400/40">👥 {onlineCount}명</div>
+        {/* 모바일: 게임판 목록 접기/펼치기 (기본 접힘, 매 접속마다 초기화) */}
+        <button
+          type="button"
+          onClick={() => setGridOpen((v) => !v)}
+          className="sm:hidden shrink-0 px-2.5 py-1 rounded-xl bg-violet-500/20 border border-violet-400/50 text-violet-100 text-[11px] font-black cursor-pointer"
+        >
+          {gridOpen ? '▲ 접기' : '▼ 게임판 펼치기'}
+        </button>
       </div>
 
-      {/* 기계 목록 (#1 ~ 메달 푸셔) — 로비 화면 위 */}
-      <div className="p-3 border-b border-slate-800 grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+      {/* 기계 목록 (#1 ~ 메달 푸셔) — 로비 화면 위 (모바일은 기본 접힘) */}
+      <div className={`p-3 border-b border-slate-800 grid-cols-3 sm:grid-cols-6 gap-1.5 ${gridOpen ? 'grid' : 'hidden sm:grid'}`}>
         {cabinets.map((c) => {
           const v = info.byKey[c.key];
           return (
@@ -675,8 +685,25 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
           );
         })}
       </div>
-      {/* 시스템 부스 바로가기 */}
-      <div className="px-3 py-2 border-b border-slate-800 flex gap-1.5 overflow-x-auto">
+      {/* 시스템 부스 바로가기 — 게임 화면 윗줄과 같은 구성 (관전(대기) · 부스 5개 · 미니게임) */}
+      <div className="px-3 py-2 border-b border-slate-800 flex gap-1.5 overflow-x-auto items-center">
+        {(() => {
+          const now = Date.now() + serverClockOffset;
+          const susp = new Set(suspendedMachines);
+          const liveCount = allSuspended
+            ? 0
+            : machines.filter((m, i) => !susp.has(i) && m?.lock?.active && (!m.lock.expiresAt || m.lock.expiresAt >= now)).length;
+          return (
+            <button
+              type="button"
+              onClick={() => onEnter('spectate')}
+              className="shrink-0 px-3 py-1.5 rounded-full border text-[11px] font-black cursor-pointer hover:brightness-125"
+              style={{ borderColor: '#f59e0b99', background: '#f59e0b1a', color: '#fff' }}
+            >
+              📡 관전(대기){liveCount > 0 ? ` (${liveCount})` : ''}
+            </button>
+          );
+        })()}
         {LOBBY_BOOTHS.map((b) => (
           <button
             key={b.key}
@@ -688,9 +715,21 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
             {b.icon} {b.title}
           </button>
         ))}
+        <span className="shrink-0 w-px h-5 bg-slate-700 mx-1" />
+        {NAV_MINIGAMES.map((g) => (
+          <button
+            key={g.key}
+            type="button"
+            onClick={() => onEnter(g.key)}
+            className="shrink-0 px-3 py-1.5 rounded-full border text-[11px] font-black cursor-pointer hover:brightness-125"
+            style={{ borderColor: `${g.accent}99`, background: `${g.accent}1a`, color: '#fff' }}
+          >
+            {g.icon} {g.title}
+          </button>
+        ))}
       </div>
       <div
-        className="relative w-full h-[430px] sm:h-[560px] select-none touch-none"
+        className="relative w-full h-[300px] sm:h-[450px] select-none touch-none"
         onContextMenu={(e) => e.preventDefault()}
       >
         <div ref={mountRef} className="absolute inset-0" />
@@ -712,6 +751,39 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
         {error && (
           <div className="absolute inset-0 z-20 flex items-center justify-center bg-slate-950/90 text-rose-200 text-sm font-bold p-6 text-center">{error}</div>
         )}
+
+        {/* 접속자 현황 (오른쪽 위) — 눌러서 목록 열기 */}
+        <div className="absolute right-2 top-2 z-30 flex flex-col items-end gap-1">
+          <button
+            type="button"
+            onClick={() => setShowOnline((v) => !v)}
+            className="text-[11px] font-black text-emerald-200 px-2.5 py-1 rounded-xl bg-slate-950/85 border border-emerald-400/50 shadow-lg cursor-pointer hover:bg-slate-900"
+            title="접속자 목록"
+          >
+            👥 {onlineCount}명 {showOnline ? '▲' : '▼'}
+          </button>
+          {showOnline && (
+            <div className="w-48 max-h-[220px] sm:max-h-[360px] overflow-y-auto rounded-xl bg-slate-950/92 border border-emerald-400/40 p-2 shadow-xl">
+              {info.avatars.length === 0 && <div className="text-[11px] text-slate-500 px-1">접속자가 없어요</div>}
+              {[...info.avatars]
+                .sort((a, b) => spotRank(a.spot) - spotRank(b.spot) || a.name.localeCompare(b.name, 'ko'))
+                .map((a) => {
+                  const where =
+                    a.spot === 'play' ? `🕹️ ${cabName(a.key || '')?.title ?? ''} 플레이 중`
+                      : a.spot === 'queue' ? `⏳ ${cabName(a.key || '')?.title ?? ''} 대기`
+                      : a.spot === 'watch' ? `👀 ${cabName(a.key || '')?.title ?? ''} 관전`
+                      : '🏛️ 로비';
+                  return (
+                    <div key={a.name} className="flex items-center gap-1.5 px-1 py-0.5 text-[11px]">
+                      <span className="w-2 h-2 rounded-full shrink-0" style={{ background: a.color }} />
+                      <span className={`font-black truncate ${a.name === selectedMember ? 'text-amber-200' : 'text-slate-100'}`}>{a.name}</span>
+                      <span className="ml-auto text-[10px] text-slate-400 truncate max-w-[96px]">{where}</span>
+                    </div>
+                  );
+                })}
+            </div>
+          )}
+        </div>
 
         {/* 카메라 버튼 */}
         <div className="absolute right-2 top-1/2 -translate-y-1/2 z-20 flex flex-col gap-1.5">
@@ -952,7 +1024,6 @@ const NAV_MINIGAMES: { key: string; icon: string; title: string; accent: string 
   { key: 'janken', icon: '✊', title: '짱켄맨', accent: '#3b82f6' },
   { key: 'pachinko', icon: '🪙', title: '파친코', accent: '#10b981' },
   { key: 'roulette', icon: '🎡', title: '룰렛', accent: '#f43f5e' },
-  { key: 'spectate', icon: '📡', title: '관전(대기)', accent: '#f59e0b' },
 ];
 export function ArcadeNavBar({ machines, reservations, viewers, suspendedMachines, allSuspended, medalSuspended = false, serverClockOffset, selectedMember, clientId, getAdminCreds, activeKey, locked, onPick }: NavBarProps) {
   const cabinets = useMemo(buildCabinets, []);
@@ -977,6 +1048,7 @@ export function ArcadeNavBar({ machines, reservations, viewers, suspendedMachine
     const empty = m ? (m.items?.length ?? 0) === 0 : false;
     return { status: off ? 'off' : player ? 'busy' : empty ? 'empty' : 'free', player, queue };
   };
+  const liveCount = cabinets.filter((c) => c.key !== 'medal' && statusOf(c.key).status === 'busy').length;
   return (
     <div className="w-full rounded-3xl border border-violet-500/40 bg-slate-950 overflow-hidden shadow-xl shadow-violet-900/20">
       <div className="p-3 border-b border-slate-800 grid grid-cols-3 sm:grid-cols-6 gap-1.5">
@@ -1004,6 +1076,19 @@ export function ArcadeNavBar({ machines, reservations, viewers, suspendedMachine
         })}
       </div>
       <div className="px-3 py-2 flex gap-1.5 overflow-x-auto items-center">
+        {/* 관전(대기) — 도감/업적 왼쪽 (2026-12-04) */}
+        {[{ key: 'spectate', icon: '📡', title: '관전(대기)', accent: '#f59e0b' }].map((g) => (
+          <button
+            key={g.key}
+            type="button"
+            disabled={locked}
+            onClick={() => onPick(g.key)}
+            className="shrink-0 px-3 py-1.5 rounded-full border text-[11px] font-black cursor-pointer hover:brightness-125 disabled:opacity-40 disabled:cursor-not-allowed"
+            style={{ borderColor: `${g.accent}99`, background: `${g.accent}1a`, color: '#fff' }}
+          >
+            {g.icon} {g.title}{liveCount > 0 ? ` (${liveCount})` : ''}
+          </button>
+        ))}
         {LOBBY_BOOTHS.map((b) => (
           <button
             key={b.key}

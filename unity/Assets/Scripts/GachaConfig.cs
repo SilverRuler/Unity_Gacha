@@ -23,7 +23,7 @@ public static class GachaConfig
     public const float PLUSH_MOUND_SCALE = 0.75f, PLUSH_FLOOR_Y = 0f, PLUSH_CHUTE_WALL_HEIGHT = 1.55f;
     public const float PLUSH_CHUTE_HOME_X = -1.16f, PLUSH_CHUTE_HOME_Z = 1.06f;
     public const float PUSHER_CAPSULE_RADIUS = 0.165f, PUSHER_CAPSULE_HEIGHT = 0.28f;
-    public const float PUSHER_DECK_Y = 0.36f, PUSHER_DECK_FRONT_Z = 0.50f, PUSHER_BARRICADE_X = -0.41f, PUSHER_BARRICADE_H = 0.992f;   // 2026-12 요청: 기존 1.24 대비 20% 낮춤
+    public const float PUSHER_DECK_Y = 0.36f, PUSHER_DECK_FRONT_Z = 0.976f, PUSHER_BARRICADE_X = -0.41f, PUSHER_BARRICADE_H = 0.992f;   // 2026-12 요청: 기존 1.24 대비 20% 낮춤
     public const float PUSHER_SLIDER_WIDTH = 1.24f, PUSHER_SLIDER_HEIGHT = 0.26f, PUSHER_SLIDER_DEPTH = 0.90f;
     public const float PUSHER_SLIDER_Z_BACK = -1.50f, PUSHER_SLIDER_Z_FRONT = -0.96f, PUSHER_SLIDER_SPEED = 2.35f;
     public const float PUSHER_DROP_HOME_X = -1.10f, PUSHER_DROP_HOME_Z = -0.74f;

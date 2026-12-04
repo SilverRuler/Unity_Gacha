@@ -231,6 +231,171 @@ interface LadderGame {
 const LADDER_COLORS = ['#f472b6', '#22d3ee', '#facc15', '#a78bfa', '#34d399', '#fb923c', '#60a5fa', '#f87171', '#2dd4bf', '#e879f9', '#a3e635', '#fbbf24'];
 
 function LadderPanel({ ctx, lobbyMembers }: { ctx: ArcadeApiCtx; lobbyMembers: string[] }) {
+  const [tab, setTab] = useState<'bet' | 'real'>('bet');
+  return (
+    <div>
+      <div className="mb-3 flex gap-1.5">
+        {([['bet', '🎟️ 가챠권 사다리'], ['real', '🤝 현실 내기']] as const).map(([k, t]) => (
+          <button key={k} type="button" onClick={() => setTab(k)} className={`flex-1 py-2 rounded-xl text-xs font-black border cursor-pointer ${tab === k ? 'bg-amber-500/25 border-amber-400 text-amber-100' : 'bg-slate-800 border-slate-700 text-slate-400'}`}>
+            {t}
+          </button>
+        ))}
+      </div>
+      {tab === 'bet' ? <BetLadder ctx={ctx} /> : <RealLadderPanel ctx={ctx} lobbyMembers={lobbyMembers} />}
+    </div>
+  );
+}
+
+interface BetLadderGame {
+  id: string;
+  amount: number;
+  pick: number;
+  end: number;
+  mult: number;
+  payout: number;
+  cols: number;
+  prizes: string[];
+  rows: number;
+  rungs: { col: number; row: number }[];
+}
+
+/** 🎟️ 가챠권 사다리: 1~3장 걸고 출발점 1개 선택 → 도착 칸 배수만큼 돌려받기 (결과는 서버가 정함) */
+function BetLadder({ ctx }: { ctx: ArcadeApiCtx }) {
+  const api = useArcadeApi(ctx);
+  const COLS = 8, ROWS_PREVIEW = 20;
+  const [amount, setAmount] = useState(1);
+  const [busy, setBusy] = useState(false);
+  const [game, setGame] = useState<BetLadderGame | null>(null);
+  const [done, setDone] = useState(false);
+  const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
+  const [info, setInfo] = useState<{ usedToday: number; dailyLimit: number; maxBet: number; bets: any[] } | null>(null);
+  const load = useCallback(() => {
+    api.get('ladder?mode=bet').then((d) => d?.success && setInfo(d)).catch(() => {});
+  }, [api]);
+  useEffect(() => {
+    load();
+  }, [load, ctx.member]);
+
+  const colW = 40, rowH = 11, top = 26;
+  const rows = game?.rows ?? ROWS_PREVIEW;
+  const W = colW * COLS, H = top + rows * rowH + 34;
+  const xs = (c: number) => colW / 2 + c * colW;
+  const ys = (r: number) => top + (r + 0.5) * rowH;
+  const path = useMemo(() => {
+    if (!game) return null;
+    let c = game.pick;
+    const pts: [number, number][] = [[xs(c), top - 4]];
+    for (let row = 0; row < game.rows; row++) {
+      const right = game.rungs.some((r) => r.row === row && r.col === c);
+      const left = game.rungs.some((r) => r.row === row && r.col === c - 1);
+      if (right || left) {
+        pts.push([xs(c), ys(row)]);
+        c += right ? 1 : -1;
+        pts.push([xs(c), ys(row)]);
+      }
+    }
+    pts.push([xs(c), top + game.rows * rowH + 4]);
+    let len = 0;
+    for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+    return { d: pts.map((p, i) => `${i ? 'L' : 'M'}${p[0]},${p[1]}`).join(' '), len };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [game?.id]);
+
+  const play = async (pick: number) => {
+    if (busy || !ctx.member) return;
+    setBusy(true);
+    setMsg(null);
+    setDone(false);
+    const { ok, data } = await api.post('ladder', { mode: 'bet', amount, pick });
+    setBusy(false);
+    if (!ok) {
+      setMsg({ text: data?.message || '실패했어요.', ok: false });
+      return;
+    }
+    const g: BetLadderGame = data.game;
+    setGame(g);
+    setTimeout(() => {
+      setDone(true);
+      setMsg({
+        text: g.mult === 0 ? `💥 꽝! ${g.amount}장을 잃었어요. (남은 가챠권 ${data.tickets}장)` : g.mult === 1 ? `😮‍💨 x1 본전! ${g.amount}장을 돌려받았어요. (가챠권 ${data.tickets}장)` : `🎉 x${g.mult} 당첨! 가챠권 +${g.payout}장! (가챠권 ${data.tickets}장)`,
+        ok: g.mult > 0,
+      });
+      load();
+    }, 1900);
+  };
+
+  const used = info?.usedToday ?? 0, limit = info?.dailyLimit ?? 10;
+  return (
+    <div>
+      <div className="text-xs text-slate-400 mb-2">
+        가챠권 <b className="text-slate-200">1~{info?.maxBet ?? 3}장</b>을 걸고 출발점을 고르세요. 도착 칸은 <b className="text-rose-300">꽝 4</b> · <b className="text-slate-200">x1 2</b> · <b className="text-amber-200">x2 1</b> · <b className="text-yellow-300">x3 1</b>이며 매번 서버가 섞어요.
+        하루 {limit}회 (오늘 <b className="text-amber-200">{used}</b>/{limit}).
+      </div>
+      <div className="flex items-center gap-1.5 mb-2">
+        <span className="text-xs font-black text-slate-300">걸 가챠권</span>
+        {[1, 2, 3].slice(0, info?.maxBet ?? 3).map((a) => (
+          <button key={a} type="button" onClick={() => setAmount(a)} className={`px-3 py-1.5 rounded-lg text-xs font-black border cursor-pointer ${amount === a ? 'bg-amber-500/30 border-amber-400 text-amber-100' : 'bg-slate-800 border-slate-700 text-slate-400'}`}>
+            {a}장
+          </button>
+        ))}
+        {game && done && (
+          <button type="button" onClick={() => { setGame(null); setDone(false); setMsg(null); }} className="ml-auto px-3 py-1.5 rounded-lg text-xs font-black bg-slate-800 border border-slate-700 cursor-pointer">🔄 다시 하기</button>
+        )}
+      </div>
+      <div className="overflow-x-auto">
+        <svg viewBox={`0 0 ${W} ${H}`} className="block mx-auto w-full" style={{ maxWidth: 520, minWidth: 300 }}>
+          {Array.from({ length: COLS }, (_, i) => {
+            const mine = game?.pick === i;
+            return (
+              <g key={i} onClick={() => !game && play(i)} style={{ cursor: game || busy || !ctx.member ? 'default' : 'pointer' }}>
+                <rect x={xs(i) - 15} y={2} width={30} height={20} rx={7} fill={mine ? '#f59e0b' : '#1e293b'} stroke={mine ? '#fde68a' : '#475569'} />
+                <text x={xs(i)} y={16} fill="#fff" fontSize="11" fontWeight="900" textAnchor="middle">{i + 1}</text>
+                <line x1={xs(i)} y1={top - 4} x2={xs(i)} y2={top + rows * rowH + 4} stroke="#475569" strokeWidth="3" />
+              </g>
+            );
+          })}
+          {game &&
+            game.rungs.map((r, i) => <line key={i} x1={xs(r.col)} y1={ys(r.row)} x2={xs(r.col + 1)} y2={ys(r.row)} stroke="#475569" strokeWidth="3" />)}
+          {!game && (
+            <text x={W / 2} y={top + (rows * rowH) / 2} fill="#64748b" fontSize="11" fontWeight="800" textAnchor="middle">
+              {ctx.member ? (busy ? '사다리를 만드는 중...' : '↑ 출발점 번호를 눌러 시작') : '멤버를 먼저 선택하세요'}
+            </text>
+          )}
+          {game && path && <LadderPath key={game.id} d={path.d} len={path.len} color="#f59e0b" />}
+          {Array.from({ length: COLS }, (_, i) => {
+            const label = game && done ? game.prizes[i] : '?';
+            const hit = game && done && game.end === i;
+            const color = label === '꽝' ? '#f87171' : label === 'x1' ? '#cbd5e1' : label === '?' ? '#64748b' : '#fde047';
+            return (
+              <g key={`p${i}`}>
+                <rect x={xs(i) - 16} y={H - 26} width={32} height={20} rx={6} fill={hit ? '#f59e0b33' : '#0f172a'} stroke={hit ? '#f59e0b' : '#334155'} strokeWidth={hit ? 2 : 1} />
+                <text x={xs(i)} y={H - 12} fill={color} fontSize="11" fontWeight="900" textAnchor="middle">{label}</text>
+              </g>
+            );
+          })}
+        </svg>
+      </div>
+      {msg && <Msg text={msg.text} ok={msg.ok} />}
+      {!!info?.bets?.length && (
+        <div className="mt-3">
+          <div className="text-xs font-black text-slate-300 mb-1">최근 도전</div>
+          <div className="space-y-0.5 text-[11px]">
+            {info.bets.map((b: any) => (
+              <div key={b.id} className="flex items-center gap-2">
+                <span className="font-bold text-slate-200 w-20 truncate">{b.hostMember}</span>
+                <span className="text-slate-400">{b.amount}장 →</span>
+                <b className={b.mult === 0 ? 'text-rose-300' : b.mult === 1 ? 'text-slate-300' : 'text-amber-200'}>{b.mult === 0 ? '꽝' : b.mult === 1 ? 'x1 본전' : `x${b.mult} (+${b.payout}장)`}</b>
+                <span className="ml-auto text-slate-500">{new Date(b.createdAt).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function RealLadderPanel({ ctx, lobbyMembers }: { ctx: ArcadeApiCtx; lobbyMembers: string[] }) {
   const api = useArcadeApi(ctx);
   const [mode, setMode] = useState<'make' | 'play'>('make');
   const [title, setTitle] = useState('');
@@ -398,6 +563,54 @@ function LadderPath({ d, len, color }: { d: string; len: number; color: string }
 }
 
 // ───────────────────────────── 🎯 식사배틀 예측 ─────────────────────────────
+const PRED_COLORS = ['#ec4899', '#f59e0b', '#22d3ee', '#a78bfa', '#34d399', '#f87171', '#60a5fa', '#facc15', '#fb923c', '#c084fc', '#2dd4bf', '#e879f9'];
+
+/** 예측 현황 그래프: 도넛(후보별 건 가챠권 비율) + 막대(장수 · 인원 · 예상 배당) */
+function PredictChart({ round, myChoice }: { round: PredRound; myChoice?: string }) {
+  const entries = Object.entries(round.byChoice).sort((a, b) => b[1] - a[1]);
+  const total = round.pool || 0;
+  const R = 34, C = 2 * Math.PI * R;
+  let acc = 0;
+  return (
+    <div className="mt-2 flex items-center gap-3">
+      <svg viewBox="0 0 90 90" className="w-[84px] h-[84px] shrink-0">
+        <circle cx="45" cy="45" r={R} fill="none" stroke="#1e293b" strokeWidth="14" />
+        {total > 0 &&
+          entries.map(([m, v], i) => {
+            const len = (v / total) * C;
+            const el = (
+              <circle key={m} cx="45" cy="45" r={R} fill="none" stroke={PRED_COLORS[i % PRED_COLORS.length]} strokeWidth="14"
+                strokeDasharray={`${Math.max(0, len - (entries.length > 1 ? 1.2 : 0))} ${C}`} strokeDashoffset={-acc} transform="rotate(-90 45 45)" />
+            );
+            acc += len;
+            return el;
+          })}
+        <text x="45" y="43" textAnchor="middle" fill="#fff" fontSize="15" fontWeight="900">{total}</text>
+        <text x="45" y="56" textAnchor="middle" fill="#94a3b8" fontSize="9" fontWeight="700">장 · {round.bettors}명</text>
+      </svg>
+      <div className="flex-1 min-w-0 space-y-1">
+        {total === 0 && <div className="text-[11px] text-slate-500">아직 아무도 안 걸었어요. 첫 예측의 주인공이 되어보세요!</div>}
+        {entries.map(([m, v], i) => {
+          const cnt = round.byChoiceCount?.[m];
+          const pct = Math.round((v / total) * 100);
+          return (
+            <div key={m} className="text-[11px]">
+              <div className="flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-sm shrink-0" style={{ background: PRED_COLORS[i % PRED_COLORS.length] }} />
+                <span className={`font-bold truncate ${m === myChoice ? 'text-emerald-300' : 'text-slate-100'}`}>{m}{m === myChoice ? ' (내 선택)' : ''}</span>
+                <span className="ml-auto shrink-0 text-slate-400">{v}장{cnt ? ` · ${cnt}명` : ''} · <b className="text-amber-200">x{(total / v).toFixed(1)}</b></span>
+              </div>
+              <div className="mt-0.5 h-1.5 rounded bg-slate-800 overflow-hidden">
+                <div className="h-full rounded transition-all duration-500" style={{ width: `${pct}%`, background: PRED_COLORS[i % PRED_COLORS.length] }} />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 interface PredRound {
   id: string;
   date: string;
@@ -406,6 +619,7 @@ interface PredRound {
   pool: number;
   bettors: number;
   byChoice: Record<string, number>;
+  byChoiceCount?: Record<string, number>;
   myBet: { choice: string; amount: number } | null;
 }
 
@@ -467,17 +681,7 @@ function PredictPanel({ ctx }: { ctx: ArcadeApiCtx }) {
                 <div className="text-[11px] text-pink-200">마감까지 {left(r.closesAt - now)}</div>
               </div>
               <div className="text-[11px] text-slate-400 mt-0.5">풀 {total}장 · {r.bettors}명 참여</div>
-              {total > 0 && (
-                <div className="mt-1.5 space-y-0.5">
-                  {Object.entries(r.byChoice).sort((a, b) => b[1] - a[1]).map(([m, v]) => (
-                    <div key={m} className="flex items-center gap-2 text-[11px]">
-                      <span className="w-16 truncate">{m}</span>
-                      <div className="flex-1 h-2 rounded bg-slate-800 overflow-hidden"><div className="h-full bg-pink-500" style={{ width: `${(v / total) * 100}%` }} /></div>
-                      <span className="w-14 text-right text-slate-400">{v}장 · x{(total / v).toFixed(1)}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
+              <PredictChart round={r} myChoice={r.myBet?.choice} />
               {r.myBet ? (
                 <div className="mt-2 text-xs font-bold text-emerald-300">✅ 내 예측: {r.myBet.choice} · {r.myBet.amount}장</div>
               ) : (

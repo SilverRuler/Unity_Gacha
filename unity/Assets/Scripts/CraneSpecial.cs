@@ -7,7 +7,7 @@ using static GachaConfig;
 ///  - #16 회전판 크레인: 인형 기계(4집게)와 같은 흐름 + 오른쪽 필드의 원판이 천천히 회전.
 ///      조준(free_move) 중에는 원판 위 상품을 원판 각도에 맞춰 커네마틱으로 같이 돌리고(타이밍 게임),
 ///      하강부터는 물리로 전환되어 원판 마찰로 같이 실려 간다. 대기 중에는 멈춰 서버 저장 위치와 어긋나지 않게 한다.
-///  - #17 기믹 크레인: 상품 JSON 의 "gimmick" (heavy / slippery / ball / tower) 에 따라 콜라이더·무게·마찰·모양이 다르다.
+///  - #17 기믹 크레인: 상품 JSON 의 "gimmick" (heavy / slippery / ball / dice / roly, 예전 tower) 에 따라 콜라이더·무게·마찰·모양이 다르다.
 /// </summary>
 public partial class CraneGame
 {
@@ -118,9 +118,9 @@ public partial class CraneGame
             {
                 float r = dims.x * 0.5f;
                 var sc = g.AddComponent<SphereCollider>();
-                sc.radius = r; sc.sharedMaterial = PM(0.5f, 0.3f);
-                rb.mass = 0.34f;
-                rb.linearDamping = 0.12f; rb.angularDamping = 0.35f;
+                sc.radius = r; sc.sharedMaterial = PM(0.32f, 0.62f);   // 2026-12-04: 덜 잡히고 통통 튐
+                rb.mass = 0.30f;
+                rb.linearDamping = 0.06f; rb.angularDamping = 0.18f;
                 rb.centerOfMass = Vector3.zero;
                 V(vis, MeshGen.Sphere(r, 28, 18), Std("#22c55e", 0.05f, 0.35f), Vector3.zero, name: "Ball");
                 V(vis, MeshGen.Torus(r * 1.002f, 0.022f, 8, 40), Std("#fef08a", 0f, 0.4f, "#facc15", 0.9f), Vector3.zero, name: "Ball Band");
@@ -130,8 +130,8 @@ public partial class CraneGame
             case "heavy":
             {
                 var bc = g.AddComponent<BoxCollider>();
-                bc.size = dims; bc.sharedMaterial = PM(0.6f, 0f);
-                rb.mass = 2.1f;   // 인형(약 0.3~0.5)보다 훨씬 무거움 → 4집게가 들다가 자주 놓침
+                bc.size = dims; bc.sharedMaterial = PM(0.45f, 0f);
+                rb.mass = 2.6f;   // 2026-12-04 2.1→2.6: 인형(약 0.3~0.5)보다 훨씬 무거움 → 4집게가 들다가 자주 놓침
                 rb.centerOfMass = new Vector3(0f, -dims.y * 0.2f, 0f);
                 rb.linearDamping = 0.3f; rb.angularDamping = 0.6f;
                 V(vis, MeshGen.BoxSingle(dims.x, dims.y, dims.z), Std("#475569", 0.85f, 0.32f), Vector3.zero, name: "Steel Box");
@@ -145,7 +145,7 @@ public partial class CraneGame
             case "slippery":
             {
                 var bc = g.AddComponent<BoxCollider>();
-                bc.size = dims; bc.sharedMaterial = PM(0.04f, 0f);
+                bc.size = dims; bc.sharedMaterial = PM(0.02f, 0f);   // 2026-12-04 0.04→0.02 (납작한 얼음판)
                 rb.mass = 0.42f;
                 rb.centerOfMass = Vector3.zero;
                 rb.linearDamping = 0.08f; rb.angularDamping = 0.3f;
@@ -153,6 +153,44 @@ public partial class CraneGame
                 ice.SetFloat("_Glossiness", 0.95f);
                 V(vis, MeshGen.BoxSingle(dims.x, dims.y, dims.z), ice, Vector3.zero, name: "Ice Box");
                 V(vis, MeshGen.BoxSingle(dims.x * 0.55f, dims.y * 0.55f, dims.z * 0.55f), Std("#e0f2fe", 0f, 0.2f, "#38bdf8", 0.9f), Vector3.zero, name: "Ice Core");
+                break;
+            }
+            case "dice":
+            {
+                // 2026-12-04 꼬마 주사위: 아주 작고 가벼워 4집게 사이로 빠져나가기 쉽다
+                var bc = g.AddComponent<BoxCollider>();
+                bc.size = dims; bc.sharedMaterial = PM(0.22f, 0.25f);
+                rb.mass = 0.2f;
+                rb.centerOfMass = Vector3.zero;
+                rb.linearDamping = 0.1f; rb.angularDamping = 0.25f;
+                V(vis, MeshGen.BoxSingle(dims.x, dims.y, dims.z), Std("#f8fafc", 0.05f, 0.55f), Vector3.zero, name: "Dice");
+                var pip = Std("#dc2626", 0f, 0.4f, "#b91c1c", 0.4f);
+                float hx = dims.x * 0.5f + 0.003f, q = dims.x * 0.24f, pr = dims.x * 0.09f;
+                V(vis, MeshGen.Sphere(pr, 10, 8), pip, new Vector3(0, hx, 0), name: "Pip");                       // 윗면 1
+                V(vis, MeshGen.Sphere(pr, 10, 8), pip, new Vector3(hx, q, q), name: "Pip");                       // 옆면 2
+                V(vis, MeshGen.Sphere(pr, 10, 8), pip, new Vector3(hx, -q, -q), name: "Pip");
+                V(vis, MeshGen.Sphere(pr, 10, 8), pip, new Vector3(-q, q, hx), name: "Pip");                      // 앞면 3
+                V(vis, MeshGen.Sphere(pr, 10, 8), pip, new Vector3(0, 0, hx), name: "Pip");
+                V(vis, MeshGen.Sphere(pr, 10, 8), pip, new Vector3(q, -q, hx), name: "Pip");
+                break;
+            }
+            case "roly":
+            {
+                // 2026-12-04 오뚝이: 둥근 캡슐 몸통 + 아주 낮은 무게중심 → 집게가 미끄러지고 놓치면 다시 일어선다
+                var cc = g.AddComponent<CapsuleCollider>();
+                cc.radius = dims.x * 0.5f; cc.height = dims.y; cc.direction = 1;
+                cc.sharedMaterial = PM(0.2f, 0.1f);
+                rb.mass = 0.85f;
+                rb.centerOfMass = new Vector3(0f, -dims.y * 0.34f, 0f);
+                rb.linearDamping = 0.25f; rb.angularDamping = 0.15f;
+                float r = dims.x * 0.5f;
+                var body = Std("#ef4444", 0.1f, 0.5f, "#b91c1c", 0.2f);
+                V(vis, MeshGen.Sphere(r, 24, 16), body, new Vector3(0, -dims.y * 0.5f + r, 0), name: "Roly Body");
+                V(vis, MeshGen.Cylinder(r, r, Mathf.Max(0.01f, dims.y - r * 2f), 24), body, new Vector3(0, 0, 0), name: "Roly Mid");
+                V(vis, MeshGen.Sphere(r * 0.86f, 24, 16), Std("#fde68a", 0f, 0.6f), new Vector3(0, dims.y * 0.5f - r * 0.86f, 0), name: "Roly Face");
+                var eye = Std("#111827", 0f, 0.4f);
+                V(vis, MeshGen.Sphere(0.022f, 8, 6), eye, new Vector3(-0.055f, dims.y * 0.5f - r * 0.8f, r * 0.8f), name: "Eye");
+                V(vis, MeshGen.Sphere(0.022f, 8, 6), eye, new Vector3(0.055f, dims.y * 0.5f - r * 0.8f, r * 0.8f), name: "Eye");
                 break;
             }
             default: // tower

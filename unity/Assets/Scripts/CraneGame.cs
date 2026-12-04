@@ -662,7 +662,7 @@ public partial class CraneGame : MonoBehaviour
         var slabs = new[]
         {
             (cx: 0.69f, cy: PLUSH_FLOOR_Y - 0.06f, cz: 0f, w: 2.16f, h: 0.12f, d: 3.76f, f: 0.55f),
-            (cx: -1.10f, cy: PUSHER_DECK_Y - 0.06f, cz: -0.69f, w: 1.32f, h: 0.12f, d: 2.38f, f: 0.22f),
+            (cx: -1.10f, cy: PUSHER_DECK_Y - 0.06f, cz: -0.452f, w: 1.32f, h: 0.12f, d: 2.856f, f: 0.22f),   // 2026-12-04: 밑판 길이 +20% (뒤 끝 -1.88 고정, 앞 끝 0.50→0.976)
         };
         var pit = Std("#1e293b", 0.22f, 0.58f);
         var deckMat = Std("#0f172a", 0.45f, 0.24f, "#0c4a6e", 0.18f);

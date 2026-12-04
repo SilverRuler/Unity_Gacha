@@ -137,6 +137,7 @@ export default function App() {
 
   const [machines, setMachines] = useState<GachaMachineState[]>([]);
   // 🏛️ 3D 오락실 로비 (gacha3 · 4000 · ?lobby=1)
+  const [playerBarOpen, setPlayerBarOpen] = useState(false); // 모바일 플레이어 선택 영역 (기본 접힘)
   const [navRequest, setNavRequest] = useState<{ kind: string; nonce: number }>({ kind: 'machine', nonce: 0 });
   const [gameView, setGameView] = useState('machine');
   // 2026-12-04: 가챠 페이지는 항상 로비로 먼저 진입 (?machine= 은 기계 미리 선택용으로만 사용)
@@ -1808,10 +1809,29 @@ export default function App() {
           <>
         {/* 1. 플레이어 선택 및 보유 티켓 바 (12인 공유) */}
         <section className="p-3.5 sm:p-4 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-3">
-          <div className="flex items-center justify-between gap-2 flex-wrap">
+          {/* 모바일: 접기/펼치기 (기본 접힘 · 마지막으로 고른 닉은 자동 선택된 채로 요약 표시) */}
+          <button
+            type="button"
+            onClick={() => setPlayerBarOpen((v) => !v)}
+            className="sm:hidden w-full flex items-center gap-2 text-left cursor-pointer"
+          >
+            <Ticket className="w-4 h-4 text-amber-400 shrink-0" />
+            <span className="text-xs font-black text-white shrink-0">플레이어</span>
+            {selectedMember ? (
+              <span className="min-w-0 truncate text-xs font-black text-amber-200">
+                {selectedMember} · 🎟️ {ticketsByMember[selectedMember]?.tickets ?? 0}장
+              </span>
+            ) : (
+              <span className="min-w-0 truncate text-[11px] font-bold text-amber-300">닉네임 미선택 · 눌러서 선택</span>
+            )}
+            <span className="ml-auto shrink-0 px-2 py-0.5 rounded-lg bg-slate-800 border border-slate-700 text-[11px] font-black text-slate-200">
+              {playerBarOpen ? '▲ 접기' : '▼ 펼치기'}
+            </span>
+          </button>
+          <div className={`${playerBarOpen ? 'flex' : 'hidden sm:flex'} items-center justify-between gap-2 flex-wrap`}>
             <div className="flex items-center gap-2">
-              <Ticket className="w-4 h-4 text-amber-400" />
-              <span className="text-xs sm:text-sm font-black text-white">플레이어 선택 & 보유 가챠권</span>
+              <Ticket className="w-4 h-4 text-amber-400 hidden sm:block" />
+              <span className="text-xs sm:text-sm font-black text-white hidden sm:inline">플레이어 선택 & 보유 가챠권</span>
               <span className="text-[11px] text-slate-400 hidden sm:inline">
                 (식사 사진 등록 시 승패 무관하게 가챠권 5회 자동 적립)
               </span>
@@ -1864,11 +1884,11 @@ export default function App() {
           </div>
 
           {(memberClaimNotice || !selectedMember) && (
-            <div className={`mb-2 px-3 py-2 rounded-xl text-[11px] font-bold border ${memberClaimNotice ? 'bg-rose-500/10 border-rose-400/40 text-rose-200' : 'bg-amber-500/10 border-amber-400/40 text-amber-200'}`}>
+            <div className={`${!memberClaimNotice && !playerBarOpen ? 'hidden sm:block ' : ''}mb-2 px-3 py-2 rounded-xl text-[11px] font-bold border ${memberClaimNotice ? 'bg-rose-500/10 border-rose-400/40 text-rose-200' : 'bg-amber-500/10 border-amber-400/40 text-amber-200'}`}>
               {memberClaimNotice || '👆 내 이름을 골라주세요. 한 멤버는 한 기기에서만 선택할 수 있어요 (🔒 = 다른 기기에서 접속 중).'}
             </div>
           )}
-          <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+          <div className={`${playerBarOpen ? 'grid' : 'hidden sm:grid'} grid-cols-3 sm:grid-cols-6 gap-2`}>
             {MEMBERS.map((m) => {
               const bal = ticketsByMember[m.name]?.tickets ?? 0;
               const isSelected = selectedMember === m.name;
@@ -2266,19 +2286,6 @@ export default function App() {
             }}
           />
         )}
-        {LOBBY_ENABLED && !inLobby && (
-          <div className="flex justify-end -mb-2">
-            <button
-              type="button"
-              disabled={Boolean(activeTurnId) || isFinishing}
-              onClick={() => { setInLobby(true); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-violet-600/25 hover:bg-violet-600/40 border border-violet-400/60 text-violet-100 text-xs font-black cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-              title={activeTurnId ? '플레이 중에는 로비로 갈 수 없어요' : '3D 오락실 로비로'}
-            >
-              🏛️ 로비로 나가기
-            </button>
-          </div>
-        )}
 
         {/* 2. Rapier3D 3D UFO 크레인 머신 (캡슐토이 포함, 내부에서 분기) */}
         {inLobby ? (
@@ -2294,8 +2301,16 @@ export default function App() {
             clientId={CLIENT_ID}
             getAdminCreds={getAdminCreds}
             onEnter={(key) => {
-              if (key === 'medal') setMedalOpenNonce((n) => n + 1);
-              else handleSelectMachine(Number(key));
+              if (key === 'medal') {
+                setMedalOpenNonce((n) => n + 1);
+                setNavRequest((r) => ({ kind: 'medal', nonce: r.nonce + 1 }));
+              } else if (/^\d+$/.test(key)) {
+                handleSelectMachine(Number(key));
+                setNavRequest((r) => ({ kind: 'machine', nonce: r.nonce + 1 }));
+              } else {
+                // 관전(대기)·미니게임(777/짱켄맨/파친코/룰렛): 게임 화면으로 전환하며 해당 화면 열기
+                setNavRequest((r) => ({ kind: key, nonce: r.nonce + 1 }));
+              }
               setInLobby(false);
             }}
           />
@@ -3128,6 +3143,10 @@ export default function App() {
                   <p className="flex items-start gap-2">
                     <Trophy className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
                     <span>가챠 시즌1의 상위 1,2,3 등에게 가챠권 <strong className="text-amber-300">30, 20, 10</strong>을 지급했습니다.</span>
+                  </p>
+                  <p className="flex items-start gap-2">
+                    <Gift className="w-4 h-4 text-emerald-300 shrink-0 mt-0.5" />
+                    <span><span className="block">버그바운티 : <strong className="text-emerald-300">+5 가챠권</strong></span><span className="block">적당하고 합당한 건의 및 요청 : <strong className="text-emerald-300">+3 가챠권</strong></span></span>
                   </p>
                 </div>
               </div>

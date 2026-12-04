@@ -3009,7 +3009,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
               // 우측 캡슐 보관 구역 바닥 (X ∈ [-0.39, +1.77])
               { cx: 0.69, cy: PLUSH_FLOOR_Y - 0.06, cz: 0, w: 2.16, h: 0.12, d: 3.76, friction: 0.55 },
               // 좌후방 밀판 하단 고정 선반 (X ∈ [-1.76, -0.44], Z ∈ [-1.88, +0.50], 앞쪽은 WIN 배출구로 개방!)
-              { cx: -1.10, cy: PUSHER_DECK_Y - 0.06, cz: -0.69, w: 1.32, h: 0.12, d: 2.38, friction: 0.22 },
+              { cx: -1.10, cy: PUSHER_DECK_Y - 0.06, cz: -0.452, w: 1.32, h: 0.12, d: 2.856, friction: 0.22 },
             ]
           : [];
         const pusherBarricadeGuards = isPusherMachine
@@ -5691,6 +5691,20 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
             onPlayed={onPachinkoPlayed}
             onBackToLobby={onBackToLobby}
           />
+          {/* 2026-12-04: 메달 푸셔에도 응원 · 로비로 나가기 — 아래쪽 [메달 구매] 버튼을 가리지 않게 그 위로 */}
+          <div className="absolute inset-x-0 top-0 bottom-[66px] pointer-events-none z-30 [&_button]:pointer-events-auto">
+                    {!suspendedMinigames.includes('medal' as any) && <CheerLayer machineIndex={17} member={selectedMember} sandbox={sandboxMode} />}
+          {onBackToLobby && (
+            <button
+              type="button"
+              onClick={onBackToLobby}
+              className="absolute bottom-[52px] right-2.5 z-30 inline-flex items-center gap-1 h-9 px-2.5 rounded-2xl bg-violet-600/90 hover:bg-violet-500 border border-violet-300/60 text-white text-[11px] font-black shadow-lg cursor-pointer"
+              title="3D 오락실 로비로"
+            >
+              🏛️ 로비로 나가기
+            </button>
+          )}
+          </div>
         </div>
       ) : showPachinko ? (
         <div key="stage-pachinko" className="relative w-full h-full flex items-center justify-center p-2 sm:p-4 bg-gradient-to-b from-[#0a1410] via-[#071008] to-[#030806] overflow-hidden">
@@ -5865,6 +5879,18 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
             overlay={<>
             </>}
           />
+          {/* 2026-12-04: 캡슐토이에도 응원 · 로비로 나가기 (오른쪽 아래) */}
+          {!isMachineSuspended && <CheerLayer machineIndex={machineIndex} member={selectedMember} sandbox={sandboxMode} />}
+          {onBackToLobby && (
+            <button
+              type="button"
+              onClick={onBackToLobby}
+              className="absolute bottom-[52px] right-2.5 z-30 inline-flex items-center gap-1 h-9 px-2.5 rounded-2xl bg-violet-600/90 hover:bg-violet-500 border border-violet-300/60 text-white text-[11px] font-black shadow-lg cursor-pointer"
+              title="3D 오락실 로비로"
+            >
+              🏛️ 로비로 나가기
+            </button>
+          )}
         </div>
       ) : (
         <React.Fragment key="stage-crane">
@@ -5872,6 +5898,17 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
 
         {isUnityMachine(machineIndex) && !isMachineSuspended && (
           <CheerLayer machineIndex={machineIndex} member={selectedMember} sandbox={sandboxMode} />
+        )}
+        {/* 로비로 나가기 — 응원 버튼 바로 위 (2026-12-04). 플레이 중에는 onBackToLobby 가 없어 숨김 */}
+        {onBackToLobby && (
+          <button
+            type="button"
+            onClick={onBackToLobby}
+            className="absolute bottom-[52px] right-2.5 z-30 inline-flex items-center gap-1 h-9 px-2.5 rounded-2xl bg-violet-600/90 hover:bg-violet-500 border border-violet-300/60 text-white text-[11px] font-black shadow-lg cursor-pointer"
+            title="3D 오락실 로비로"
+          >
+            🏛️ 로비로 나가기
+          </button>
         )}
         {replayInfo && (
           <div className="absolute top-11 left-1/2 -translate-x-1/2 z-30 w-[min(92%,420px)] px-3 py-2 rounded-2xl bg-slate-950/90 border border-fuchsia-400/60 shadow-xl">
