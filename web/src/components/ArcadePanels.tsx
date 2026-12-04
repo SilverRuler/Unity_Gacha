@@ -788,10 +788,11 @@ function FamePanel({ ctx, onTitleChanged }: { ctx: ArcadeApiCtx; onTitleChanged?
       {tab === 'book' && prof && (
         <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5">
           {prof.collection.map((c: any) => (
-            <div key={c.key} className={`rounded-xl border p-2 text-center ${c.count ? (c.rainbow ? 'border-fuchsia-400 bg-fuchsia-500/10' : c.gold ? 'border-amber-400 bg-amber-500/10' : 'border-emerald-400/50 bg-emerald-500/5') : 'border-slate-800 bg-slate-950/60 opacity-50'}`}>
-              <div className="text-xl">{c.count ? (c.rainbow ? '🌈' : c.gold ? '🥇' : '✅') : '❔'}</div>
-              <div className="text-[10px] font-bold leading-tight mt-0.5 line-clamp-2 min-h-[2.4em]">{c.count ? c.label : '???'}</div>
-              <div className="text-[10px] text-slate-400 mt-0.5">{c.count ? `×${c.count}` : '미획득'}</div>
+            <div key={c.key} className={`rounded-xl border p-2 text-center ${c.count ? (c.rainbow ? 'border-fuchsia-400 bg-fuchsia-500/10' : c.gold ? 'border-amber-400 bg-amber-500/10' : 'border-emerald-400/50 bg-emerald-500/5') : 'border-dashed border-slate-700 bg-slate-950/60'}`}>
+              {/* 미획득도 무엇인지 보여 줘서 도감 수집 목표가 되게 (12-05) */}
+              <div className={`text-xl ${c.count ? '' : 'grayscale opacity-60'}`}>{c.count ? (c.rainbow ? '🌈' : c.gold ? '🥇' : '✅') : '🎯'}</div>
+              <div className={`text-[10px] font-bold leading-tight mt-0.5 line-clamp-2 min-h-[2.4em] ${c.count ? '' : 'text-slate-400'}`}>{c.label}</div>
+              <div className={`text-[10px] mt-0.5 ${c.count ? 'text-slate-400' : 'text-slate-500 font-bold'}`}>{c.count ? `×${c.count}` : '🔒 미획득'}</div>
             </div>
           ))}
         </div>
@@ -863,6 +864,12 @@ function TradePanel({ ctx }: { ctx: ArcadeApiCtx }) {
   const [krw, setKrw] = useState('');
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [mode, setMode] = useState<'long' | 'short'>('long');
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => setTick((v) => v + 1), 1000);
+    return () => clearInterval(t);
+  }, []);
   const load = useCallback(async () => {
     const r = await api.get('trade').catch(() => null);
     if (r?.success) setD(r);
@@ -874,16 +881,27 @@ function TradePanel({ ctx }: { ctx: ArcadeApiCtx }) {
   }, [load, ctx.member]);
   const pf = d?.portfolio;
   const price = d?.prices?.[sym]?.price || 0;
-  const hold = pf?.holdings?.find((h: any) => h.symbol === sym);
+  const hold = (mode === 'short' ? pf?.shorts : pf?.holdings)?.find((h: any) => h.symbol === sym);
   const cdLeft = hold ? Math.max(0, (d?.cooldownMs || 30000) - (Date.now() - hold.lastAt)) : 0;
-  const order = async (side: 'BUY' | 'SELL', amount: number) => {
+  const serverSkew = d?.serverNow ? d.serverNow - Date.now() : 0;
+  const nextLeft = d?.nextPriceAt ? Math.max(0, d.nextPriceAt - (Date.now() + serverSkew)) : 0;
+  const hm = (t: number) => new Date(t).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Seoul' });
+  useEffect(() => {
+    // 5분 갱신 시각이 지나면 바로 새 시세를 받아 온다
+    if (d?.nextPriceAt && nextLeft === 0) {
+      const t = setTimeout(load, 1500);
+      return () => clearTimeout(t);
+    }
+  }, [d?.nextPriceAt, nextLeft === 0, load]);
+  const SIDE_TXT: Record<string, string> = { BUY: '🟥 매수', SELL: '🟦 매도', SHORT: '🟪 숏 진입', COVER: '🟩 숏 정리' };
+  const order = async (side: 'BUY' | 'SELL' | 'SHORT' | 'COVER', amount: number) => {
     if (busy) return;
     setBusy(true);
-    const { ok, data } = await api.post('trade', side === 'BUY' ? { side, symbol: sym, krw: Math.floor(amount) } : { side, symbol: sym, qty: amount });
+    const { ok, data } = await api.post('trade', side === 'BUY' || side === 'SHORT' ? { side, symbol: sym, krw: Math.floor(amount) } : { side, symbol: sym, qty: amount });
     setBusy(false);
     setMsg({
       text: ok
-        ? `${side === 'BUY' ? '🟥 매수' : '🟦 매도'} 체결: ${sym} ${fmt(data.qty, 8)}개 @ ${fmt(data.price)} PT (수수료 ${fmt(data.fee)})`
+        ? `${SIDE_TXT[side]} 체결: ${sym} ${fmt(data.qty, 8)}개 @ ${fmt(data.price)} PT (수수료 ${fmt(data.fee)}${side === 'SELL' || side === 'COVER' ? ` · 받은 금액 ${fmt(data.total)}` : ''})`
         : data?.message || '주문 실패',
       ok,
     });
@@ -894,8 +912,13 @@ function TradePanel({ ctx }: { ctx: ArcadeApiCtx }) {
   return (
     <div>
       <div className="text-xs text-slate-400 mb-3">
-        업비트 실시간 시세로 하는 가상 투자. 매주 월요일 1,000만 PT로 시작해서 <b className="text-slate-200">일요일 24시</b> 평가액으로 순위를 매겨요.
-        그 주에 1번 이상 거래한 사람 중 <b className="text-amber-200">1·2·3위에게 가챠권 3·2·1장</b>. 수수료 0.05%, 같은 종목은 30초에 1번.
+        업비트 시세로 하는 가상 투자. 시세는 <b className="text-slate-200">5분마다</b> 갱신되고 그 가격으로 바로 체결돼요. 매주 월요일 1,000만 PT로 시작해서 <b className="text-slate-200">일요일 24시</b> 평가액으로 순위를 매겨요.
+        그 주에 1번 이상 거래한 사람 중 <b className="text-amber-200">1·2·3위에게 가챠권 10·5·3장</b>. 수수료 0.05%, 같은 종목은 30초에 1번.
+        <b className="text-fuchsia-200"> 숏(공매도)</b>은 가격이 내려가면 이익, 올라가면 손해예요 (최대 손실 = 넣은 금액).
+      </div>
+      <div className="mb-2 flex items-center justify-between text-[11px] text-slate-400">
+        <span>🕒 시세 기준 {d?.priceAt ? hm(d.priceAt) : '-'}</span>
+        <span>다음 갱신 {d?.nextPriceAt ? `${hm(d.nextPriceAt)} (${Math.floor(nextLeft / 60000)}분 ${Math.floor((nextLeft % 60000) / 1000)}초 후)` : '-'}</span>
       </div>
       {d?.suspended && <Msg text="모의투자는 점검 중입니다." />}
       <div className="grid grid-cols-5 gap-1 mb-3">
@@ -921,7 +944,17 @@ function TradePanel({ ctx }: { ctx: ArcadeApiCtx }) {
             <div className="mt-2 space-y-0.5">
               {pf.holdings.map((h: any) => (
                 <div key={h.symbol} className="flex justify-between text-[11px]">
-                  <span>{h.symbol} {fmt(h.qty, 8)}개</span>
+                  <span>🟥 롱 {h.symbol} {fmt(h.qty, 8)}개</span>
+                  <span className={pctCls(h.value - h.cost)}>{fmt(h.value)} PT ({h.cost ? `${h.value >= h.cost ? '+' : ''}${(((h.value / h.cost) - 1) * 100).toFixed(2)}%` : '-'})</span>
+                </div>
+              ))}
+            </div>
+          )}
+          {(pf.shorts || []).length > 0 && (
+            <div className="mt-1 space-y-0.5">
+              {pf.shorts.map((h: any) => (
+                <div key={h.symbol} className="flex justify-between text-[11px]">
+                  <span>🟪 숏 {h.symbol} {fmt(h.qty, 8)}개</span>
                   <span className={pctCls(h.value - h.cost)}>{fmt(h.value)} PT ({h.cost ? `${h.value >= h.cost ? '+' : ''}${(((h.value / h.cost) - 1) * 100).toFixed(2)}%` : '-'})</span>
                 </div>
               ))}
@@ -934,9 +967,19 @@ function TradePanel({ ctx }: { ctx: ArcadeApiCtx }) {
           <div className="text-xs font-black text-white mb-2">
             {sym} {SYM_NAMES[sym]} · {fmt(price, price < 100 ? 2 : 0)} PT{cdLeft > 0 && <span className="ml-2 text-amber-300 font-bold">⏱ {Math.ceil(cdLeft / 1000)}초 뒤 거래 가능</span>}
           </div>
+          <div className="flex gap-1 mb-2">
+            {[
+              { k: 'long', t: '🟥 롱 (오르면 이익)' },
+              { k: 'short', t: '🟪 숏 (내리면 이익)' },
+            ].map((m) => (
+              <button key={m.k} type="button" onClick={() => setMode(m.k as any)} className={`flex-1 py-1.5 rounded-lg text-[11px] font-black border cursor-pointer ${mode === m.k ? (m.k === 'long' ? 'bg-rose-600/30 border-rose-400 text-rose-100' : 'bg-fuchsia-600/30 border-fuchsia-400 text-fuchsia-100') : 'bg-slate-900 border-slate-700 text-slate-400'}`}>
+                {m.t}
+              </button>
+            ))}
+          </div>
           <div className="flex gap-1.5">
-            <input value={krw} onChange={(e) => setKrw(e.target.value.replace(/[^\d]/g, '').slice(0, 9))} inputMode="numeric" placeholder="매수 금액 (PT, 5,000 이상)" className="flex-1 min-w-0 rounded-lg bg-slate-900 border border-slate-700 px-2 py-1.5 text-xs outline-none focus:border-rose-400" />
-            <button type="button" disabled={busy || !krw || d?.suspended} onClick={() => order('BUY', Number(krw))} className="px-3 rounded-lg bg-rose-600 text-white text-xs font-black disabled:opacity-40 cursor-pointer">매수</button>
+            <input value={krw} onChange={(e) => setKrw(e.target.value.replace(/[^\d]/g, '').slice(0, 9))} inputMode="numeric" placeholder={mode === 'long' ? '매수 금액 (PT, 5,000 이상)' : '숏 금액 = 증거금 (PT, 5,000 이상)'} className="flex-1 min-w-0 rounded-lg bg-slate-900 border border-slate-700 px-2 py-1.5 text-xs outline-none focus:border-rose-400" />
+            <button type="button" disabled={busy || !krw || d?.suspended} onClick={() => order(mode === 'long' ? 'BUY' : 'SHORT', Number(krw))} className={`px-3 rounded-lg text-white text-xs font-black disabled:opacity-40 cursor-pointer ${mode === 'long' ? 'bg-rose-600' : 'bg-fuchsia-600'}`}>{mode === 'long' ? '매수' : '숏 진입'}</button>
           </div>
           <div className="mt-1.5 flex gap-1">
             {[10, 25, 50, 100].map((p) => (
@@ -945,8 +988,8 @@ function TradePanel({ ctx }: { ctx: ArcadeApiCtx }) {
           </div>
           <div className="mt-2 flex gap-1">
             {[25, 50, 100].map((p) => (
-              <button key={p} type="button" disabled={busy || !hold || d?.suspended} onClick={() => order('SELL', p === 100 ? hold.qty : Math.floor(hold.qty * p * 1e6) / 1e8)} className="flex-1 py-1.5 rounded-md bg-sky-700 text-[11px] font-black text-white disabled:opacity-30 cursor-pointer">
-                {p}% 매도
+              <button key={p} type="button" disabled={busy || !hold || d?.suspended} onClick={() => order(mode === 'long' ? 'SELL' : 'COVER', p === 100 ? hold.qty : Math.floor(hold.qty * p * 1e6) / 1e8)} className={`flex-1 py-1.5 rounded-md text-[11px] font-black text-white disabled:opacity-30 cursor-pointer ${mode === 'long' ? 'bg-sky-700' : 'bg-emerald-700'}`}>
+                {p}% {mode === 'long' ? '매도' : '숏 정리'}
               </button>
             ))}
           </div>
@@ -980,7 +1023,7 @@ function TradePanel({ ctx }: { ctx: ArcadeApiCtx }) {
           <div className="font-black text-slate-300 mb-1 text-xs">내 거래 내역</div>
           {d.trades.slice(0, 8).map((t: any) => (
             <div key={t.id} className="flex justify-between">
-              <span className={t.side === 'BUY' ? 'text-rose-300' : 'text-sky-300'}>{t.side === 'BUY' ? '매수' : '매도'} {t.symbol} {fmt(t.qty, 8)}</span>
+              <span className={({ BUY: 'text-rose-300', SELL: 'text-sky-300', SHORT: 'text-fuchsia-300', COVER: 'text-emerald-300' } as Record<string, string>)[t.side] || 'text-slate-300'}>{({ BUY: '매수', SELL: '매도', SHORT: '숏 진입', COVER: '숏 정리' } as Record<string, string>)[t.side] || t.side} {t.symbol} {fmt(t.qty, 8)}</span>
               <span className="text-slate-400">@{fmt(t.price, t.price < 100 ? 2 : 0)} · {fmt(t.totalAmount)} PT</span>
             </div>
           ))}
