@@ -7,7 +7,7 @@ import { ensureShared, shared } from './unityCraneEngine';
 
 export interface LobbyCabinetSpec {
   key: string;            // '0'..'16' (가챠판 인덱스) 또는 'medal' · 미니게임 'slot'|'janken'|'pachinko'|'roulette'
-  kind: 'figure' | 'plush' | 'pusher' | 'capsule' | 'turntable' | 'gimmick' | 'medal' | 'slot' | 'janken' | 'pachinko' | 'roulette';
+  kind: 'figure' | 'plush' | 'pusher' | 'capsule' | 'turntable' | 'gimmick' | 'medal' | 'slot' | 'janken' | 'pachinko' | 'roulette' | 'holdem';
   row: 0 | 1;
   slot: number;           // 열 안의 순서 (0..8)
   accent: string;

@@ -1,3 +1,4 @@
+import { GameChatToast } from '@/components/GameChatToast';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   ArrowLeft,
@@ -2367,6 +2368,7 @@ export default function App() {
           openMedalNonce={medalOpenNonce}
           navRequest={navRequest}
           hideMachineNav={LOBBY_ENABLED}
+          stageOverlay={<GameChatToast member={selectedMember} mode="game" />}
           onViewChange={setGameView}
           onBackToLobby={LOBBY_ENABLED && !activeTurnId && !isFinishing ? () => { setInLobby(true); window.scrollTo({ top: 0, behavior: 'smooth' }); } : undefined}
           items={machine?.items || []}

@@ -6,6 +6,7 @@
  *  - 12-03 시즌2: 시스템 부스 5개(룰렛·사다리·예측·명예의 전당·모의투자). 가까이 가서 스페이스/상호작용 → 패널.
  *    기계 앞에서 스페이스 → 정보 카드, 한 번 더 → 들어가기.
  */
+import { GameChatToast } from '@/components/GameChatToast';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { startUnityLobbyEngine, LOBBY_BOOTHS, isBoothKey, type LobbyBoothKind, type LobbyCabinetSpec, type LobbyControl, type LobbyAvatarState } from '../unity/unityLobbyEngine';
@@ -50,7 +51,7 @@ interface Props {
 }
 
 interface LobbyPos { member: string; x: number; z: number; yaw: number; at: number }
-interface LobbyChatMsg { id: string; member: string; text: string; ts: number }
+interface LobbyChatMsg { id: string; member: string; text: string; ts: number; to?: string; broadcast?: boolean }
 const SAY_MS = 7000;
 const kstTime = (ts: number) => {
   const d = new Date(ts + 9 * 3600_000);
@@ -78,6 +79,7 @@ const KIND_ACCENT: Record<LobbyCabinetSpec['kind'], string> = {
   janken: '#3b82f6',
   pachinko: '#10b981',
   roulette: '#f43f5e',
+  holdem: '#16a34a',
 };
 
 function buildCabinets(): LobbyCabinetSpec[] {
@@ -146,6 +148,16 @@ function buildCabinets(): LobbyCabinetSpec[] {
     number: 'MINI',
     title: '파친코',
     sub: '구슬로 대당첨!',
+  });
+  list.push({
+    key: 'holdem',
+    kind: 'holdem',
+    row: 0,
+    slot: 12,
+    accent: KIND_ACCENT.holdem,
+    number: 'MINI',
+    title: '얼티밋 홀덤',
+    sub: '딜러와 1:1 포커!',
   });
   list.push({
     key: 'medal',
@@ -295,6 +307,8 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
   const [chatErr, setChatErr] = useState('');
   const [unread, setUnread] = useState(0);
   const [notice, setNotice] = useState('');
+  // 💬 12-05: 게임 중인 사람 앞에서 스페이스 → 그 사람에게 말 걸기 (그 사람 게임 화면 왼쪽 위에 뜸)
+  const [talkTo, setTalkTo] = useState('');
   const chatSinceRef = useRef(0);
   const chatIdsRef = useRef(new Set<string>());
   const chatOpenRef = useRef(false);
@@ -359,7 +373,18 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
     }
     // 기계: 첫 번째 = 정보 카드, 카드가 떠 있으면 = 들어가기
     if (pickRef.current === k) enterRef.current(k);
-    else setPickKey(k);
+    else {
+      setPickKey(k);
+      // 다른 사람이 게임 중인 기계 앞이면 → 그 사람에게 말 걸기 (채팅창이 열리고, 보내면 그 사람 게임 화면에 뜬다)
+      const pl = infoRef.current.byKey[k]?.player;
+      if (pl && pl !== meRef.current) {
+        held.current.clear();
+        ctrlRef.current?.move(0, 0);
+        setTalkTo(pl);
+        setChatOpen(true);
+        setTimeout(() => chatInputRef.current?.focus({ preventScroll: true }), 40);
+      }
+    }
   }, [openBooth]);
   const interactRef = useRef(interact);
   interactRef.current = interact;
@@ -500,7 +525,7 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
     }
     setChatErr('');
     try {
-      const { ok, data } = await postLobby({ action: 'chat', text });
+      const { ok, data } = await postLobby({ action: 'chat', text, ...(talkTo && !text.startsWith('/전체') ? { to: talkTo } : {}) });
       if (!ok || !data?.success) {
         setChatErr(data?.message || '전송에 실패했어요.');
         return;
@@ -636,7 +661,7 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
       byKey[String(idx)] = { status: off ? 'off' : player ? 'busy' : empty ? 'empty' : 'free', player, queue, watchers: [] };
     }
     byKey.medal = { status: allSuspended || medalSuspended ? 'off' : medalLock ? 'busy' : 'free', player: medalLock, queue: [], watchers: [] };
-    for (const k of ['slot', 'janken', 'pachinko', 'roulette']) byKey[k] = { status: allSuspended ? 'off' : 'free', player: null, queue: [], watchers: [] };
+    for (const k of ['slot', 'janken', 'pachinko', 'roulette', 'holdem']) byKey[k] = { status: allSuspended ? 'off' : 'free', player: null, queue: [], watchers: [] };
 
     const placed = new Map<string, LobbyAvatarState>();
     for (const [key, v] of Object.entries(byKey)) {
@@ -751,6 +776,18 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
     return () => el.removeEventListener('wheel', onWheel);
   }, []);
 
+  const infoRef = useRef(info);
+  infoRef.current = info;
+  // 말 걸던 사람에게서 멀어지거나 그 사람이 게임을 끝내면 대상 해제
+  useEffect(() => {
+    if (!talkTo) return;
+    if (info.byKey[nearKey]?.player !== talkTo) setTalkTo('');
+  }, [nearKey, info, talkTo]);
+  const isAdminNow = (() => {
+    const c = getAdminCreds();
+    return !!(c.adminId && c.adminPw);
+  })();
+
   const enter = useCallback((key: string) => {
     if (!key) return;
     const st = info.byKey[key]?.status;
@@ -781,7 +818,13 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
   const renderMessages = () => (
     <>
       {chat.length === 0 && <div className="text-center text-xs text-slate-500 py-8">아직 대화가 없어요. 먼저 인사해 보세요! 👋</div>}
-      {chat.map((c) => c.member === 'SYSTEM' ? (
+      {chat.map((c) => c.broadcast ? (
+        <div key={c.id} className="flex justify-center">
+          <div className="max-w-[92%] rounded-xl px-3 py-1 text-[12px] font-black bg-amber-500/90 border border-amber-200 text-slate-950 text-center">
+            📢 전체 공지 · {c.member}: {c.text} <span className="ml-1 text-[9px] opacity-60">{kstTime(c.ts)}</span>
+          </div>
+        </div>
+      ) : c.member === 'SYSTEM' ? (
         <div key={c.id} className="flex justify-center">
           <div className="max-w-[92%] rounded-xl px-3 py-1 text-[12px] font-bold bg-amber-500/15 border border-amber-400/40 text-amber-100 text-center">
             📢 {c.text} <span className="ml-1 text-[9px] opacity-60">{kstTime(c.ts)}</span>
@@ -796,6 +839,7 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
                 {c.member}
               </div>
             )}
+            {c.to && <span className="mr-1 text-[10px] font-black text-amber-200">→ {c.to}</span>}
             <span className="break-words">{c.text}</span>
             <span className="ml-1.5 text-[9px] opacity-60">{kstTime(c.ts)}</span>
           </div>
@@ -888,6 +932,7 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
         onContextMenu={(e) => e.preventDefault()}
       >
         <div ref={mountRef} className="absolute inset-0" />
+        <GameChatToast member={selectedMember} mode="lobby" feed={chat} />
         {/* 입력 오버레이 */}
         <div
           className={`absolute inset-0 z-10 ${hoverKey ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing'}`}
@@ -1094,6 +1139,16 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
           <div ref={chatListRef} className={`${isDesktop ? 'h-32' : 'h-[34vh]'} overflow-y-auto px-3 py-2 space-y-1.5`}>
             {renderMessages()}
           </div>
+          {talkTo && (
+            <div className="flex items-center justify-between gap-2 px-3 pt-2 text-[11px]">
+              <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/50 text-amber-100 font-black">
+                💬 → {talkTo} <span className="font-bold text-amber-200/70">(게임 중 · 그 사람 게임 화면에 떠요)</span>
+              </span>
+              <button type="button" onClick={() => setTalkTo('')} className="text-slate-400 hover:text-white font-black cursor-pointer">
+                ✕ 모두에게
+              </button>
+            </div>
+          )}
           <form
             className="flex gap-2 p-2 border-t border-slate-800"
             onSubmit={(e) => {
@@ -1115,7 +1170,7 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
               value={chatText}
               onChange={(e) => setChatText(e.target.value.slice(0, 80))}
               maxLength={80}
-              placeholder={selectedMember ? `${selectedMember}(으)로 말하기 · 엔터로 전송` : '멤버를 선택하면 채팅할 수 있어요'}
+              placeholder={!selectedMember ? '멤버를 선택하면 채팅할 수 있어요' : talkTo ? `${talkTo}님에게 말 걸기 · 엔터로 전송` : isAdminNow ? `${selectedMember}(으)로 말하기 · 관리자: /전체 내용 = 전체 공지` : `${selectedMember}(으)로 말하기 · 엔터로 전송`}
               disabled={!selectedMember}
               className="flex-1 min-w-0 rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white placeholder:text-slate-500 outline-none focus:border-violet-400 disabled:opacity-50"
             />
@@ -1179,6 +1234,7 @@ const NAV_MINIGAMES: { key: string; icon: string; title: string; accent: string 
   { key: 'janken', icon: '✊', title: '짱켄맨', accent: '#3b82f6' },
   { key: 'pachinko', icon: '🪙', title: '파친코', accent: '#10b981' },
   { key: 'roulette', icon: '🎡', title: '룰렛', accent: '#f43f5e' },
+  { key: 'holdem', icon: '🃏', title: '얼티밋 홀덤', accent: '#16a34a' },
 ];
 export function ArcadeNavBar({ machines, reservations, viewers, suspendedMachines, allSuspended, medalSuspended = false, serverClockOffset, selectedMember, clientId, getAdminCreds, activeKey, locked, onPick }: NavBarProps) {
   const cabinets = useMemo(buildCabinets, []);

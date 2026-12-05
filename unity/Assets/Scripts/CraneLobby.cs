@@ -14,7 +14,7 @@ public partial class CraneGame
     const int L_LOBBY = 15;
     const float LB_SPACING = 1.7f, LB_ROW_Z = 2.35f, LB_X0 = -6.8f;
     // 12-05: 뒷벽 쪽 미니게임 코너(777·짱켄맨·파친코·메달 푸셔, slot 10·11) 만큼 홀을 늘림
-    const float LB_XEXT = 4.0f;
+    const float LB_XEXT = 5.7f;   // 12-05: 얼티밋 홀덤(slot 12)까지
 
     bool lobbyMode;
     Transform lobbyRoot;
@@ -54,6 +54,11 @@ public partial class CraneGame
     string lbMeName = "";
     Vector2 lbMoveIn;
     bool lbFollow;
+    // 12-05: 캐릭터를 움직여 따라가기 시점이 켜질 때의 기본 거리 = 처음 거리 × 0.8³ (＋ 버튼 3번).
+    //        사용자가 직접 확대/축소했다면 그 거리를 그대로 둔다 (초기화 버튼을 누르면 다시 적용)
+    const float LB_FOLLOW_ZOOM = 0.512f;
+    bool lbUserZoomed;
+    float LbBaseDist() => (float)Screen.width / Mathf.Max(1, Screen.height) < 1f ? 15f : 11f;
     float lbMeEmitT, lbMeHeartT;
     Vector3 lbMeLastSent = new Vector3(999, 0, 999);
     const float LB_ME_SPEED = 2.4f, LB_AV_R = 0.2f;
@@ -204,14 +209,14 @@ public partial class CraneGame
         {
             lbTargetGoal = new Vector3(-0.5f, 0.9f, 0f); lbYawGoal = 90f; lbPitchGoal = 24f;
             float aspect = (float)Screen.width / Mathf.Max(1, Screen.height);
-            lbDistGoal = aspect < 1f ? 15f : 11f; lbFocusKey = null; lbFollow = false;
+            lbDistGoal = aspect < 1f ? 15f : 11f; lbFocusKey = null; lbFollow = false; lbUserZoomed = false;
             return;
         }
         lbFocusKey = null;
         if (Mathf.Abs(G(3)) + Mathf.Abs(G(4)) > 0.01f) lbFollow = false; // 손으로 화면을 옮기면 내 캐릭터 따라가기 해제
         lbYawGoal += G(0);
         lbPitchGoal = Mathf.Clamp(lbPitchGoal + G(1), 8f, 70f);
-        float z = G(2); if (z > 0f) lbDistGoal = Mathf.Clamp(lbDistGoal * z, 3.2f, 20f);
+        float z = G(2); if (z > 0f) { lbDistGoal = Mathf.Clamp(lbDistGoal * z, 3.2f, 20f); if (Mathf.Abs(z - 1f) > 0.001f) lbUserZoomed = true; }
         var rot = Quaternion.Euler(0f, lbYawGoal, 0f);
         lbTargetGoal += rot * new Vector3(-G(3), 0f, G(4)) * lbDistGoal * 0.0018f;
         lbTargetGoal.x = Mathf.Clamp(lbTargetGoal.x, LB_X0 - 3.5f, -LB_X0 + 1.5f + LB_XEXT);
@@ -260,7 +265,11 @@ public partial class CraneGame
         var p = (s ?? "").Split('|');
         float G(int i) => p.Length > i && float.TryParse(p[i], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : 0f;
         lbMoveIn = Vector2.ClampMagnitude(new Vector2(G(0), G(1)), 1f);
-        if (lbMoveIn.sqrMagnitude > 0.01f) { lbFollow = true; lbFocusKey = null; }
+        if (lbMoveIn.sqrMagnitude > 0.01f)
+        {
+            if (!lbFollow && !lbUserZoomed) lbDistGoal = LbBaseDist() * LB_FOLLOW_ZOOM;
+            lbFollow = true; lbFocusKey = null;
+        }
     }
 
     void EmitMe(LbAvatar av, bool force)
@@ -416,7 +425,7 @@ public partial class CraneGame
         var body = Std(dark, 0.35f, 0.45f);
         var trim = Std(hex, 0.2f, 0.4f, hex, 0.9f);
         var metal = Std("#cbd5e1", 0.9f, 0.25f);
-        bool crane = kind != "medal" && kind != "capsule" && kind != "slot" && kind != "janken" && kind != "pachinko" && kind != "roulette";
+        bool crane = kind != "medal" && kind != "capsule" && kind != "slot" && kind != "janken" && kind != "pachinko" && kind != "roulette" && kind != "holdem";
 
         V(t, MeshGen.BoxSingle(1.3f, 1.0f, 1.05f), body, new Vector3(0, 0.5f, 0), name: "Body");
         V(t, MeshGen.BoxSingle(1.32f, 0.05f, 1.07f), trim, new Vector3(0, 1.0f, 0), name: "Trim");
@@ -665,6 +674,21 @@ public partial class CraneGame
                 }
                 V(sp, MeshGen.Cylinder(0.07f, 0.07f, 0.06f, 16), Std("#facc15", 0.9f, 0.25f), new Vector3(0, 0.03f, 0), name: "Hub");
                 cab.spinner = sp;
+                break;
+            }
+            case "holdem":
+            {
+                // 초록 펠트 테이블 + 커뮤니티 카드 5장 + 칩 더미
+                V(t, MeshGen.Cylinder(0.5f, 0.5f, 0.05f, 32), Std("#15803d", 0.05f, 0.85f), new Vector3(0, 1.12f, 0), Quaternion.Euler(0, 0, 0), name: "Mini Felt");
+                V(t, MeshGen.Cylinder(0.53f, 0.53f, 0.04f, 32), Std("#78350f", 0.2f, 0.5f), new Vector3(0, 1.1f, 0), name: "Mini Rail");
+                for (int i = 0; i < 5; i++)
+                    V(t, MeshGen.BoxSingle(0.1f, 0.01f, 0.14f), Std("#f8fafc", 0.05f, 0.5f), new Vector3(-0.24f + i * 0.12f, 1.155f, -0.05f), name: "Mini Card");
+                V(t, MeshGen.BoxSingle(0.1f, 0.01f, 0.14f), Std("#b91c1c", 0.05f, 0.5f), new Vector3(-0.06f, 1.155f, -0.3f), Quaternion.Euler(0, 8f, 0), name: "Mini Card Back");
+                V(t, MeshGen.BoxSingle(0.1f, 0.01f, 0.14f), Std("#b91c1c", 0.05f, 0.5f), new Vector3(0.06f, 1.155f, -0.3f), Quaternion.Euler(0, -8f, 0), name: "Mini Card Back");
+                string[] chipCol = { "#facc15", "#ef4444", "#3b82f6" };
+                for (int c = 0; c < 3; c++)
+                    for (int h = 0; h < 2 + c; h++)
+                        V(t, MeshGen.Cylinder(0.045f, 0.045f, 0.02f, 16), Std(chipCol[c], 0.2f, 0.4f), new Vector3(-0.18f + c * 0.18f, 1.16f + h * 0.022f, 0.22f), name: "Mini Chip");
                 break;
             }
             default: // figure
