@@ -13,6 +13,8 @@ public partial class CraneGame
 {
     const int L_LOBBY = 15;
     const float LB_SPACING = 1.7f, LB_ROW_Z = 2.35f, LB_X0 = -6.8f;
+    // 12-05: 뒷벽 쪽 미니게임 코너(777·짱켄맨·파친코·메달 푸셔, slot 10·11) 만큼 홀을 늘림
+    const float LB_XEXT = 4.0f;
 
     bool lobbyMode;
     Transform lobbyRoot;
@@ -157,7 +159,7 @@ public partial class CraneGame
                     {
                         // 저장된 자리가 없으면 화면 가운데 통로 입구 쪽에서 시작 (기계와 겹치면 통로로)
                         var p0 = hasPos ? LbClampHall(new Vector3(ax, 0, az)) : new Vector3(LB_X0 + 0.6f, 0, Random.Range(-0.4f, 0.4f));
-                        if (LbBlocked(p0)) p0 = new Vector3(Mathf.Clamp(p0.x, LB_X0 - 3.5f, -LB_X0 + 1.5f), 0, Mathf.Clamp(p0.z, -0.8f, 0.8f));
+                        if (LbBlocked(p0)) p0 = new Vector3(Mathf.Clamp(p0.x, LB_X0 - 3.5f, -LB_X0 + 1.5f + LB_XEXT), 0, Mathf.Clamp(p0.z, -0.8f, 0.8f));
                         av.root.position = p0; av.target = p0;
                         av.root.rotation = Quaternion.Euler(0, hasPos ? F(a["yaw"], 90f) : 90f, 0);
                     }
@@ -212,7 +214,7 @@ public partial class CraneGame
         float z = G(2); if (z > 0f) lbDistGoal = Mathf.Clamp(lbDistGoal * z, 3.2f, 20f);
         var rot = Quaternion.Euler(0f, lbYawGoal, 0f);
         lbTargetGoal += rot * new Vector3(-G(3), 0f, G(4)) * lbDistGoal * 0.0018f;
-        lbTargetGoal.x = Mathf.Clamp(lbTargetGoal.x, LB_X0 - 3.5f, -LB_X0 + 1.5f);
+        lbTargetGoal.x = Mathf.Clamp(lbTargetGoal.x, LB_X0 - 3.5f, -LB_X0 + 1.5f + LB_XEXT);
         lbTargetGoal.z = Mathf.Clamp(lbTargetGoal.z, -2.2f, 2.2f);
     }
 
@@ -269,11 +271,11 @@ public partial class CraneGame
         Emit("lobby_me", new JObject { ["x"] = Mathf.Round(p.x * 100f) / 100f, ["z"] = Mathf.Round(p.z * 100f) / 100f, ["yaw"] = Mathf.Round(av.root.eulerAngles.y) });
     }
 
-    static Vector3 LbClampHall(Vector3 p) => new Vector3(Mathf.Clamp(p.x, LB_X0 - 4.1f, -LB_X0 + 1.85f), 0, Mathf.Clamp(p.z, -4.35f, 4.35f));
+    static Vector3 LbClampHall(Vector3 p) => new Vector3(Mathf.Clamp(p.x, LB_X0 - 4.1f, -LB_X0 + 1.85f + LB_XEXT), 0, Mathf.Clamp(p.z, -4.35f, 4.35f));
 
     bool LbBlocked(Vector3 p)
     {
-        if (p.x < LB_X0 - 4.1f || p.x > -LB_X0 + 1.85f || Mathf.Abs(p.z) > 4.35f) return true;
+        if (p.x < LB_X0 - 4.1f || p.x > -LB_X0 + 1.85f + LB_XEXT || Mathf.Abs(p.z) > 4.35f) return true;
         foreach (var c in lbCabs.Values)
         {
             var cp = c.root.position;
@@ -340,7 +342,7 @@ public partial class CraneGame
     // ======================================================================
     void BuildLobbyHall(JObject o)
     {
-        float xMin = LB_X0 - 4.5f, xMax = -LB_X0 + 2.2f, len = xMax - xMin, cx = (xMin + xMax) / 2f;
+        float xMin = LB_X0 - 4.5f, xMax = -LB_X0 + 2.2f + LB_XEXT, len = xMax - xMin, cx = (xMin + xMax) / 2f;
         // 바닥 카펫 (JS 캔버스 무늬 반복)
         var floorMat = Std("#1e1b4b", 0f, 0.85f);
         var floor = V(lobbyRoot, MeshGen.BoxSingle(len, 0.1f, 9.2f), floorMat, new Vector3(cx, -0.05f, 0), name: "Floor");
@@ -379,8 +381,8 @@ public partial class CraneGame
         dir.transform.SetParent(lobbyRoot, false);
         dir.type = LightType.Directional; dir.intensity = 0.55f; dir.color = Hex("#fde68a");
         dir.transform.rotation = Quaternion.Euler(62f, 70f, 0f);
-        string[] cols = { "#ec4899", "#22d3ee", "#a855f7", "#f59e0b" };
-        for (int i = 0; i < 4; i++)
+        string[] cols = { "#ec4899", "#22d3ee", "#a855f7", "#f59e0b", "#ef4444" };
+        for (int i = 0; i < 5; i++)
         {
             var l = new GameObject("Lobby Point").AddComponent<Light>();
             l.transform.SetParent(lobbyRoot, false);
@@ -414,7 +416,7 @@ public partial class CraneGame
         var body = Std(dark, 0.35f, 0.45f);
         var trim = Std(hex, 0.2f, 0.4f, hex, 0.9f);
         var metal = Std("#cbd5e1", 0.9f, 0.25f);
-        bool crane = kind != "medal" && kind != "capsule";
+        bool crane = kind != "medal" && kind != "capsule" && kind != "slot" && kind != "janken" && kind != "pachinko" && kind != "roulette";
 
         V(t, MeshGen.BoxSingle(1.3f, 1.0f, 1.05f), body, new Vector3(0, 0.5f, 0), name: "Body");
         V(t, MeshGen.BoxSingle(1.32f, 0.05f, 1.07f), trim, new Vector3(0, 1.0f, 0), name: "Trim");
@@ -606,6 +608,65 @@ public partial class CraneGame
                 V(t, MeshGen.BoxSingle(0.16f, 0.12f, 0.16f), Std("#f59e0b", 0.05f, 0.4f), new Vector3(0.05f, 1.11f, 0.22f), name: "Mini Tower");
                 V(t, MeshGen.BoxSingle(0.16f, 0.12f, 0.16f), Std("#ef4444", 0.05f, 0.4f), new Vector3(0.05f, 1.23f, 0.22f), name: "Mini Tower");
                 break;
+            // ---- 🎰 미니게임 코너 (12-05) ----
+            case "slot":
+            {
+                // 릴 3개 (가로 원통) + 7 표시 + 옆 레버
+                string[] sy = { "#ef4444", "#facc15", "#ef4444" };
+                for (int i = 0; i < 3; i++)
+                {
+                    V(t, MeshGen.Cylinder(0.14f, 0.14f, 0.24f, 18), Std("#f8fafc", 0.1f, 0.35f), new Vector3(-0.32f + i * 0.32f, 1.5f, 0.05f), Quaternion.Euler(0, 0, 90f), name: "Mini Reel");
+                    V(t, MeshGen.BoxSingle(0.1f, 0.14f, 0.02f), Std(sy[i], 0.1f, 0.3f, sy[i], 0.9f), new Vector3(-0.32f + i * 0.32f, 1.5f, 0.2f), name: "Mini Seven");
+                }
+                V(t, MeshGen.BoxSingle(1.0f, 0.36f, 0.06f), Std("#0f172a", 0.3f, 0.5f), new Vector3(0, 1.5f, -0.12f), name: "Mini Reel Back");
+                V(t, MeshGen.Cylinder(0.02f, 0.02f, 0.5f, 8), Std("#cbd5e1", 0.9f, 0.25f), new Vector3(0.7f, 1.45f, 0.1f), name: "Mini Lever");
+                V(t, MeshGen.Sphere(0.07f, 12, 8), Std("#ef4444", 0.1f, 0.3f, "#ef4444", 0.6f), new Vector3(0.7f, 1.72f, 0.1f), name: "Mini Lever Knob");
+                V(t, MeshGen.BoxSingle(0.9f, 0.05f, 0.4f), Std("#facc15", 0.85f, 0.3f), new Vector3(0, 1.12f, 0.05f), name: "Mini Coin Tray");
+                break;
+            }
+            case "janken":
+            {
+                // 가위·바위·보 + 가운데 LED 판
+                V(t, MeshGen.BoxSingle(0.9f, 0.5f, 0.05f), Std("#1e3a8a", 0.2f, 0.4f, "#3b82f6", 0.7f), new Vector3(0, 1.62f, -0.2f), name: "Mini LED");
+                V(t, MeshGen.Sphere(0.12f, 14, 10), Std("#94a3b8", 0.2f, 0.6f), new Vector3(-0.32f, 1.24f, 0.1f), name: "Mini Rock");
+                V(t, MeshGen.BoxSingle(0.05f, 0.26f, 0.03f), Std("#fbbf24", 0.1f, 0.4f), new Vector3(-0.03f, 1.28f, 0.1f), Quaternion.Euler(0, 0, 14f), name: "Mini Scissor");
+                V(t, MeshGen.BoxSingle(0.05f, 0.26f, 0.03f), Std("#fbbf24", 0.1f, 0.4f), new Vector3(0.03f, 1.28f, 0.1f), Quaternion.Euler(0, 0, -14f), name: "Mini Scissor");
+                V(t, MeshGen.BoxSingle(0.26f, 0.3f, 0.03f), Std("#fde68a", 0.05f, 0.6f), new Vector3(0.32f, 1.28f, 0.1f), name: "Mini Paper");
+                for (int i = 0; i < 3; i++)
+                    V(t, MeshGen.Cylinder(0.05f, 0.05f, 0.03f, 14), Std(i == 0 ? "#ef4444" : i == 1 ? "#facc15" : "#3b82f6", 0.1f, 0.3f, i == 0 ? "#ef4444" : i == 1 ? "#facc15" : "#3b82f6", 0.9f), new Vector3(-0.32f + i * 0.32f, 1.07f, 0.4f), name: "Mini Hand Button");
+                break;
+            }
+            case "pachinko":
+            {
+                // 세운 핀판 + 은구슬
+                V(t, MeshGen.BoxSingle(1.0f, 0.9f, 0.04f), Std("#064e3b", 0.2f, 0.5f, "#10b981", 0.25f), new Vector3(0, 1.55f, -0.25f), name: "Mini Board");
+                for (int r = 0; r < 5; r++)
+                    for (int i = 0; i < 6; i++)
+                        V(t, MeshGen.Cylinder(0.012f, 0.012f, 0.06f, 6), Std("#fde68a", 0.9f, 0.2f), new Vector3(-0.4f + i * 0.16f + (r % 2) * 0.08f, 1.25f + r * 0.14f, -0.2f), Quaternion.Euler(90f, 0, 0), name: "Mini Pin");
+                for (int i = 0; i < 6; i++)
+                    V(t, MeshGen.Sphere(0.035f, 10, 8), Std("#e2e8f0", 0.95f, 0.1f), new Vector3(-0.3f + i * 0.12f, 1.16f + (i % 2) * 0.05f, -0.15f), name: "Mini Ball");
+                V(t, MeshGen.Cylinder(0.08f, 0.08f, 0.03f, 16), Std("#f43f5e", 0.1f, 0.3f, "#f43f5e", 1.0f), new Vector3(0, 1.45f, -0.2f), Quaternion.Euler(90f, 0, 0), name: "Mini Chucker");
+                break;
+            }
+            case "roulette":
+            {
+                // 비스듬히 세운 룰렛판 (천천히 회전)
+                var tilt = new GameObject("Mini Roulette Tilt").transform;
+                tilt.SetParent(t, false); tilt.localPosition = new Vector3(0, 1.5f, -0.05f); tilt.localRotation = Quaternion.Euler(70f, 0, 0);
+                var sp = new GameObject("Mini Roulette").transform;
+                sp.SetParent(tilt, false);
+                V(sp, MeshGen.Cylinder(0.42f, 0.42f, 0.04f, 36), Std("#1f2937", 0.3f, 0.4f), Vector3.zero, name: "Wheel");
+                for (int i = 0; i < 12; i++)
+                {
+                    float a = i * 30f;
+                    string col = i % 2 == 0 ? "#ef4444" : "#0f172a";
+                    if (i == 0) col = "#22c55e";
+                    V(sp, MeshGen.BoxSingle(0.07f, 0.01f, 0.34f), Std(col, 0.1f, 0.35f, col, i == 0 ? 0.8f : 0.2f), Quaternion.Euler(0, a, 0) * new Vector3(0, 0.025f, 0.2f), Quaternion.Euler(0, a, 0), name: "Seg");
+                }
+                V(sp, MeshGen.Cylinder(0.07f, 0.07f, 0.06f, 16), Std("#facc15", 0.9f, 0.25f), new Vector3(0, 0.03f, 0), name: "Hub");
+                cab.spinner = sp;
+                break;
+            }
             default: // figure
                 V(t, MeshGen.Cylinder(0.025f, 0.025f, 0.9f, 8), Std("#e2e8f0", 0.9f, 0.2f), new Vector3(0, 1.2f, -0.12f), Quaternion.Euler(0, 0, 90f), name: "Mini Bar");
                 V(t, MeshGen.Cylinder(0.025f, 0.025f, 0.9f, 8), Std("#e2e8f0", 0.9f, 0.2f), new Vector3(0, 1.2f, 0.12f), Quaternion.Euler(0, 0, 90f), name: "Mini Bar");

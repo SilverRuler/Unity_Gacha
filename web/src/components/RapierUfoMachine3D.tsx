@@ -2493,6 +2493,25 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
     return () => window.removeEventListener('aial-play-replay', onReq);
   }, [onSelectMachine, stopReplay]);
 
+  // 🎰 미니게임 화면(777·짱켄맨·파친코·룰렛)에도 크레인과 같은 응원 · 로비로 나가기 (12-05)
+  //   응원 채널: 18=777, 19=짱켄맨, 20=파친코, 21=룰렛. bottomPx = 게임 조작 버튼을 가리지 않게 띄울 높이
+  //   모바일은 화면이 좁아 [로비로 나가기]를 왼쪽 아래로 (오른쪽 위로 쌓으면 SPIN·LED 를 가림)
+  const renderMiniCorner = (channel: number, suspended: boolean, bottomPx: number) => (
+    <div className="absolute inset-x-0 top-0 pointer-events-none z-30 [&_button]:pointer-events-auto" style={{ bottom: bottomPx }}>
+      {!suspended && <CheerLayer machineIndex={channel} member={selectedMember} sandbox={sandboxMode} />}
+      {onBackToLobby && (
+        <button
+          type="button"
+          onClick={onBackToLobby}
+          className="absolute bottom-2.5 left-2.5 sm:left-auto sm:bottom-[52px] sm:right-2.5 z-30 inline-flex items-center gap-1 h-9 px-2.5 rounded-2xl bg-violet-600/90 hover:bg-violet-500 border border-violet-300/60 text-white text-[11px] font-black shadow-lg cursor-pointer"
+          title="3D 오락실 로비로"
+        >
+          🏛️ 로비로 나가기
+        </button>
+      )}
+    </div>
+  );
+
   // 🏛️ 로비에서 메달 푸셔를 골라 들어온 경우
   useEffect(() => {
     if (!openMedalNonce) return;
@@ -5762,6 +5781,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
             onBallLaunched={handlePachinkoBallLaunched}
             soundEnabled={soundEnabled}
           />
+          {renderMiniCorner(20, isPachinkoSuspended, 0)}
         </div>
       ) : showJanken ? (
         <div key="stage-janken" className="relative w-full h-full">
@@ -5802,6 +5822,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
           )}
             </>}
           />
+          {renderMiniCorner(19, isJankenSuspended, 0)}
         </div>
       ) : showSlotMachine ? (
         <div key="stage-slot" className="relative w-full h-full">
@@ -5831,6 +5852,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
           )}
             </>}
           />
+          {renderMiniCorner(18, isSlotSuspended, 0)}
         </div>
       ) : showRoulette ? (
         <div key="stage-roulette" className="relative w-full h-full">
@@ -5862,6 +5884,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
 
             </>}
           />
+          {renderMiniCorner(21, isRouletteSuspended, 0)}
         </div>
       ) : isCapsuleSlot(machineIndex) ? (
         <div key="stage-capsule" className="relative w-full h-full">
@@ -6741,8 +6764,8 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
           )}
           </div>
         ) : isPlushSlot(machineIndex) || isPusherSlot(machineIndex) ? (
-          <div className="flex flex-col sm:flex-row items-center justify-center gap-4 max-w-xl mx-auto">
-            <div className="grid grid-cols-3 gap-1.5 w-[198px] shrink-0 select-none">
+          <div className="flex flex-col items-center justify-center gap-1.5 max-w-xl mx-auto">
+            <div className="grid grid-cols-3 gap-1.5 w-[252px] shrink-0 select-none">
               <div />
               <button
                 type="button"
@@ -6758,7 +6781,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
                 onContextMenu={(e) => e.preventDefault()}
                 disabled={phase !== 'free_move'}
                 style={{ touchAction: 'none' }}
-                className={`h-14 rounded-2xl border-2 font-black flex flex-col items-center justify-center gap-0.5 transition-all select-none ${
+                className={`h-16 rounded-2xl border-2 font-black flex flex-col items-center justify-center gap-0.5 transition-all select-none ${
                   freeDirState.up
                     ? 'bg-emerald-400 text-slate-950 border-white scale-95 shadow-lg shadow-emerald-500/40'
                     : phase === 'free_move'
@@ -6785,7 +6808,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
                 onContextMenu={(e) => e.preventDefault()}
                 disabled={phase !== 'free_move'}
                 style={{ touchAction: 'none' }}
-                className={`h-14 rounded-2xl border-2 font-black flex flex-col items-center justify-center gap-0.5 transition-all select-none ${
+                className={`h-16 rounded-2xl border-2 font-black flex flex-col items-center justify-center gap-0.5 transition-all select-none ${
                   freeDirState.left
                     ? 'bg-emerald-400 text-slate-950 border-white scale-95 shadow-lg shadow-emerald-500/40'
                     : phase === 'free_move'
@@ -6796,9 +6819,24 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
                 <ArrowLeft className="w-5 h-5 stroke-[3]" />
                 <span className="text-[10px] leading-none">좌</span>
               </button>
-              <div className="h-14 rounded-2xl bg-slate-900/90 border border-slate-800 flex items-center justify-center text-[10px] font-black text-slate-400">
-                4방향
-              </div>
+              {/* 가챠/STOP 버튼을 4방향 가운데에 (모바일에서 한 손 조작 · 12-05) */}
+              <button
+                type="button"
+                data-testid="plush-grab-btn"
+                onClick={() => (phase === 'descending' ? handleStopDescend() : handlePlushGrab())}
+                disabled={!(phase === 'free_move' || (phase === 'descending' && canStopDescend))}
+                className={`h-16 rounded-2xl font-black text-sm flex flex-col items-center justify-center gap-0.5 border-2 select-none transition-all ${
+                  phase === 'descending' && canStopDescend
+                    ? 'bg-gradient-to-b from-red-500 via-rose-600 to-red-700 text-white border-red-200 shadow-xl shadow-red-500/50 hover:brightness-110 active:scale-95 cursor-pointer animate-pulse'
+                    : phase === 'free_move'
+                    ? 'bg-gradient-to-b from-amber-400 via-orange-500 to-rose-500 text-slate-950 border-yellow-200 shadow-xl shadow-orange-500/35 hover:brightness-110 active:scale-95 cursor-pointer animate-pulse'
+                    : 'bg-slate-900 text-slate-500 border-slate-800 cursor-not-allowed'
+                }`}
+                title={phase === 'descending' && canStopDescend ? '지금 위치에서 바로 집기 (Space)' : '하강·집기 실행 (Space)'}
+              >
+                <span className="text-lg leading-none">{phase === 'descending' && canStopDescend ? '🛑' : '🕹️'}</span>
+                <span className="leading-none">{phase === 'descending' && canStopDescend ? 'STOP' : '가챠'}</span>
+              </button>
               <button
                 type="button"
                 aria-label="우측 이동"
@@ -6813,7 +6851,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
                 onContextMenu={(e) => e.preventDefault()}
                 disabled={phase !== 'free_move'}
                 style={{ touchAction: 'none' }}
-                className={`h-14 rounded-2xl border-2 font-black flex flex-col items-center justify-center gap-0.5 transition-all select-none ${
+                className={`h-16 rounded-2xl border-2 font-black flex flex-col items-center justify-center gap-0.5 transition-all select-none ${
                   freeDirState.right
                     ? 'bg-emerald-400 text-slate-950 border-white scale-95 shadow-lg shadow-emerald-500/40'
                     : phase === 'free_move'
@@ -6840,7 +6878,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
                 onContextMenu={(e) => e.preventDefault()}
                 disabled={phase !== 'free_move'}
                 style={{ touchAction: 'none' }}
-                className={`h-14 rounded-2xl border-2 font-black flex flex-col items-center justify-center gap-0.5 transition-all select-none ${
+                className={`h-16 rounded-2xl border-2 font-black flex flex-col items-center justify-center gap-0.5 transition-all select-none ${
                   freeDirState.down
                     ? 'bg-emerald-400 text-slate-950 border-white scale-95 shadow-lg shadow-emerald-500/40'
                     : phase === 'free_move'
@@ -6853,33 +6891,16 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
               </button>
               <div />
             </div>
-
-            <button
-              type="button"
-              data-testid="plush-grab-btn"
-              onClick={() => (phase === 'descending' ? handleStopDescend() : handlePlushGrab())}
-              disabled={!(phase === 'free_move' || (phase === 'descending' && canStopDescend))}
-              className={`w-full sm:w-52 py-6 px-5 rounded-3xl font-black text-base sm:text-lg flex flex-col items-center justify-center gap-1.5 border-2 select-none transition-all ${
-                phase === 'descending' && canStopDescend
-                  ? 'bg-gradient-to-b from-red-500 via-rose-600 to-red-700 text-white border-red-200 shadow-xl shadow-red-500/50 hover:brightness-110 active:scale-95 cursor-pointer animate-pulse'
-                  : phase === 'free_move'
-                  ? 'bg-gradient-to-b from-amber-400 via-orange-500 to-rose-500 text-slate-950 border-yellow-200 shadow-xl shadow-orange-500/35 hover:brightness-110 active:scale-95 cursor-pointer animate-pulse'
-                  : 'bg-slate-900 text-slate-500 border-slate-800 cursor-not-allowed'
-              }`}
-            >
-              <span className="text-2xl leading-none">{phase === 'descending' && canStopDescend ? '🛑' : '🕹️'}</span>
-              <span>{phase === 'descending' && canStopDescend ? 'STOP' : '가챠'}</span>
-              <span className="text-[11px] font-bold opacity-85">
-                {phase === 'descending' && canStopDescend
-                  ? '지금 위치에서 바로 집기 (Space)'
-                  : phase === 'free_move'
-                  ? '하강·집기 실행 (Space)'
-                  : '크레인 작동 중...'}
-              </span>
-            </button>
+            <div className="text-[11px] font-bold text-slate-400">
+              {phase === 'descending' && canStopDescend
+                ? '🛑 STOP: 지금 위치에서 바로 집기 (Space)'
+                : phase === 'free_move'
+                ? '상·하·좌·우로 옮기고 가운데 가챠 (Space)'
+                : '크레인 작동 중...'}
+            </div>
           </div>
         ) : (
-          <div className="grid grid-cols-2 gap-3 max-w-lg mx-auto">
+          <div className={`grid ${canStopDescend ? 'grid-cols-3' : 'grid-cols-2'} gap-2 sm:gap-3 max-w-lg mx-auto`}>
             <button
               type="button"
               onPointerDown={(e) => beginFigureHold('right', e)}
@@ -6887,7 +6908,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
               onContextMenu={(e) => e.preventDefault()}
               disabled={phase !== 'ready_right' && phase !== 'moving_right'}
               style={{ touchAction: 'none', WebkitTouchCallout: 'none', WebkitUserSelect: 'none', userSelect: 'none' }}
-              className={`py-4 px-4 rounded-2xl font-black text-sm sm:text-base flex flex-col items-center justify-center gap-1 border-2 select-none transition-all ${
+              className={`py-4 px-2 sm:px-4 rounded-2xl font-black text-xs sm:text-base flex flex-col items-center justify-center gap-1 border-2 select-none transition-all ${
                 phase === 'moving_right'
                   ? 'bg-emerald-400 text-slate-950 border-white scale-95 shadow-lg shadow-emerald-500/40 cursor-pointer'
                   : phase === 'ready_right'
@@ -6909,7 +6930,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
               onContextMenu={(e) => e.preventDefault()}
               disabled={phase !== 'ready_up' && phase !== 'moving_up'}
               style={{ touchAction: 'none', WebkitTouchCallout: 'none', WebkitUserSelect: 'none', userSelect: 'none' }}
-              className={`py-4 px-4 rounded-2xl font-black text-sm sm:text-base flex flex-col items-center justify-center gap-1 border-2 select-none transition-all ${
+              className={`py-4 px-2 sm:px-4 rounded-2xl font-black text-xs sm:text-base flex flex-col items-center justify-center gap-1 border-2 select-none transition-all ${
                 phase === 'moving_up'
                   ? 'bg-amber-400 text-slate-950 border-white scale-95 shadow-lg shadow-amber-500/40 cursor-pointer'
                   : phase === 'ready_up'
@@ -6936,16 +6957,16 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
                 type="button"
                 onClick={handleStopDescend}
                 disabled={phase !== 'descending'}
-                className={`col-span-2 py-3 px-4 rounded-2xl font-black text-sm sm:text-base flex items-center justify-center gap-2 border-2 select-none transition-all ${
+                className={`py-4 px-2 rounded-2xl font-black text-sm sm:text-base flex flex-col items-center justify-center gap-1 border-2 select-none transition-all ${
                   phase === 'descending'
                     ? 'bg-gradient-to-b from-red-500 to-red-700 text-white border-red-200 shadow-lg shadow-red-500/45 hover:brightness-110 active:scale-95 cursor-pointer animate-pulse'
                     : 'bg-slate-900 text-slate-600 border-slate-800 cursor-not-allowed'
                 }`}
               >
-                <span className="text-lg leading-none">🛑</span>
+                <span className="text-xl leading-none">🛑</span>
                 <span>STOP</span>
                 <span className="text-[10px] font-medium opacity-85">
-                  {phase === 'descending' ? '지금 위치에서 바로 집기 (Space)' : '하강 중에만 사용'}
+                  {phase === 'descending' ? '바로 집기 (Space)' : '하강 중에만'}
                 </span>
               </button>
             )}

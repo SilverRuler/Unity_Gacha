@@ -6,7 +6,7 @@
  *  - 12-03 시즌2: 시스템 부스 5개(룰렛·사다리·예측·명예의 전당·모의투자). 가까이 가서 스페이스/상호작용 → 패널.
  *    기계 앞에서 스페이스 → 정보 카드, 한 번 더 → 들어가기.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { startUnityLobbyEngine, LOBBY_BOOTHS, isBoothKey, type LobbyBoothKind, type LobbyCabinetSpec, type LobbyControl, type LobbyAvatarState } from '../unity/unityLobbyEngine';
 import ArcadePanel from './ArcadePanels';
@@ -74,6 +74,10 @@ const KIND_ACCENT: Record<LobbyCabinetSpec['kind'], string> = {
   turntable: '#7c3aed',
   gimmick: '#ca8a04',
   medal: '#eab308',
+  slot: '#ef4444',
+  janken: '#3b82f6',
+  pachinko: '#10b981',
+  roulette: '#f43f5e',
 };
 
 function buildCabinets(): LobbyCabinetSpec[] {
@@ -101,11 +105,53 @@ function buildCabinets(): LobbyCabinetSpec[] {
       img: spec?.imgSrc,
     });
   }
+  // 🎰 미니게임 코너 (12-05): 통로 끝(뒷벽 쪽)을 넓혀 777·짱켄맨·파친코·메달 푸셔, B열 끝 자리에 룰렛
+  //   x = LB_X0 + slot × 1.7 → slot 10 = 10.2, 11 = 11.9 (Unity CraneLobby.cs 가 홀을 그만큼 늘림)
+  list.push({
+    key: 'roulette',
+    kind: 'roulette',
+    row: 1,
+    slot: 8,
+    accent: KIND_ACCENT.roulette,
+    number: 'MINI',
+    title: '룰렛',
+    sub: '가챠권 걸고 한 판!',
+  });
+  list.push({
+    key: 'slot',
+    kind: 'slot',
+    row: 0,
+    slot: 10,
+    accent: KIND_ACCENT.slot,
+    number: 'MINI',
+    title: '777 슬롯머신',
+    sub: '777 잭팟이면 SOL!',
+  });
+  list.push({
+    key: 'janken',
+    kind: 'janken',
+    row: 0,
+    slot: 11,
+    accent: KIND_ACCENT.janken,
+    number: 'MINI',
+    title: '짱켄맨',
+    sub: '가위바위보로 가챠권!',
+  });
+  list.push({
+    key: 'pachinko',
+    kind: 'pachinko',
+    row: 1,
+    slot: 10,
+    accent: KIND_ACCENT.pachinko,
+    number: 'MINI',
+    title: '파친코',
+    sub: '구슬로 대당첨!',
+  });
   list.push({
     key: 'medal',
     kind: 'medal',
     row: 1,
-    slot: 8,
+    slot: 11,
     accent: KIND_ACCENT.medal,
     number: '#18',
     title: '메달 푸셔',
@@ -113,6 +159,110 @@ function buildCabinets(): LobbyCabinetSpec[] {
     img: '/assets/pokemon_pusher.png',
   });
   return list;
+}
+
+// 🗂️ 게임판 카테고리 (12-05): 18칸을 한 번에 늘어놓지 않고 종류 6개 → 누르면 그 종류의 기계 목록
+const CAB_GROUPS: { key: string; icon: string; title: string; kinds: LobbyCabinetSpec['kind'][] }[] = [
+  { key: 'figure', icon: '🗿', title: '피규어 뽑기', kinds: ['figure'] },
+  { key: 'plush', icon: '🧸', title: '인형 뽑기', kinds: ['plush'] },
+  { key: 'pusher', icon: '🪝', title: '밀판 뽑기', kinds: ['pusher'] },
+  { key: 'capsule', icon: '💊', title: '캡슐토이 가챠', kinds: ['capsule'] },
+  { key: 'special', icon: '🌀', title: '특수 크레인', kinds: ['turntable', 'gimmick'] },
+  { key: 'medal', icon: '🪙', title: '메달 푸셔', kinds: ['medal'] },
+];
+
+function CabinetGroupPicker({
+  cabinets,
+  activeKey,
+  statusOf,
+  onSingle,
+  renderCabinet,
+  onMinigame,
+  minigameLocked = false,
+}: {
+  cabinets: LobbyCabinetSpec[];
+  activeKey?: string;
+  statusOf: (key: string) => string | undefined;
+  /** 기계가 하나뿐인 종류(캡슐토이·메달 푸셔)는 누르면 바로 선택 */
+  onSingle: (key: string) => void;
+  renderCabinet: (c: LobbyCabinetSpec) => ReactNode;
+  /** 🎰 미니게임 종류(777·짱켄맨·파친코·룰렛) 선택 (12-05) */
+  onMinigame: (key: string) => void;
+  minigameLocked?: boolean;
+}) {
+  const [open, setOpen] = useState<string | null>(null);
+  const miniOpen = open === 'minigame';
+  const miniActive = !!activeKey && NAV_MINIGAMES.some((g) => g.key === activeKey);
+  const groups = CAB_GROUPS.map((g) => ({ ...g, items: cabinets.filter((c) => g.kinds.includes(c.kind)) })).filter((g) => g.items.length);
+  const cur = groups.find((g) => g.key === open);
+  return (
+    <div className="space-y-2">
+      <div className="grid grid-cols-3 sm:grid-cols-7 gap-1.5">
+        {groups.map((g) => {
+          const busy = g.items.filter((c) => statusOf(c.key) === 'busy').length;
+          const hasActive = !!activeKey && g.items.some((c) => c.key === activeKey);
+          const isOpen = open === g.key;
+          return (
+            <button
+              key={g.key}
+              type="button"
+              onClick={() => (g.items.length === 1 ? (setOpen(null), onSingle(g.items[0].key)) : setOpen(isOpen ? null : g.key))}
+              className={`px-2 py-2 rounded-xl border text-left cursor-pointer transition-colors ${
+                isOpen ? 'border-violet-400 bg-violet-600/25 ring-1 ring-violet-400/60' : hasActive ? 'border-violet-400/60 bg-slate-900/80' : 'border-slate-700/80 bg-slate-900/80 hover:bg-slate-800'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-[12px] font-black text-white truncate">{g.icon} {g.title}</span>
+                {busy > 0 && <span className="w-2 h-2 rounded-full bg-orange-400 animate-pulse shrink-0" />}
+              </div>
+              <div className="text-[10px] text-slate-400 truncate">
+                {g.items.length > 1 ? `${g.items.length}대 ${isOpen ? '▲' : '▼'}` : '바로 입장'}
+                {busy > 0 ? ` · 🕹️ ${busy}명 플레이 중` : ''}
+              </div>
+            </button>
+          );
+        })}
+        <button
+          type="button"
+          onClick={() => setOpen(miniOpen ? null : 'minigame')}
+          className={`px-2 py-2 rounded-xl border text-left cursor-pointer transition-colors ${
+            miniOpen ? 'border-violet-400 bg-violet-600/25 ring-1 ring-violet-400/60' : miniActive ? 'border-violet-400/60 bg-slate-900/80' : 'border-slate-700/80 bg-slate-900/80 hover:bg-slate-800'
+          }`}
+        >
+          <div className="text-[12px] font-black text-white truncate">🎰 미니게임</div>
+          <div className="text-[10px] text-slate-400 truncate">{NAV_MINIGAMES.length}종 {miniOpen ? '▲' : '▼'}</div>
+        </button>
+      </div>
+      {miniOpen && (
+        <div className="rounded-xl border border-violet-500/30 bg-slate-950/60 p-2">
+          <div className="text-[11px] font-black text-violet-200 mb-1.5">🎰 미니게임 · 게임을 골라 주세요</div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+            {NAV_MINIGAMES.map((g) => {
+              const active = activeKey === g.key;
+              return (
+                <button
+                  key={g.key}
+                  type="button"
+                  disabled={minigameLocked && !active}
+                  onClick={() => onMinigame(g.key)}
+                  className={`px-2 py-2 rounded-xl border text-left text-[12px] font-black text-white cursor-pointer hover:brightness-125 disabled:opacity-40 disabled:cursor-not-allowed ${active ? 'ring-2 ring-amber-300' : ''}`}
+                  style={{ borderColor: `${g.accent}99`, background: `${g.accent}${active ? '44' : '1a'}` }}
+                >
+                  {g.icon} {g.title}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+      {cur && (
+        <div className="rounded-xl border border-violet-500/30 bg-slate-950/60 p-2">
+          <div className="text-[11px] font-black text-violet-200 mb-1.5">{cur.icon} {cur.title} · 기계를 골라 주세요</div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">{cur.items.map((c) => renderCabinet(c))}</div>
+        </div>
+      )}
+    </div>
+  );
 }
 
 // 모바일 게임판 목록 접힘 상태 — 로비와 게임 화면 위 메뉴가 함께 쓴다.
@@ -486,6 +636,7 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
       byKey[String(idx)] = { status: off ? 'off' : player ? 'busy' : empty ? 'empty' : 'free', player, queue, watchers: [] };
     }
     byKey.medal = { status: allSuspended || medalSuspended ? 'off' : medalLock ? 'busy' : 'free', player: medalLock, queue: [], watchers: [] };
+    for (const k of ['slot', 'janken', 'pachinko', 'roulette']) byKey[k] = { status: allSuspended ? 'off' : 'free', player: null, queue: [], watchers: [] };
 
     const placed = new Map<string, LobbyAvatarState>();
     for (const [key, v] of Object.entries(byKey)) {
@@ -673,27 +824,33 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
         </button>
       </div>
 
-      {/* 기계 목록 (#1 ~ 메달 푸셔) — 로비 화면 위 (모바일은 기본 접힘) */}
-      <div className={`p-3 border-b border-slate-800 grid-cols-3 sm:grid-cols-6 gap-1.5 ${gridOpen ? 'grid' : 'hidden sm:grid'}`}>
-        {cabinets.map((c) => {
-          const v = info.byKey[c.key];
-          return (
-            <button
-              key={c.key}
-              type="button"
-              onClick={() => setPickKey(c.key)}
-              onMouseEnter={() => setHoverKey(c.key)}
-              className={`text-left px-2 py-1.5 rounded-xl border bg-slate-900/80 hover:bg-slate-800 cursor-pointer ${pickKey === c.key ? 'border-violet-400' : 'border-slate-700/80'}`}
-            >
-              <div className="text-[10px] font-black text-amber-300 flex items-center justify-between gap-1">
-                <span>{c.number}</span>
-                <span className={`w-2 h-2 rounded-full ${v?.status === 'busy' ? 'bg-orange-400 animate-pulse' : v?.status === 'free' ? 'bg-emerald-400' : 'bg-slate-600'}`} />
-              </div>
-              <div className="text-[11px] font-bold text-slate-200 truncate">{c.title}</div>
-              <div className="text-[10px] text-slate-500 truncate">{v?.player ? `🕹️ ${v.player}` : v?.queue.length ? `⏳ ${v.queue.length}명` : ' '}</div>
-            </button>
-          );
-        })}
+      {/* 기계 목록 — 종류 6개 → 누르면 그 종류의 기계 목록 (12-05) · 모바일은 기본 접힘 */}
+      <div className={`p-3 border-b border-slate-800 ${gridOpen ? 'block' : 'hidden sm:block'}`}>
+        <CabinetGroupPicker
+          cabinets={cabinets}
+          statusOf={(k) => info.byKey[k]?.status}
+          onSingle={(k) => setPickKey(k)}
+          onMinigame={(k) => onEnter(k)}
+          renderCabinet={(c) => {
+            const v = info.byKey[c.key];
+            return (
+              <button
+                key={c.key}
+                type="button"
+                onClick={() => setPickKey(c.key)}
+                onMouseEnter={() => setHoverKey(c.key)}
+                className={`text-left px-2 py-1.5 rounded-xl border bg-slate-900/80 hover:bg-slate-800 cursor-pointer ${pickKey === c.key ? 'border-violet-400' : 'border-slate-700/80'}`}
+              >
+                <div className="text-[10px] font-black text-amber-300 flex items-center justify-between gap-1">
+                  <span>{c.number}</span>
+                  <span className={`w-2 h-2 rounded-full ${v?.status === 'busy' ? 'bg-orange-400 animate-pulse' : v?.status === 'free' ? 'bg-emerald-400' : 'bg-slate-600'}`} />
+                </div>
+                <div className="text-[11px] font-bold text-slate-200 truncate">{c.title}</div>
+                <div className="text-[10px] text-slate-500 truncate">{v?.player ? `🕹️ ${v.player}` : v?.queue.length ? `⏳ ${v.queue.length}명` : ' '}</div>
+              </button>
+            );
+          }}
+        />
       </div>
       {/* 시스템 부스 바로가기 — 게임 화면 윗줄과 같은 구성 (관전(대기) · 부스 5개 · 미니게임) */}
       <div className="px-3 py-2 border-b border-slate-800 flex gap-1.5 overflow-x-auto items-center">
@@ -723,18 +880,6 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
             style={{ borderColor: `${b.accent}99`, background: `${b.accent}22`, color: '#fff' }}
           >
             {b.icon} {b.title}
-          </button>
-        ))}
-        <span className="shrink-0 w-px h-5 bg-slate-700 mx-1" />
-        {NAV_MINIGAMES.map((g) => (
-          <button
-            key={g.key}
-            type="button"
-            onClick={() => onEnter(g.key)}
-            className="shrink-0 px-3 py-1.5 rounded-full border text-[11px] font-black cursor-pointer hover:brightness-125"
-            style={{ borderColor: `${g.accent}99`, background: `${g.accent}1a`, color: '#fff' }}
-          >
-            {g.icon} {g.title}
           </button>
         ))}
       </div>
@@ -1081,29 +1226,37 @@ export function ArcadeNavBar({ machines, reservations, viewers, suspendedMachine
           {gridOpen ? '▲ 접기' : '▼ 게임판 펼치기'}
         </span>
       </button>
-      <div className={`p-3 border-b border-slate-800 grid-cols-3 sm:grid-cols-6 gap-1.5 ${gridOpen ? 'grid' : 'hidden sm:grid'}`}>
-        {cabinets.map((c) => {
-          const v = statusOf(c.key);
-          const active = activeKey === c.key;
-          return (
-            <button
-              key={c.key}
-              type="button"
-              disabled={locked && !active}
-              onClick={() => onPick(c.key)}
-              className={`text-left px-2 py-1.5 rounded-xl border cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
-                active ? 'border-violet-400 bg-violet-600/25 ring-1 ring-violet-400/60' : 'border-slate-700/80 bg-slate-900/80 hover:bg-slate-800'
-              }`}
-            >
-              <div className="text-[10px] font-black text-amber-300 flex items-center justify-between gap-1">
-                <span>{c.number}</span>
-                <span className={`w-2 h-2 rounded-full ${v.status === 'busy' ? 'bg-orange-400 animate-pulse' : v.status === 'free' ? 'bg-emerald-400' : 'bg-slate-600'}`} />
-              </div>
-              <div className="text-[11px] font-bold text-slate-200 truncate">{c.title}</div>
-              <div className="text-[10px] text-slate-500 truncate">{v.player ? `🕹️ ${v.player}` : v.queue ? `⏳ ${v.queue}명` : v.status === 'off' ? '점검 중' : v.status === 'empty' ? '상품 없음' : ' '}</div>
-            </button>
-          );
-        })}
+      <div className={`p-3 border-b border-slate-800 ${gridOpen ? 'block' : 'hidden sm:block'}`}>
+        <CabinetGroupPicker
+          cabinets={cabinets}
+          activeKey={activeKey}
+          statusOf={(k) => statusOf(k).status}
+          onSingle={(k) => !locked && onPick(k)}
+          onMinigame={(k) => onPick(k)}
+          minigameLocked={locked}
+          renderCabinet={(c) => {
+            const v = statusOf(c.key);
+            const active = activeKey === c.key;
+            return (
+              <button
+                key={c.key}
+                type="button"
+                disabled={locked && !active}
+                onClick={() => onPick(c.key)}
+                className={`text-left px-2 py-1.5 rounded-xl border cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                  active ? 'border-violet-400 bg-violet-600/25 ring-1 ring-violet-400/60' : 'border-slate-700/80 bg-slate-900/80 hover:bg-slate-800'
+                }`}
+              >
+                <div className="text-[10px] font-black text-amber-300 flex items-center justify-between gap-1">
+                  <span>{c.number}</span>
+                  <span className={`w-2 h-2 rounded-full ${v.status === 'busy' ? 'bg-orange-400 animate-pulse' : v.status === 'free' ? 'bg-emerald-400' : 'bg-slate-600'}`} />
+                </div>
+                <div className="text-[11px] font-bold text-slate-200 truncate">{c.title}</div>
+                <div className="text-[10px] text-slate-500 truncate">{v.player ? `🕹️ ${v.player}` : v.queue ? `⏳ ${v.queue}명` : v.status === 'off' ? '점검 중' : v.status === 'empty' ? '상품 없음' : ' '}</div>
+              </button>
+            );
+          }}
+        />
       </div>
       <div className="px-3 py-2 flex gap-1.5 overflow-x-auto items-center">
         {/* 관전(대기) — 도감/업적 왼쪽 (2026-12-04) */}
@@ -1130,22 +1283,6 @@ export function ArcadeNavBar({ machines, reservations, viewers, suspendedMachine
             {b.icon} {b.title}
           </button>
         ))}
-        <span className="shrink-0 w-px h-5 bg-slate-700 mx-1" />
-        {NAV_MINIGAMES.map((g) => {
-          const active = activeKey === g.key;
-          return (
-            <button
-              key={g.key}
-              type="button"
-              disabled={locked}
-              onClick={() => onPick(g.key)}
-              className={`shrink-0 px-3 py-1.5 rounded-full border text-[11px] font-black cursor-pointer hover:brightness-125 disabled:opacity-40 disabled:cursor-not-allowed ${active ? 'ring-2 ring-amber-300' : ''}`}
-              style={{ borderColor: `${g.accent}99`, background: `${g.accent}${active ? '44' : '1a'}`, color: '#fff' }}
-            >
-              {g.icon} {g.title}
-            </button>
-          );
-        })}
       </div>
       {panel && (
         <ArcadePanel
