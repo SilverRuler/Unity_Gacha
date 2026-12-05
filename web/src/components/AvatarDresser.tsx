@@ -1,0 +1,344 @@
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import AvatarPreview3D from './AvatarPreview3D';
+
+/**
+ * 👗 치장실 (2026-12-05) — 로비 캐릭터 꾸미기
+ *  머리부터 신발까지 + 손에 든 것 + 등 + 어깨 위 피규어(도감에서 얻은 것).
+ *  저장: POST /api/arcade/look (그 멤버로 인증된 화면 또는 관리자). 로비 3D 캐릭터에 바로 반영된다.
+ *  미리보기는 로비와 같은 도형으로 그린 3D — 드래그로 360° 돌려 볼 수 있다.
+ */
+export type AvatarLook = Partial<Record<string, string>>;
+
+type Opt = { v: string; t: string };
+const O = (pairs: [string, string][]): Opt[] => pairs.map(([v, t]) => ({ v, t }));
+export const LOOK_CHOICES = {
+  hairStyle: O([['short', '단발'], ['long', '긴머리'], ['spiky', '삐죽'], ['bun', '똥머리'], ['ponytail', '포니테일'], ['twin', '양갈래'], ['mohawk', '모히칸'], ['afro', '아프로'], ['bald', '민머리']]),
+  eyes: O([['dot', '기본'], ['happy', '웃는 눈'], ['wink', '윙크'], ['sleepy', '졸린 눈'], ['star', '반짝 별'], ['heart', '하트']]),
+  eyewear: O([['none', '없음'], ['glasses', '안경'], ['sunglasses', '선글라스'], ['goggles', '고글'], ['monocle', '외알 안경']]),
+  face: O([['none', '없음'], ['smile', '미소'], ['blush', '볼터치'], ['mustache', '콧수염'], ['mask', '마스크'], ['bandaid', '반창고']]),
+  hat: O([['none', '없음'], ['cap', '야구모자'], ['beanie', '비니'], ['tophat', '실크햇'], ['party', '고깔'], ['crown', '왕관'], ['cat', '고양이 귀'], ['bunny', '토끼 귀'], ['horns', '뿔'], ['ribbon', '리본'], ['headphones', '헤드폰'], ['halo', '천사 링']]),
+  topStyle: O([['tee', '티셔츠'], ['hoodie', '후드티'], ['stripe', '줄무늬'], ['suit', '정장'], ['overalls', '멜빵'], ['dress', '원피스']]),
+  neck: O([['none', '없음'], ['scarf', '목도리'], ['tie', '넥타이'], ['bowtie', '나비넥타이'], ['necklace', '목걸이'], ['medal', '금메달']]),
+  gloves: O([['none', '맨손'], ['gloves', '장갑'], ['mittens', '벙어리장갑'], ['boxing', '권투 글러브']]),
+  hand: O([['none', '없음'], ['balloon', '풍선'], ['icecream', '아이스크림'], ['lightstick', '응원봉'], ['flag', '깃발'], ['wand', '요술봉'], ['sword', '검'], ['umbrella', '우산']]),
+  shoes: O([['basic', '기본'], ['sneakers', '운동화'], ['boots', '부츠'], ['heels', '구두'], ['slippers', '슬리퍼']]),
+  back: O([['none', '없음'], ['backpack', '배낭'], ['cape', '망토'], ['wings', '천사 날개'], ['devilwings', '악마 날개'], ['tail', '꼬리'], ['guitar', '기타']]),
+} as const;
+
+const SKINS = ['#fde3c4', '#f8d5b0', '#eac093', '#d6a274', '#b07a50', '#8d5a3b', '#5c3a24', '#ffe4e6'];
+const PALETTE = ['#0f172a', '#f8fafc', '#94a3b8', '#ef4444', '#f97316', '#facc15', '#84cc16', '#22c55e', '#14b8a6', '#06b6d4', '#3b82f6', '#6366f1', '#8b5cf6', '#d946ef', '#ec4899', '#78350f', '#a16207', '#fda4af'];
+
+/** 도감 칸 → 어깨 위 피규어 모양 */
+const FIG_IMG: Record<string, string> = {
+  m0: 'fern.png', m1: 'kitagawa_marine_plush.png', m2: 'rem.png', m3: 'frieren.png', m4: 'tayama_plush.png', m5: 'vanica.png', m6: 'lucy.png',
+  m7: 'miku_plush.png', m8: 'nezuko.png', m9: 'reze.png', m10: 'sandrone_plush.png', m11: 'sinobu.png', m12: 'makima_plush.png',
+};
+export function petVisual(key?: string): { kind: 'stand' | 'capsule' | 'jackpot'; img?: string; color?: string } | null {
+  if (!key) return null;
+  const base = typeof window !== 'undefined' ? window.location.origin : '';
+  if (FIG_IMG[key]) return { kind: 'stand', img: `${base}/assets/${FIG_IMG[key]}` };
+  if (key === 'slot777') return { kind: 'jackpot' };
+  const poke: Record<string, [string, string]> = { medal_see: ['pokemon_see.png', '#10b981'], medal_ggobu: ['pokemon_ggobu.png', '#0ea5e9'], medal_fire: ['pokemon_fire.png', '#f97316'], m13: ['pokemon_see.png', '#10b981'] };
+  if (poke[key]) return { kind: 'capsule', img: `${base}/assets/${poke[key][0]}`, color: poke[key][1] };
+  if (key === 'm14') return { kind: 'capsule', img: `${base}/assets/capsule_nami.png`, color: '#ec4899' };
+  return { kind: 'capsule', color: key === 'm15' ? '#a855f7' : '#f59e0b' };
+}
+/** Unity 로 보낼 모양 (pet 키 → 그림 주소) */
+export function lookForUnity(look?: AvatarLook): Record<string, string> | undefined {
+  if (!look || !Object.keys(look).length) return undefined;
+  const { pet, ...rest } = look as Record<string, string>;
+  const pv = petVisual(pet);
+  return { ...rest, ...(pv ? { petKind: pv.kind, ...(pv.img ? { petImg: pv.img } : {}), ...(pv.color ? { petColor: pv.color } : {}) } : {}) };
+}
+
+// ───────────── 화면 ─────────────
+const TABS: { k: string; t: string }[] = [
+  { k: 'head', t: '💇 머리' },
+  { k: 'face', t: '😊 얼굴' },
+  { k: 'hat', t: '🎩 모자' },
+  { k: 'top', t: '👕 상의' },
+  { k: 'hand', t: '🧤 손' },
+  { k: 'bottom', t: '👖 하의·신발' },
+  { k: 'back', t: '🎒 등' },
+  { k: 'pet', t: '🧸 어깨' },
+];
+
+export default function AvatarDresser({
+  member,
+  clientId,
+  getAdminCreds,
+  baseColor,
+  current,
+  isDesktop,
+  onClose,
+  onSaved,
+}: {
+  member: string;
+  clientId: string;
+  getAdminCreds: () => { adminId: string; adminPw: string };
+  baseColor: string;
+  current?: AvatarLook;
+  isDesktop: boolean;
+  onClose: () => void;
+  onSaved: (look: AvatarLook) => void;
+}) {
+  const [look, setLook] = useState<AvatarLook>(() => ({ ...(current || {}) }));
+  const [tab, setTab] = useState('head');
+  const [view, setView] = useState<{ dir: 'front' | 'back' | 'side'; n: number }>({ dir: 'front', n: 0 });
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ t: string; ok: boolean } | null>(null);
+  const [owned, setOwned] = useState<{ key: string; label: string; count: number }[] | null>(null);
+  const set = (k: string, v: string | undefined) => setLook((l) => ({ ...l, [k]: v }));
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', on);
+    return () => window.removeEventListener('keydown', on);
+  }, [onClose]);
+  useEffect(() => {
+    if (!member) return;
+    fetch(`/api/arcade/profile?member=${encodeURIComponent(member)}&_t=${Date.now()}`, { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((d) => d?.success && setOwned((d.collection || []).filter((c: any) => c.count > 0)))
+      .catch(() => setOwned([]));
+  }, [member]);
+  const dirty = useMemo(() => JSON.stringify(look) !== JSON.stringify(current || {}), [look, current]);
+
+  const save = async () => {
+    if (!member || busy) return;
+    setBusy(true);
+    setMsg(null);
+    try {
+      const clean = Object.fromEntries(Object.entries(look).filter(([, v]) => v));
+      const r = await fetch('/api/arcade/look', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ member, cid: clientId, look: clean, ...getAdminCreds() }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d?.success) throw new Error(d?.message || '저장하지 못했어요.');
+      onSaved(d.look || clean);
+      setMsg({ t: '✨ 저장했어요! 로비 캐릭터에 바로 반영돼요.', ok: true });
+    } catch (e: any) {
+      setMsg({ t: e?.message || '저장하지 못했어요.', ok: false });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const randomize = () => {
+    const pick = <T,>(a: readonly T[]) => a[Math.floor(Math.random() * a.length)];
+    const col = () => pick(PALETTE);
+    const next: AvatarLook = { skin: pick(SKINS) };
+    for (const [k, opts] of Object.entries(LOOK_CHOICES)) next[k] = pick(opts as readonly Opt[]).v;
+    for (const k of ['hair', 'hatColor', 'top', 'neckColor', 'glovesColor', 'pants', 'shoesColor', 'backColor']) next[k] = col();
+    if (owned?.length && Math.random() < 0.6) next.pet = pick(owned).key;
+    setLook(next);
+  };
+
+  const Chips = ({ k, opts, def }: { k: string; opts: readonly Opt[]; def: string }) => (
+    <div className="flex flex-wrap gap-1">
+      {opts.map((o) => {
+        const on = (look[k] || def) === o.v;
+        return (
+          <button key={o.v} type="button" onClick={() => set(k, o.v)} className={`px-2.5 py-1 rounded-full border text-[11px] font-bold cursor-pointer ${on ? 'bg-fuchsia-500/30 border-fuchsia-300 text-white' : 'bg-slate-900 border-slate-700 text-slate-300 hover:text-white'}`}>
+            {o.t}
+          </button>
+        );
+      })}
+    </div>
+  );
+  const Colors = ({ k, def, list = PALETTE }: { k: string; def: string; list?: string[] }) => {
+    const cur = look[k] || def;
+    return (
+      <div className="flex flex-wrap items-center gap-1">
+        {list.map((c) => (
+          <button key={c} type="button" onClick={() => set(k, c)} title={c} className={`w-6 h-6 rounded-full border-2 cursor-pointer ${cur.toLowerCase() === c ? 'border-white scale-110' : 'border-slate-700'}`} style={{ background: c }} />
+        ))}
+        <label className="relative w-6 h-6 rounded-full border-2 border-dashed border-slate-500 cursor-pointer overflow-hidden" title="직접 고르기" style={{ background: 'conic-gradient(red,yellow,lime,cyan,blue,magenta,red)' }}>
+          <input type="color" value={cur} onChange={(e) => set(k, e.target.value)} className="absolute inset-0 opacity-0 cursor-pointer" />
+        </label>
+        {look[k] && (
+          <button type="button" onClick={() => set(k, undefined)} className="text-[10px] text-slate-400 underline cursor-pointer ml-1">기본색</button>
+        )}
+      </div>
+    );
+  };
+  const Row = ({ label, children }: { label: string; children: ReactNode }) => (
+    <div className="mb-3">
+      <div className="text-[11px] font-black text-slate-400 mb-1">{label}</div>
+      {children}
+    </div>
+  );
+
+  return (
+    <>
+      <div className="fixed inset-0 z-[80] bg-black/60" onClick={onClose} />
+      <div
+        role="dialog"
+        className={
+          isDesktop
+            ? 'fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-[90] w-[min(760px,calc(100vw-2rem))] max-h-[min(88vh,780px)] flex flex-col rounded-2xl border border-fuchsia-400/60 bg-slate-900 shadow-2xl overflow-hidden'
+            : 'fixed inset-x-2 top-2 z-[90] max-h-[92vh] flex flex-col rounded-2xl border border-fuchsia-400/60 bg-slate-900 shadow-2xl overflow-hidden'
+        }
+      >
+        <div className="flex items-center justify-between px-4 py-2.5 border-b border-slate-800 bg-gradient-to-r from-slate-900 to-fuchsia-950/50 shrink-0">
+          <div className="text-base font-black text-white">👗 치장실 {member && <span className="text-xs font-bold text-fuchsia-200">· {member}</span>}</div>
+          <button type="button" onClick={onClose} className="w-8 h-8 rounded-lg bg-slate-800 text-slate-300 font-black cursor-pointer" title="닫기 (Esc)">✕</button>
+        </div>
+        {!member ? (
+          <div className="p-5 text-sm text-amber-200 font-bold">위에서 멤버를 먼저 선택하세요.</div>
+        ) : (
+          <div className="flex flex-col sm:flex-row min-h-0 flex-1">
+            <div className="shrink-0 sm:w-[260px] p-3 flex flex-col items-center gap-2 border-b sm:border-b-0 sm:border-r border-slate-800 bg-gradient-to-b from-fuchsia-950/30 to-slate-950">
+              <div className="relative w-full h-[210px] sm:h-[300px] rounded-xl bg-slate-950/60 border border-fuchsia-900/50 overflow-hidden">
+                <AvatarPreview3D look={look} base={baseColor} view={view} />
+                <div className="absolute bottom-1.5 inset-x-1.5 flex gap-1 justify-center pointer-events-none">
+                  {([['front', '정면'], ['side', '옆'], ['back', '뒤']] as const).map(([d, t]) => (
+                    <button key={d} type="button" onClick={() => setView((v) => ({ dir: d, n: v.n + 1 }))} className="pointer-events-auto px-2 py-0.5 rounded-full bg-slate-900/85 border border-slate-600 text-[10px] font-black text-slate-200 cursor-pointer">
+                      {t}
+                    </button>
+                  ))}
+                </div>
+                <div className="absolute top-1.5 inset-x-0 text-center text-[10px] text-slate-400 pointer-events-none">🖐 드래그로 360° 돌려 보기</div>
+              </div>
+              <div className="flex gap-1.5 w-full">
+                <button type="button" onClick={randomize} className="flex-1 py-1.5 rounded-lg bg-slate-800 border border-slate-600 text-[11px] font-black text-slate-200 cursor-pointer">🎲 랜덤</button>
+                <button type="button" onClick={() => setLook({})} className="flex-1 py-1.5 rounded-lg bg-slate-800 border border-slate-600 text-[11px] font-black text-slate-200 cursor-pointer">↺ 기본</button>
+                <button type="button" onClick={() => setLook({ ...(current || {}) })} disabled={!dirty} className="flex-1 py-1.5 rounded-lg bg-slate-800 border border-slate-600 text-[11px] font-black text-slate-200 cursor-pointer disabled:opacity-40">되돌리기</button>
+              </div>
+              <button type="button" onClick={save} disabled={busy || !dirty} className="w-full py-2 rounded-xl bg-gradient-to-r from-fuchsia-500 to-violet-500 border border-fuchsia-200 text-white text-sm font-black cursor-pointer disabled:opacity-40">
+                {busy ? '저장 중…' : dirty ? '💾 저장하기' : '저장됨'}
+              </button>
+              {msg && <div className={`w-full rounded-lg px-2 py-1.5 text-[11px] font-bold ${msg.ok ? 'bg-emerald-500/15 text-emerald-200' : 'bg-rose-500/15 text-rose-200'}`}>{msg.t}</div>}
+              <div className="text-[10px] text-slate-500 text-center leading-snug">휠·두 손가락으로 확대/축소. 꾸미기는 무료예요.</div>
+            </div>
+            <div className="flex-1 min-h-0 flex flex-col">
+              <div className="shrink-0 flex gap-1 px-2 py-2 overflow-x-auto border-b border-slate-800">
+                {TABS.map((t) => (
+                  <button key={t.k} type="button" onClick={() => setTab(t.k)} className={`shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-black border cursor-pointer ${tab === t.k ? 'bg-fuchsia-500/25 border-fuchsia-300 text-white' : 'bg-slate-900 border-slate-700 text-slate-400'}`}>
+                    {t.t}
+                  </button>
+                ))}
+              </div>
+              <div className="overflow-y-auto p-3 text-slate-200">
+                {tab === 'head' && (
+                  <>
+                    <Row label="피부색"><Colors k="skin" def="#fde3c4" list={SKINS} /></Row>
+                    <Row label="머리 모양"><Chips k="hairStyle" opts={LOOK_CHOICES.hairStyle} def="short" /></Row>
+                    <Row label="머리 색"><Colors k="hair" def={baseColor} /></Row>
+                  </>
+                )}
+                {tab === 'face' && (
+                  <>
+                    <Row label="눈"><Chips k="eyes" opts={LOOK_CHOICES.eyes} def="dot" /></Row>
+                    <Row label="안경"><Chips k="eyewear" opts={LOOK_CHOICES.eyewear} def="none" /></Row>
+                    <Row label="얼굴 장식"><Chips k="face" opts={LOOK_CHOICES.face} def="none" /></Row>
+                  </>
+                )}
+                {tab === 'hat' && (
+                  <>
+                    <Row label="모자 · 머리 장식"><Chips k="hat" opts={LOOK_CHOICES.hat} def="none" /></Row>
+                    <Row label="모자 색 (깃발·응원봉·우산도 이 색)"><Colors k="hatColor" def="#ef4444" /></Row>
+                  </>
+                )}
+                {tab === 'top' && (
+                  <>
+                    <Row label="상의"><Chips k="topStyle" opts={LOOK_CHOICES.topStyle} def="tee" /></Row>
+                    <Row label="상의 색"><Colors k="top" def={baseColor} /></Row>
+                    <Row label="목"><Chips k="neck" opts={LOOK_CHOICES.neck} def="none" /></Row>
+                    <Row label="목 장식 색"><Colors k="neckColor" def="#dc2626" /></Row>
+                  </>
+                )}
+                {tab === 'hand' && (
+                  <>
+                    <Row label="장갑"><Chips k="gloves" opts={LOOK_CHOICES.gloves} def="none" /></Row>
+                    <Row label="장갑 색"><Colors k="glovesColor" def="#f8fafc" /></Row>
+                    <Row label="손에 들기"><Chips k="hand" opts={LOOK_CHOICES.hand} def="none" /></Row>
+                  </>
+                )}
+                {tab === 'bottom' && (
+                  <>
+                    <Row label="바지 색 (멜빵도 이 색)"><Colors k="pants" def="#1e293b" /></Row>
+                    <Row label="신발"><Chips k="shoes" opts={LOOK_CHOICES.shoes} def="basic" /></Row>
+                    <Row label="신발 색"><Colors k="shoesColor" def="#f8fafc" /></Row>
+                  </>
+                )}
+                {tab === 'back' && (
+                  <>
+                    <Row label="등"><Chips k="back" opts={LOOK_CHOICES.back} def="none" /></Row>
+                    <Row label="등 장식 색"><Colors k="backColor" def="#7c3aed" /></Row>
+                  </>
+                )}
+                {tab === 'pet' && (
+                  <Row label="어깨 위 피규어 — 도감에서 1번 이상 얻은 것만">
+                    {owned === null ? (
+                      <div className="text-xs text-slate-500">불러오는 중…</div>
+                    ) : (
+                      <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5">
+                        <button type="button" onClick={() => set('pet', undefined)} className={`rounded-xl border p-2 text-[11px] font-bold cursor-pointer ${!look.pet ? 'border-fuchsia-300 bg-fuchsia-500/20 text-white' : 'border-slate-700 bg-slate-900 text-slate-400'}`}>
+                          없음
+                        </button>
+                        {owned.map((c) => {
+                          const pv = petVisual(c.key);
+                          return (
+                            <button key={c.key} type="button" onClick={() => set('pet', c.key)} className={`rounded-xl border p-1.5 text-[10px] font-bold cursor-pointer flex flex-col items-center gap-1 ${look.pet === c.key ? 'border-fuchsia-300 bg-fuchsia-500/20 text-white' : 'border-slate-700 bg-slate-900 text-slate-300'}`}>
+                              <span className="w-10 h-10 rounded-lg flex items-center justify-center overflow-hidden" style={{ background: pv?.kind === 'stand' ? '#1e293b' : pv?.color || '#334155' }}>
+                                {pv?.img ? <img src={pv.img} alt="" className="max-w-full max-h-full object-contain" /> : pv?.kind === 'jackpot' ? '777' : '🎁'}
+                              </span>
+                              <span className="truncate w-full text-center">{c.label}</span>
+                            </button>
+                          );
+                        })}
+                        {owned.length === 0 && <div className="col-span-3 text-xs text-slate-500">아직 도감에 얻은 게 없어요. 가챠에서 뽑으면 여기서 고를 수 있어요!</div>}
+                      </div>
+                    )}
+                  </Row>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
+// ───────────── 전체 꾸미기 공유 (로비·내비 바 공용, 30초마다 + 저장 즉시) ─────────────
+let looksCache: Record<string, AvatarLook> = {};
+const LOOKS_EVENT = 'aial-looks-changed';
+let looksLoading: Promise<void> | null = null;
+function loadLooks() {
+  if (looksLoading) return looksLoading;
+  looksLoading = fetch(`/api/arcade/look?_t=${Date.now()}`, { cache: 'no-store' })
+    .then((r) => r.json())
+    .then((d) => {
+      if (d?.success && d.looks) {
+        looksCache = d.looks;
+        window.dispatchEvent(new Event(LOOKS_EVENT));
+      }
+    })
+    .catch(() => {})
+    .finally(() => {
+      looksLoading = null;
+    });
+  return looksLoading;
+}
+export function setLocalLook(member: string, look: AvatarLook) {
+  looksCache = { ...looksCache, [member]: look };
+  window.dispatchEvent(new Event(LOOKS_EVENT));
+}
+export function useLobbyLooks(): Record<string, AvatarLook> {
+  const [v, setV] = useState(looksCache);
+  useEffect(() => {
+    const on = () => setV(looksCache);
+    window.addEventListener(LOOKS_EVENT, on);
+    loadLooks();
+    const t = setInterval(loadLooks, 30_000);
+    return () => {
+      window.removeEventListener(LOOKS_EVENT, on);
+      clearInterval(t);
+    };
+  }, []);
+  return v;
+}

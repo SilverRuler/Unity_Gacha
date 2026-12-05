@@ -173,6 +173,7 @@ public partial class CraneGame
         if (medalRoot) DestroyImmediate(medalRoot.gameObject);
         medalRoot = null; mpPusher = null; mpDropper = null; mpDropGuide = null; mpTrayLight = null;
         mpMedals.Clear(); medalPrizes.Clear(); medalPrizeRarity.Clear(); medalPrizeLook.Clear(); mpLeds.Clear();
+        MedalRecReset(); MedalReplayClear(); mpPrizeInfo.Clear();
         fxRoot = null;
         mpRet = mpLost = 0;
     }
@@ -382,6 +383,7 @@ public partial class CraneGame
                                   : new Vector3(x, 0.8f, MP_DROP_Z - 0.05f);
                 }
                 SpawnMedalPrize(id, type, rarity, pos, rot);
+                mpPrizeInfo[id] = (type, rarity);
                 // 저장된 자리에서 복원된 캡슐은 잠재워 두어 진입 순간 흔들리지 않게 (새 캡슐은 그대로 떨어진다)
                 if (restored && initial && medalPrizes.TryGetValue(id, out var sp) && sp.rb) sp.rb.Sleep();
                 i++;
@@ -431,6 +433,7 @@ public partial class CraneGame
     void MedalFixedUpdate(float dt)
     {
         if (!mpPusher) return;
+        if (mpReplay != null) return; // 🎬 재생 중: 물리·낙하 판정 없음 (MedalReplayTick 이 자세를 놓는다)
         bool calm = Time.time < mpCalmUntil;
         if (medalRunning && !calm) mpPusherPhase += dt * 1.55f;
         float face = PusherFaceZ(); // 0 = 뒤, 1 = 앞 (cos 위상)
@@ -484,6 +487,7 @@ public partial class CraneGame
                     medalPrizes.Remove(id); medalPrizeRarity.Remove(id);
                     PlayWinFx(rarity ?? "", true);
                     mpTrayFlash = 1.6f;
+                    mpRecPendingWins.Add(id);
                     Emit("medal_prize", new JObject { ["id"] = id, ["rarity"] = rarity });
                 }
                 else
@@ -516,6 +520,7 @@ public partial class CraneGame
     void MedalUpdate()
     {
         float now = Time.unscaledTime;
+        if (!MedalReplayTick(Time.deltaTime)) MedalRecTick(Time.deltaTime);
         // 투입기 스윙
         if (mpDropper)
         {

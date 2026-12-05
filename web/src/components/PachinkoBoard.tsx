@@ -112,11 +112,23 @@ interface PachinkoBoardProps {
   /** 구슬 1개 소모 (발사 성공) */
   onBallLaunched: () => void;
   soundEnabled?: boolean;
+  /** 🎬 리플레이 (12-05): 녹화된 구슬 위치 프레임을 물리 대신 그대로 재생 */
+  replayFrames?: PachinkoFrame[] | null;
 }
+
+/** 🎬 구슬 위치 프레임 — t(ms), b = [x0,y0,x1,y1,...], c = 이 프레임에 챠카 진입 */
+export interface PachinkoFrame {
+  t: number;
+  b: number[];
+  c?: 1;
+}
+const REC_KEEP_MS = 8000;
 
 export interface PachinkoBoardHandle {
   /** "가챠 시작(자동 발사)" 등 상위 UI에서 임의의 파워로 구슬 1개를 즉시 발사시키기 위한 명령형 API */
   fireOne: (power: number) => void;
+  /** 최근 8초 구슬 위치 녹화본 (챠카 진입 → 릴 판정 요청 때 함께 보낸다) */
+  getRecentFrames: () => PachinkoFrame[];
 }
 
 export const PachinkoBoard = forwardRef<PachinkoBoardHandle, PachinkoBoardProps>(({
@@ -127,7 +139,16 @@ export const PachinkoBoard = forwardRef<PachinkoBoardHandle, PachinkoBoardProps>
   onChuckerEnter,
   onBallLaunched,
   soundEnabled = true,
+  replayFrames = null,
 }, ref) => {
+  const recRef = useRef<PachinkoFrame[]>([]);
+  const recTickRef = useRef(0);
+  const recChuckerRef = useRef(false);
+  const replayRef = useRef<{ frames: PachinkoFrame[]; start: number; i: number } | null>(null);
+  useEffect(() => {
+    replayRef.current = replayFrames && replayFrames.length ? { frames: replayFrames, start: performance.now(), i: 0 } : null;
+    ballsRef.current = [];
+  }, [replayFrames]);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const pinsRef = useRef<Pin[]>(buildPins());
   const ballsRef = useRef<Ball[]>([]);
@@ -191,7 +212,7 @@ export const PachinkoBoard = forwardRef<PachinkoBoardHandle, PachinkoBoardProps>
   }, []);
 
   const launchBall = useCallback((launchPower: number) => {
-    if (ballsRemainingRef.current <= 0) return;
+    if (ballsRemainingRef.current <= 0 || replayRef.current) return;
     ballsRef.current.push({
       x: RAIL_X,
       y: BOARD_H - 26,
@@ -216,7 +237,19 @@ export const PachinkoBoard = forwardRef<PachinkoBoardHandle, PachinkoBoardProps>
   }, [playTick]);
 
   // "가챠 시작"(자동 발사) 등 상위 UI에서 레버 조작 없이 구슬을 쏠 수 있게 하는 명령형 API
-  useImperativeHandle(ref, () => ({ fireOne: launchBall }), [launchBall]);
+  useImperativeHandle(
+    ref,
+    () => ({
+      fireOne: launchBall,
+      getRecentFrames: () => {
+        const fr = recRef.current;
+        if (!fr.length) return [];
+        const t0 = fr[0].t;
+        return fr.map((f) => ({ ...f, t: Math.round(f.t - t0) }));
+      },
+    }),
+    [launchBall]
+  );
 
   // 발사 세기 자동 왕복 (버튼을 누르고 있는 동안에는 멈춰서 조준 가능)
   useEffect(() => {
@@ -250,11 +283,34 @@ export const PachinkoBoard = forwardRef<PachinkoBoardHandle, PachinkoBoardProps>
 
     const step = () => {
       const pins = pinsRef.current;
+      // 🎬 리플레이: 물리 대신 녹화된 위치로 구슬을 놓는다 (잔상은 직전 프레임들의 같은 순번 구슬)
+      const rp = replayRef.current;
+      if (rp) {
+        const el = performance.now() - rp.start;
+        while (rp.i + 1 < rp.frames.length && rp.frames[rp.i + 1].t <= el) {
+          rp.i += 1;
+          if (rp.frames[rp.i].c) {
+            chuckerFlashRef.current = 1;
+            playTick(2200);
+          }
+        }
+        const f = rp.frames[rp.i];
+        const synth: Ball[] = [];
+        for (let k = 0; k + 1 < f.b.length; k += 2) {
+          const trail: Array<{ x: number; y: number }> = [];
+          for (let j = Math.max(0, rp.i - 4); j < rp.i; j++) {
+            const pb = rp.frames[j].b;
+            if (k + 1 < pb.length) trail.push({ x: pb[k], y: pb[k + 1] });
+          }
+          synth.push({ x: f.b[k], y: f.b[k + 1], vx: 0, vy: 0, inRail: false, trail, dead: false, stuckFrames: 0, launchPower: 0, escapeCount: 0, ghost: true, lastProgressY: 0, progressStallFrames: 0 });
+        }
+        ballsRef.current = synth;
+      }
       const balls = ballsRef.current;
 
       // ── 물리 업데이트 ──
       for (const b of balls) {
-        if (b.dead) continue;
+        if (b.dead || rp) continue;
 
         b.vy += GRAVITY;
 
@@ -375,6 +431,7 @@ export const PachinkoBoard = forwardRef<PachinkoBoardHandle, PachinkoBoardProps>
         ) {
           b.dead = true;
           chuckerFlashRef.current = 1;
+          recChuckerRef.current = true;
           playTick(2200);
           onChuckerEnterRef.current();
           continue;
@@ -386,9 +443,25 @@ export const PachinkoBoard = forwardRef<PachinkoBoardHandle, PachinkoBoardProps>
         }
       }
 
+      // 🎬 녹화 (3프레임마다 ≈ 20fps, 최근 8초) — 리플레이 재생 중에는 녹화하지 않는다
+      if (!rp) {
+        recTickRef.current += 1;
+        if (recTickRef.current % 3 === 0 || recChuckerRef.current) {
+          const now = performance.now();
+          const b2: number[] = [];
+          for (const b of balls) if (!b.dead) b2.push(Math.round(b.x * 10) / 10, Math.round(b.y * 10) / 10);
+          const fr = recRef.current;
+          if (b2.length || recChuckerRef.current || (fr.length && fr[fr.length - 1].b.length)) {
+            fr.push(recChuckerRef.current ? { t: now, b: b2, c: 1 } : { t: now, b: b2 });
+          }
+          recChuckerRef.current = false;
+          while (fr.length && now - fr[0].t > REC_KEEP_MS) fr.shift();
+        }
+      }
+
       // 잔상 기록 및 죽은 구슬 정리
       for (const b of balls) {
-        if (b.dead) continue;
+        if (b.dead || rp) continue;
         b.trail.push({ x: b.x, y: b.y });
         if (b.trail.length > 6) b.trail.shift();
       }
@@ -599,7 +672,7 @@ export const PachinkoBoard = forwardRef<PachinkoBoardHandle, PachinkoBoardProps>
     };
   }, []);
 
-  const canLaunch = ballsRemaining > 0;
+  const canLaunch = ballsRemaining > 0 && !replayFrames;
 
   return (
     <div className="relative w-full h-full flex items-center justify-center gap-2 sm:gap-3">

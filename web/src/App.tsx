@@ -70,7 +70,7 @@ const claimMemberApi = async (action: 'claim' | 'release', member: string) => {
 /** 🏛️ 3D 오락실 로비: gacha3(oci2)·gacha2(GCP) 도메인 + oci2 4000 · gem 8888(시즌2 개발) 포트 (또는 ?lobby=1) */
 const LOBBY_ENABLED =
   typeof window !== 'undefined' &&
-  (['gacha3.silverruler.xyz', 'gacha2.silverruler.xyz'].includes(window.location.hostname) ||
+  (/^gacha[23]\.silverruler\.(xyz|cloud)$/.test(window.location.hostname) ||
     ['4000', '8888'].includes(window.location.port) ||
     new URLSearchParams(window.location.search).has('lobby'));
 import { GachaWinModal } from '@/components/GachaWinModal';
@@ -82,7 +82,7 @@ import { GachaLiveChat } from '@/components/GachaLiveChat';
 import { GachaPrizeInfoModal } from '@/components/GachaPrizeInfoModal';
 import { PresenceModal } from '@/components/PresenceModal';
 
-const WINNER_SITE_URL = 'https://win.silverruler.xyz';
+const WINNER_SITE_URL = 'https://win.silverruler.cloud';
 const NICK_CONFIRMED_UA_KEY = 'aial_gacha_nick_confirmed_ua_v1';
 
 function getNextScheduledResetKst(nowMs: number): { ts: number; label: string } {
@@ -1043,6 +1043,7 @@ export default function App() {
             member: selectedMember,
             machineIndex: selectedMachineIndex,
             engine: 'Unity',
+            cid: CLIENT_ID,
           }),
         });
         if (resp.status === 503) {
@@ -2368,7 +2369,7 @@ export default function App() {
           openMedalNonce={medalOpenNonce}
           navRequest={navRequest}
           hideMachineNav={LOBBY_ENABLED}
-          stageOverlay={<GameChatToast member={selectedMember} mode="game" />}
+          stageOverlay={<GameChatToast member={selectedMember} mode="game" clientId={CLIENT_ID} getAdminCreds={getAdminCreds} />}
           onViewChange={setGameView}
           onBackToLobby={LOBBY_ENABLED && !activeTurnId && !isFinishing ? () => { setInLobby(true); window.scrollTo({ top: 0, behavior: 'smooth' }); } : undefined}
           items={machine?.items || []}

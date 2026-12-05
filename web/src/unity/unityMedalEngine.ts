@@ -26,6 +26,8 @@ export interface MedalEngineOptions {
   onPrize: (id: string, rarity?: string) => void;
   onError: (msg: string) => void;
   playTone: (freq: number, dur?: number, type?: OscillatorType, gain?: number) => void;
+  /** 🎬 리플레이 재생이 끝남 */
+  onReplayEnd?: () => void;
 }
 
 export interface MedalControl {
@@ -37,6 +39,10 @@ export interface MedalControl {
   snapshot: () => Promise<{ medals: number[][]; prizes: { id: string; p: number[]; q: number[] }[]; pp?: number } | null>;
   /** 지금 즉시(동기) 스냅샷 — 탭을 떠나며 엔진을 정리하기 직전에 정확한 최종 필드를 저장하는 용도 */
   snapshotNow: () => { medals: number[][]; prizes: { id: string; p: number[]; q: number[] }[]; pp?: number } | null;
+  /** 🎬 최근 12초 녹화본 (동기) — 당첨 직후 서버에 올린다 */
+  grabReplay: () => any | null;
+  /** 🎬 녹화본 재생 (enter 대신) */
+  replay: (rec: any) => void;
 }
 
 // 메달 푸셔 백보드 (캔버스로 그려 blob URL 로 전달)
@@ -131,7 +137,15 @@ export function startUnityMedalEngine(o: MedalEngineOptions): { control: MedalCo
   };
 
   let bbUrl = '';
+  let pendingReplay: any = null;
   const doEnter = () => {
+    if (pendingReplay) {
+      if (send('JsMedalReplay', JSON.stringify({ ...pendingReplay, base: window.location.origin, backboard: bbUrl }))) {
+        pendingReplay = null;
+        entered = true;
+      }
+      return;
+    }
     if (!pendingEnter) return;
     const f = pendingEnter;
     if (send('JsMedalEnter', JSON.stringify({ base: window.location.origin, backboard: bbUrl, medals: f.medals || [], prizes: f.prizes || [], ...(typeof f.pp === 'number' ? { pp: f.pp } : {}) }))) {
@@ -144,7 +158,7 @@ export function startUnityMedalEngine(o: MedalEngineOptions): { control: MedalCo
   medalBackboard().then((u) => {
     bbUrl = u;
     bbReady = true;
-    if (shared.ready && pendingEnter) doEnter();
+    if (shared.ready && (pendingEnter || pendingReplay)) doEnter();
   });
 
   const handler = (type: string, payload: string) => {
@@ -167,6 +181,12 @@ export function startUnityMedalEngine(o: MedalEngineOptions): { control: MedalCo
         break;
       case 'medal_prize':
         o.onPrize(String(data?.id || ''), data?.rarity || undefined);
+        break;
+      case 'medal_replay':
+        if (capturing) captured = data;
+        break;
+      case 'medal_replay_end':
+        o.onReplayEnd?.();
         break;
       case 'medal_field': {
         if (capturing) captured = data;
@@ -211,6 +231,22 @@ export function startUnityMedalEngine(o: MedalEngineOptions): { control: MedalCo
         capturing = false;
       }
       return captured;
+    },
+    grabReplay: () => {
+      if (!entered) return null;
+      capturing = true;
+      captured = null;
+      try {
+        send('JsMedalReplayGrab');
+      } finally {
+        capturing = false;
+      }
+      return captured && Array.isArray(captured.frames) ? captured : null;
+    },
+    replay: (rec) => {
+      pendingReplay = rec;
+      pendingEnter = null;
+      if (shared.ready && bbReady) doEnter();
     },
     snapshot: () =>
       new Promise((resolve) => {

@@ -31,6 +31,9 @@ interface Props {
     ticketsByMember: Record<string, GachaTicketBalance>;
     message: string;
   }) => void;
+  /** 🎬 리플레이 (12-05): Unity 녹화본을 재생 (서버 상태·세션과 무관, 조작 없음) */
+  replay?: any | null;
+  onReplayEnd?: () => void;
 }
 
 type Lock = { active: boolean; member: string | null; expiresAt: number };
@@ -56,7 +59,10 @@ const sandboxPrize = (i: number): MedalPrizeView => {
   };
 };
 
-export function MedalPusherStage({ selectedMember, selectedMemberTickets, sandboxMode, suspended, playTone, onPlayed, onBackToLobby }: Props) {
+export function MedalPusherStage({ selectedMember, selectedMemberTickets, sandboxMode, suspended, playTone, onPlayed, onBackToLobby, replay = null, onReplayEnd }: Props) {
+  const replayRef = useRef(replay);
+  const onReplayEndRef = useRef(onReplayEnd);
+  onReplayEndRef.current = onReplayEnd;
   const mountRef = useRef<HTMLDivElement>(null);
   const ctrlRef = useRef<MedalControl | null>(null);
   const [engineReady, setEngineReady] = useState(false);
@@ -193,7 +199,18 @@ export function MedalPusherStage({ selectedMember, selectedMemberTickets, sandbo
       if (data.lock) setLock(data.lock);
       if (data.refill) setRefill(data.refill);
       if (Array.isArray(data.prizes)) applyPrizes(data.prizes, sent.won.length > 0 || (data.rejected || []).length > 0);
-      for (const w of (data.wins || []) as GachaWinRecord[]) {
+      const wins = (data.wins || []) as GachaWinRecord[];
+      if (wins.length > 0) {
+        // 🎬 캡슐이 떨어진 뒤 1.3초 더 녹화한 다음, 최근 12초를 리플레이로 올린다
+        const ids = wins.map((w) => w.id);
+        const member = memberRef.current;
+        setTimeout(() => {
+          const rec = ctrlRef.current?.grabReplay();
+          if (!rec) return;
+          void post({ action: 'replay', member, turnId: tid, winIds: ids, replay: rec }).catch(() => {});
+        }, 1300);
+      }
+      for (const w of wins) {
         onPlayedRef.current?.({
           won: true,
           winRecord: w,
@@ -225,6 +242,7 @@ export function MedalPusherStage({ selectedMember, selectedMemberTickets, sandbo
       onReady: () => setEngineReady(true),
       onError: (m) => setEngineError(m),
       playTone,
+      onReplayEnd: () => onReplayEndRef.current?.(),
       onOut: (ret, lost) => {
         if (!turnIdRef.current) return;
         if (ret > 0) {
@@ -249,7 +267,8 @@ export function MedalPusherStage({ selectedMember, selectedMemberTickets, sandbo
       },
     });
     ctrlRef.current = eng.control;
-    void loadState(true);
+    if (replayRef.current) eng.control.replay(replayRef.current);
+    else void loadState(true);
     return () => {
       // 언마운트(탭 전환) 시 세션 정리: 마지막 스냅샷과 남은 투입/회수를 함께 보내고 종료
       const tid = turnIdRef.current;
@@ -301,7 +320,7 @@ export function MedalPusherStage({ selectedMember, selectedMemberTickets, sandbo
   // 세션이 아닐 때는 다른 사람 이용 여부/필드 변화를 5초마다 확인
   const prevLockMember = useRef<string | null>(null);
   useEffect(() => {
-    if (inSession || sandboxMode) return;
+    if (inSession || sandboxMode || replayRef.current) return;
     const t = setInterval(async () => {
       const { ok, data } = await post({ action: 'state', member: memberRef.current }).catch(() => ({ ok: false, data: null } as any));
       if (!ok) return;
@@ -434,6 +453,13 @@ export function MedalPusherStage({ selectedMember, selectedMemberTickets, sandbo
 
   const canBuy = sandboxMode || (selectedMemberTickets >= 1 && dailyBuy.used < dailyBuy.limit);
 
+  if (replay) {
+    return (
+      <div className="relative w-full h-full">
+        <div ref={mountRef} className="absolute inset-0" />
+      </div>
+    );
+  }
   return (
     <div className="relative w-full h-full">
       <div ref={mountRef} className="absolute inset-0" />

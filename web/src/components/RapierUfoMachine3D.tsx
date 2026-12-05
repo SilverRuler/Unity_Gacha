@@ -71,10 +71,11 @@ import {
   PrizeSpec,
 } from '@/constants/prizes';
 import { isPrizeSpanningRedAndBlueBar } from '@/lib/gachaEffects';
-import { PachinkoBoard, PachinkoBoardHandle } from '@/components/PachinkoBoard';
+import { PachinkoBoard, PachinkoBoardHandle, type PachinkoFrame } from '@/components/PachinkoBoard';
 import AdminQuotaReset from './AdminQuotaReset';
 import { MedalPusherStage } from '@/components/MedalPusherStage';
-import { HoldemStage, HoldemRules } from '@/components/HoldemStage';
+import { HoldemRules } from '@/components/HoldemStage';
+import { HoldemHub } from '@/components/HoldemHub';
 import { LobbyBackButton } from '@/components/LobbyBackButton';
 import { CheerLayer } from '@/components/CheerLayer';
 import { GACHA2_MODE, isUnityMachine, startUnityCraneEngine } from '@/unity/unityCraneEngine';
@@ -959,7 +960,18 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
   const [capsuleTravel, setCapsuleTravel] = useState<{ capsule: CapsuleVisual; phase: 'start' | 'end'; startLeft: string; startTop: string } | null>(null);
   const [capsuleSelectedDotIndex, setCapsuleSelectedDotIndex] = useState<number | null>(null);
 
+  // 🎬 미니게임 리플레이 (12-05): 서버에 저장된 결과로 같은 화면·같은 연출을 다시 재생 (입력은 막음)
+  const [miniReplay, setMiniReplay] = useState<{ game: string; member: string; boxLabel: string; createdAt: number; done: boolean } | null>(null);
+  const miniReplayRef = useRef<typeof miniReplay>(null);
+  miniReplayRef.current = miniReplay;
+  const miniReplayTokenRef = useRef(0);
+  const [holdemReplay, setHoldemReplay] = useState<any>(null);
+  const [holdemReplayFrames, setHoldemReplayFrames] = useState<any[] | null>(null);
+  const [pachinkoReplayFrames, setPachinkoReplayFrames] = useState<PachinkoFrame[] | null>(null);
+  const [medalReplay, setMedalReplay] = useState<any>(null);
+  const medalReplayDoneRef = useRef<(() => void) | null>(null);
   const handleCapsuleStart = useCallback(() => {
+    if (miniReplayRef.current) return; // 🎬 리플레이 재생 중
     setCapsuleError('');
     setCapsuleResult(null);
     setCapsuleReadyToPull(true);
@@ -967,6 +979,8 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
 
   const handleCapsulePull = useCallback(async () => {
     if (!capsuleReadyToPull || capsuleSpinning) return;
+    if (miniReplayRef.current) return; // 🎬 리플레이 재생 중
+
     if (!selectedMember || selectedMemberTickets < capsuleTicketsUsed) return;
     setCapsuleError('');
     setCapsuleSpinning(true);
@@ -1074,6 +1088,8 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
 
   const handleSlotPull = useCallback(async () => {
     if (slotSpinning) return;
+    if (miniReplayRef.current) return; // 🎬 리플레이 재생 중
+
     if (!selectedMember) {
       setSlotError('유저를 먼저 선택하세요');
       return;
@@ -1247,6 +1263,8 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
 
   const handleRouletteSpin = useCallback(async () => {
     if (rouletteSpinning) return;
+    if (miniReplayRef.current) return; // 🎬 리플레이 재생 중
+
     if (!selectedMember) {
       setRouletteError('유저를 먼저 선택하세요');
       return;
@@ -1393,6 +1411,8 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
 
   const handleJankenStart = useCallback(async () => {
     if (jankenPhase === 'cycling' || jankenPhase === 'fever') return;
+    if (miniReplayRef.current) return; // 🎬 리플레이 재생 중
+
     if (!selectedMember) {
       setJankenError('유저를 먼저 선택하세요');
       return;
@@ -1451,6 +1471,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
 
   const handleJankenPick = useCallback(
     async (hand: JankenHand) => {
+      if (miniReplayRef.current) return; // 🎬 리플레이 재생 중
       if (jankenPhase !== 'cycling' || !jankenRoundIdRef.current) return;
       stopJankenTicker();
 
@@ -1793,7 +1814,8 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
       const resp = await fetch('/api/gacha/pachinko', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'spin', member: selectedMember }),
+        // 🎬 리플레이용: 챠카에 들어가기 직전 8초의 구슬 위치 (화면 연출용, 판정과 무관)
+        body: JSON.stringify({ action: 'spin', member: selectedMember, frames: pachinkoBoardRef.current?.getRecentFrames?.() || [] }),
       });
       const data = await resp.json();
 
@@ -2473,6 +2495,230 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
     pendingReplayRef.current = null;
     setReplayInfo(null);
   }, []);
+  const stopMiniReplay = useCallback(() => {
+    miniReplayTokenRef.current += 1;
+    if (slotSpinTimerRef.current) clearInterval(slotSpinTimerRef.current);
+    slotSpinTimerRef.current = null;
+    stopJankenTicker();
+    if (jankenWheelAnimRef.current) cancelAnimationFrame(jankenWheelAnimRef.current);
+    jankenWheelAnimRef.current = null;
+    setSlotSpinning(false);
+    setRouletteSpinning(false);
+    setCapsuleSpinning(false);
+    setCapsuleTravel(null);
+    setCapsuleSelectedDotIndex(null);
+    setJankenPhase('idle');
+    setJankenResult(null);
+    setJankenWinFlash(false);
+    setJankenLoseFlash(false);
+    setHoldemReplay(null);
+    setHoldemReplayFrames(null);
+    setPachinkoReplayFrames(null);
+    setMedalReplay(null);
+    medalReplayDoneRef.current = null;
+    if (pachinkoReelTimerRef.current) clearInterval(pachinkoReelTimerRef.current);
+    pachinkoReelTimerRef.current = null;
+    setMiniReplay(null);
+  }, [stopJankenTicker]);
+  const runMiniReplay = useCallback(
+    async (rp: any) => {
+      const token = ++miniReplayTokenRef.current;
+      const alive = () => miniReplayTokenRef.current === token;
+      const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+      const d = rp.data || {};
+      const game = String(rp.game);
+      const done = () => alive() && setMiniReplay((m) => (m ? { ...m, done: true } : m));
+      setMiniReplay({ game, member: rp.member, boxLabel: rp.boxLabel, createdAt: rp.createdAt, done: false });
+      setShowSlotMachine(game === 'slot');
+      setShowJanken(game === 'janken');
+      setShowRoulette(game === 'roulette');
+      setShowPachinko(game === 'pachinko');
+      setPachinkoReplayFrames(null);
+      setShowMedal(game === 'medal');
+      setMedalReplay(null);
+      medalReplayDoneRef.current = null;
+      const isHoldem = game === 'holdem' || game === 'holdem_table';
+      setShowHoldem(isHoldem);
+      setHoldemReplay(null);
+      setHoldemReplayFrames(null);
+      if (game === 'capsule' && typeof rp.machineIndex === 'number' && rp.machineIndex !== machineIndexRef.current) onSelectMachine?.(rp.machineIndex);
+      await wait(450); // 화면 전환 후
+      if (!alive()) return;
+      const sound = (ok: boolean) => {
+        if (!ok || !soundEnabledRef.current) return;
+        const pick = Math.random() < 0.5 ? finishAudioRef.current : finish2AudioRef.current;
+        try {
+          if (pick) {
+            pick.currentTime = 0;
+            pick.play().catch(() => {});
+          }
+        } catch {}
+      };
+      if (game === 'slot') {
+        setSlotError('');
+        setSlotResult(null);
+        setSlotSpinning(true);
+        const keys = SLOT_SYMBOLS.map((x) => x.key);
+        if (slotSpinTimerRef.current) clearInterval(slotSpinTimerRef.current);
+        slotSpinTimerRef.current = setInterval(() => setSlotReels([0, 1, 2].map(() => keys[Math.floor(Math.random() * keys.length)])), 80);
+        await wait(1500);
+        if (slotSpinTimerRef.current) clearInterval(slotSpinTimerRef.current);
+        slotSpinTimerRef.current = null;
+        if (!alive()) return;
+        setSlotReels(Array.isArray(d.reels) ? d.reels : SLOT_IDLE_REELS);
+        setSlotResult({ won: !!rp.won, rewardAmount: Number(d.rewardAmount) || 0 });
+        setSlotSpinning(false);
+        sound(!!rp.won);
+        done();
+      } else if (game === 'roulette') {
+        setRouletteError('');
+        setRouletteResult(null);
+        setRouletteSpinning(true);
+        runRouletteSpin(Number(d.wheelIndex) || 0, () => {
+          if (!alive()) return;
+          setRouletteResult({ resultType: String(d.resultType || 'blank'), delta: Number(d.actualDelta) || 0 });
+          setRouletteSpinning(false);
+          sound(Number(d.actualDelta) > 0);
+          done();
+        });
+      } else if (game === 'janken') {
+        setJankenError('');
+        setJankenResult(null);
+        setJankenWinFlash(false);
+        setJankenLoseFlash(false);
+        setJankenWheelLitIndex(0);
+        // 서버와 같은 seed·간격·위상으로 손모양을 돌리다가, 실제로 누른 시점(elapsedMs)에 멈춘다
+        jankenIntervalRef.current = Number(d.intervalMs) || 120;
+        jankenPhaseOffsetRef.current = Number(d.phaseOffsetMs) || 0;
+        jankenSeedRef.current = Number(d.seed) || 0;
+        jankenCycleStartRef.current = Date.now();
+        setJankenPhase('cycling');
+        startJankenTicker();
+        await wait(Math.min(10_000, Math.max(300, Number(d.elapsedMs) || 1200)));
+        stopJankenTicker();
+        if (!alive()) return;
+        const serverHand = d.serverHand as JankenHand;
+        const clicked = ({ rock: '✊ 바위', scissors: '✌️ 가위', paper: '✋ 보' } as Record<string, string>)[String(d.clickedHand)] || String(d.clickedHand);
+        if (d.outcome === 'win') {
+          setJankenPhase('fever');
+          setJankenWinFlash(true);
+          runJankenWheelSpin(Number(d.wheelIndex) || 0, () => {
+            if (!alive()) return;
+            setJankenWinFlash(false);
+            setJankenPhase('result');
+            setJankenResult({ outcome: 'win', serverHand, message: `🎉 ${rp.member}: ${clicked} 승리! 가챠권 +${d.ticketsAwarded}장`, ticketsAwarded: Number(d.ticketsAwarded) || 0 });
+            sound(true);
+            done();
+          });
+        } else {
+          setJankenPhase('result');
+          setJankenLoseFlash(true);
+          setTimeout(() => alive() && setJankenLoseFlash(false), 1600);
+          setJankenResult({ outcome: 'lose', serverHand, message: d.wasTie ? `😢 ${rp.member}: ${clicked} — 비김(패배 처리)` : `😢 ${rp.member}: ${clicked} — 패배` });
+          done();
+        }
+      } else if (game === 'capsule') {
+        setCapsuleError('');
+        setCapsuleResult(null);
+        setCapsuleTicketsUsed((Math.min(3, Math.max(1, Number(d.ticketsUsed) || 1)) as 1 | 2 | 3));
+        setCapsuleSpinning(true);
+        await wait(1600);
+        if (!alive()) return;
+        const capsule = d.prizeKey === 'miss' || !d.won ? MISS_CAPSULE : CAPSULE_PRIZES.find((c) => c.key === d.prizeKey) || MISS_CAPSULE;
+        const matching = CAPSULE_FILL_DOTS.map((dd, idx) => ({ d: dd, idx })).filter(({ d: dd }) => (capsule.img ? dd.img === capsule.img : !dd.img));
+        const pool = matching.length > 0 ? matching : CAPSULE_FILL_DOTS.map((dd, idx) => ({ d: dd, idx }));
+        const picked = pool[Math.floor(Math.random() * pool.length)];
+        setCapsuleSpinning(false);
+        setCapsuleSelectedDotIndex(picked.idx);
+        await wait(260);
+        if (!alive()) return;
+        setCapsuleTravel({ capsule, phase: 'start', startLeft: picked.d.left, startTop: picked.d.top });
+        await wait(40);
+        setCapsuleTravel({ capsule, phase: 'end', startLeft: picked.d.left, startTop: picked.d.top });
+        await wait(820);
+        if (!alive()) return;
+        setCapsuleTravel(null);
+        setCapsuleSelectedDotIndex(null);
+        setCapsuleResult({ won: !!d.won, capsule, rewardAmount: Number(d.rewardAmount) || 0 });
+        sound(!!d.won);
+        done();
+      } else if (game === 'pachinko') {
+        const frames: PachinkoFrame[] = Array.isArray(rp.frames) ? rp.frames : [];
+        setPachinkoMsg('');
+        setPachinkoReplayFrames(frames.slice());
+        const enterAt = frames.find((f) => f.c)?.t ?? frames[frames.length - 1]?.t ?? 0;
+        await wait(enterAt);
+        if (!alive()) return;
+        // 챠카 진입 → 릴 회전 → 좌·중·우 순서로 정지 (실제 플레이와 같은 타이밍)
+        const reels: string[] = Array.isArray(d.reels) ? d.reels : ['-', '-', '-'];
+        if (pachinkoReelTimerRef.current) clearInterval(pachinkoReelTimerRef.current);
+        pachinkoReelTimerRef.current = setInterval(() => setPachinkoReels([0, 1, 2].map(() => String(Math.floor(Math.random() * 9) + 1))), 80);
+        await wait(900);
+        if (pachinkoReelTimerRef.current) clearInterval(pachinkoReelTimerRef.current);
+        pachinkoReelTimerRef.current = null;
+        if (!alive()) return;
+        setPachinkoReels([reels[0], '?', '?']);
+        await wait(260);
+        setPachinkoReels([reels[0], reels[1], '?']);
+        await wait(420);
+        if (!alive()) return;
+        setPachinkoReels(reels);
+        if (rp.won) {
+          setPachinkoMsg(`🎊 ${rp.member} 대당첨! ${reels.join('')} · 보너스 구슬 ${Number(d.bonusBalls) || 0}개`);
+          setPachinkoMsgTone('win');
+        } else {
+          setPachinkoMsg(`${rp.member} · ${reels.join('')} 꽝`);
+          setPachinkoMsgTone('lose');
+        }
+        sound(!!rp.won);
+        done();
+      } else if (game === 'medal') {
+        // Unity 녹화본(최근 12초)을 키네마틱으로 재생 — 끝나면 Unity 가 medal_replay_end 를 보낸다
+        medalReplayDoneRef.current = () => {
+          if (alive()) {
+            sound(true);
+            done();
+          }
+        };
+        setMedalReplay({ ...(d || {}), frames: Array.isArray(rp.frames) ? rp.frames : [], nonce: Date.now() });
+      } else if (game === 'holdem') {
+        const mult = Number(d.ante) > 0 ? Math.round(Number(d.play) / Number(d.ante)) : 0;
+        const steps = d.folded ? 3 : mult >= 3 ? 1 : mult === 2 ? 2 : 3;
+        setHoldemReplay({ deck: d.deck, ante: Number(d.ante), trips: Number(d.trips) || 0, play: Number(d.play) || 0, folded: !!d.folded, nonce: Date.now() });
+        await wait(1600 * steps + 300);
+        if (!alive()) return;
+        sound(Number(d.net) > 0);
+        done();
+      } else if (game === 'holdem_table') {
+        const frames = Array.isArray(rp.frames) ? rp.frames : [];
+        setHoldemReplayFrames(frames.slice());
+        let total = 0;
+        for (let i = 1; i < frames.length; i++) total += Math.min(2500, Math.max(250, frames[i].t - frames[i - 1].t));
+        await wait(total + 400);
+        if (!alive()) return;
+        done();
+      } else {
+        done();
+      }
+    },
+    [onSelectMachine, runRouletteSpin, runJankenWheelSpin, startJankenTicker, stopJankenTicker]
+  );
+  // 리플레이 중에 다른 게임판으로 옮기면 리플레이를 끝낸다 (처음 화면이 맞춰진 뒤부터 감시)
+  const miniReplayMatchedRef = useRef(false);
+  const miniCurGame = showHoldem ? 'holdem' : showSlotMachine ? 'slot' : showJanken ? 'janken' : showRoulette ? 'roulette' : showPachinko ? 'pachinko' : showMedal ? 'medal' : isCapsuleSlot(machineIndex) ? 'capsule' : 'crane';
+  useEffect(() => {
+    if (!miniReplay) {
+      miniReplayMatchedRef.current = false;
+      return;
+    }
+    const want = miniReplay.game === 'holdem_table' ? 'holdem' : miniReplay.game;
+    if (miniCurGame === want) miniReplayMatchedRef.current = true;
+    else if (miniReplayMatchedRef.current) stopMiniReplay();
+  }, [miniReplay, miniCurGame, stopMiniReplay]);
+  const runMiniReplayRef = useRef(runMiniReplay);
+  runMiniReplayRef.current = runMiniReplay;
+  const lastMiniReplayRef = useRef<any>(null);
+
   useEffect(() => {
     const onReq = async (ev: Event) => {
       const id = (ev as CustomEvent).detail?.replayId;
@@ -2486,8 +2732,16 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
         setReplayNotice('🎬 리플레이 불러오는 중...');
         const r = await fetch(`/api/gacha/replay?id=${encodeURIComponent(id)}`);
         const d = await r.json();
+        if (d?.success && d.replay?.game && d.replay.game !== 'crane') {
+          setReplayNotice('');
+          stopReplay();
+          lastMiniReplayRef.current = d.replay;
+          runMiniReplayRef.current(d.replay);
+          return;
+        }
         if (!d?.success || !d.replay?.frames?.length) throw new Error(d?.message || '리플레이가 없습니다.');
         setReplayNotice('');
+        if (miniReplayRef.current) stopMiniReplay();
         stopReplay();
         setShowSlotMachine(false);
         setShowJanken(false);
@@ -2510,7 +2764,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
       onReq(new CustomEvent('aial-play-replay', { detail: { replayId: pending } }));
     }
     return () => window.removeEventListener('aial-play-replay', onReq);
-  }, [onSelectMachine, stopReplay]);
+  }, [onSelectMachine, stopReplay, stopMiniReplay]);
 
   // 🎰 미니게임 화면(777·짱켄맨·파친코·룰렛)에도 크레인과 같은 응원 · 로비로 나가기 (12-05)
   //   응원 채널: 18=777, 19=짱켄맨, 20=파친코, 21=룰렛. bottomPx = 게임 조작 버튼을 가리지 않게 띄울 높이
@@ -5290,7 +5544,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
           <div className="flex items-center gap-2 min-w-0">
             {showHoldem ? (
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/50 text-amber-100 text-[11px] font-black shrink-0">
-                🃏 얼티밋 홀덤 <span className="text-slate-300 font-bold hidden sm:inline">· 딜러와 1:1 텍사스 홀덤</span>
+                🃏 텍사스 홀덤 <span className="text-slate-300 font-bold hidden sm:inline">· 딜러 1:1 얼티밋 · 👥 멀티 테이블</span>
               </span>
             ) : showSlotMachine ? (
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-500/15 border border-red-400/50 text-amber-300 text-[11px] font-black shrink-0">
@@ -5737,11 +5991,27 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
           />
         </div>
       )}
-      <div className={`relative w-full bg-[#040c14] select-none overflow-hidden ${isFocusedMode ? 'flex-1 min-h-[360px]' : showHoldem ? 'h-[600px] sm:h-[620px]' : showSlotMachine ? 'h-[560px] sm:h-[600px]' : showJanken ? 'h-[540px] sm:h-[600px]' : showMedal ? 'h-[520px] sm:h-[560px]' : showPachinko ? 'h-[540px] sm:h-[560px]' : showRoulette ? 'h-[460px] sm:h-[500px]' : isCapsuleSlot(machineIndex) ? 'h-[560px] sm:h-[580px]' : 'h-[300px] sm:h-[450px]'}`}>
+      <div className={`relative w-full bg-[#040c14] select-none overflow-hidden ${isFocusedMode ? 'flex-1 min-h-[360px]' : showHoldem ? 'h-[640px] sm:h-[660px]' : showSlotMachine ? 'h-[560px] sm:h-[600px]' : showJanken ? 'h-[540px] sm:h-[600px]' : showMedal ? 'h-[520px] sm:h-[560px]' : showPachinko ? 'h-[540px] sm:h-[560px]' : showRoulette ? 'h-[460px] sm:h-[500px]' : isCapsuleSlot(machineIndex) ? 'h-[560px] sm:h-[580px]' : 'h-[300px] sm:h-[450px]'}`}>
       {stageOverlay}
+      {miniReplay && (
+        <div className="absolute top-2 left-1/2 -translate-x-1/2 z-[46] flex items-center gap-2 max-w-[94%] px-3 py-1.5 rounded-full bg-fuchsia-950/90 border border-fuchsia-400/60 text-white text-[11px] sm:text-xs font-black shadow-xl">
+          <span className="shrink-0">🎬 리플레이</span>
+          <span className="truncate text-fuchsia-100">
+            {miniReplay.member} · {miniReplay.boxLabel} · {new Date(miniReplay.createdAt + 9 * 3600_000).toISOString().slice(5, 16).replace('T', ' ')}
+          </span>
+          {miniReplay.done && lastMiniReplayRef.current && (
+            <button type="button" onClick={() => runMiniReplay(lastMiniReplayRef.current)} className="shrink-0 px-2 py-0.5 rounded-full bg-fuchsia-600 hover:bg-fuchsia-500 cursor-pointer">
+              ↻ 다시
+            </button>
+          )}
+          <button type="button" onClick={stopMiniReplay} className="shrink-0 px-2 py-0.5 rounded-full bg-slate-700 hover:bg-slate-600 cursor-pointer" aria-label="리플레이 닫기">
+            ✕
+          </button>
+        </div>
+      )}
       {showHoldem ? (
         <div key="stage-holdem" className="relative w-full h-full">
-          <HoldemStage
+          <HoldemHub
             selectedMember={selectedMember}
             selectedMemberTickets={selectedMemberTickets}
             sandboxMode={sandboxMode}
@@ -5750,11 +6020,16 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
             onPlayed={onPachinkoPlayed}
             onBackToLobby={onBackToLobby}
             corner={renderMiniCorner(22, suspendedMinigames.includes('holdem' as any), 0)}
+            replay={miniReplay ? holdemReplay : null}
+            replayFrames={miniReplay ? holdemReplayFrames : null}
           />
         </div>
       ) : showMedal ? (
         <div key="stage-medal" className="relative w-full h-full">
           <MedalPusherStage
+            key={miniReplay && medalReplay ? `medal-replay-${medalReplay.nonce}` : 'medal-live'}
+            replay={miniReplay ? medalReplay : null}
+            onReplayEnd={() => medalReplayDoneRef.current?.()}
             selectedMember={selectedMember}
             selectedMemberTickets={selectedMemberTickets}
             sandboxMode={sandboxMode}
@@ -5833,6 +6108,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
             onChuckerEnter={handlePachinkoChucker}
             onBallLaunched={handlePachinkoBallLaunched}
             soundEnabled={soundEnabled}
+            replayFrames={miniReplay ? pachinkoReplayFrames : null}
           />
           {renderMiniCorner(20, isPachinkoSuspended, 0)}
         </div>

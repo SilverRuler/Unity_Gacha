@@ -3,6 +3,7 @@
  * 크레인과 같은 Unity 인스턴스(shared)를 로비 컨테이너로 옮겨 붙이고 JsLobbyEnter 로 로비 모드로 바꾼다.
  * 간판·카펫·이름표 같은 글자 텍스처는 여기서 캔버스로 그려 blob URL 로 넘긴다 (Unity WebGL 은 한글 폰트가 없음).
  */
+import { BOOTH_PLACE, LOBBY_DECOR, LOBBY_HALL, LOBBY_ZONES, cabinetPlace } from './lobbyLayout';
 import { ensureShared, shared } from './unityCraneEngine';
 
 export interface LobbyCabinetSpec {
@@ -53,7 +54,8 @@ export interface LobbyAvatarState {
   say?: string;
   sayId?: string;
   /** 장착한 칭호 (이름표에 표시) */
-  title?: string;
+  title?: string;  /** 👗 치장실 꾸미기 (Unity 로 그대로 전달) */
+  look?: Record<string, string>;
 }
 
 export interface LobbyControl {
@@ -65,7 +67,9 @@ export interface LobbyControl {
   /** 내 캐릭터 (빈 문자열 = 구경만) */
   setMe: (name: string) => void;
   /** 방향 입력 -1~1 (y+ = 화면 안쪽) */
-  move: (x: number, y: number) => void;
+  move: (x: number, y: number, run?: boolean) => void;
+  /** 12-05: 그 사람 옆으로 순간이동 */
+  goTo: (name: string) => void;
   /** 근처 기계/부스를 바라보게 */
   faceNear: () => void;
 }
@@ -388,14 +392,19 @@ export function startUnityLobbyEngine(o: LobbyEngineOptions): { control: LobbyCo
     cached('welcome', () => drawNeonSign(['WELCOME!', 'AIAL 오락실에 오신 걸 환영합니다'], 1024, 170, ['#facc15', '#f9a8d4'])),
     Promise.all(o.cabinets.map((c) => cached(`mq|${c.key}|${c.title}|${c.sub}`, () => drawMarquee(c)))),
     Promise.all(LOBBY_BOOTHS.map((b) => cached(`booth|${b.key}|${b.title}|${b.sub}`, () => drawBoothSign(b)))),
-  ]).then(([carpet, sign, welcome, marquees, boothSigns]) => {
+    Promise.all(LOBBY_ZONES.map((z) => cached(`zone|${z.key}|${z.title}|${z.sub}`, () => drawBoothSign({ key: z.key, kind: 'fame', x: 0, z: 0, accent: z.color, icon: '', title: z.title, sub: z.sub })))),
+  ]).then(([carpet, sign, welcome, marquees, boothSigns, zoneSigns]) => {
     if (disposed) return;
     enterPayload = JSON.stringify({
       carpet,
       sign,
       welcome,
-      cabinets: o.cabinets.map((c, i) => ({ key: c.key, kind: c.kind, row: c.row, slot: c.slot, accent: c.accent, marquee: marquees[i] })),
-      booths: LOBBY_BOOTHS.map((b, i) => ({ key: b.key, kind: b.kind, x: b.x, z: b.z, accent: b.accent, sign: boothSigns[i] })),
+      // 12-05: 구역별 배치 — 자리(x/z/yaw)가 있으면 Unity 가 row/slot 대신 그걸 쓴다
+      hall: LOBBY_HALL,
+      cabinets: o.cabinets.map((c, i) => ({ key: c.key, kind: c.kind, row: c.row, slot: c.slot, accent: c.accent, marquee: marquees[i], ...(cabinetPlace(c.key) || {}) })),
+      booths: LOBBY_BOOTHS.map((b, i) => ({ key: b.key, kind: b.kind, accent: b.accent, sign: boothSigns[i], ...(BOOTH_PLACE[b.key] || { x: b.x, z: b.z }) })),
+      zones: LOBBY_ZONES.map((z, i) => ({ x: z.x, z: z.z, w: z.w, d: z.d, color: z.color, sign: zoneSigns[i] })),
+      decor: LOBBY_DECOR,
     });
     if (shared.ready) doEnter();
   });
@@ -468,11 +477,14 @@ export function startUnityLobbyEngine(o: LobbyEngineOptions): { control: LobbyCo
       meName = name || '';
       if (entered) send('JsLobbyMe', meName);
     },
-    move: (x, y) => {
-      send('JsLobbyMove', `${f(x)}|${f(y)}`);
+    move: (x, y, run) => {
+      send('JsLobbyMove', `${f(x)}|${f(y)}|${run ? 1 : 0}`);
     },
     faceNear: () => {
       send('JsLobbyFaceNear');
+    },
+    goTo: (name) => {
+      send('JsLobbyGoTo', name);
     },
   };
 

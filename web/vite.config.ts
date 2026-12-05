@@ -15,7 +15,7 @@ export default defineConfig({
     host: true,
     proxy: {
       '/api': {
-        target: 'https://win.silverruler.xyz',
+        target: 'https://win.silverruler.cloud',
         changeOrigin: true,
       },
     },

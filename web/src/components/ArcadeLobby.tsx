@@ -9,6 +9,7 @@
 import { GameChatToast } from '@/components/GameChatToast';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
+import AvatarDresser, { lookForUnity, setLocalLook, useLobbyLooks } from './AvatarDresser';
 import { startUnityLobbyEngine, LOBBY_BOOTHS, isBoothKey, type LobbyBoothKind, type LobbyCabinetSpec, type LobbyControl, type LobbyAvatarState } from '../unity/unityLobbyEngine';
 import ArcadePanel from './ArcadePanels';
 import {
@@ -334,6 +335,8 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
   nearRef.current = nearKey;
   const pickRef = useRef('');
   const [titles, setTitles] = useState<Record<string, string>>({});
+  const looks = useLobbyLooks();
+  const [dressOpen, setDressOpen] = useState(false);
   const loadTitles = useCallback(async () => {
     try {
       const r = await fetch(`/api/arcade/profile?titles=1&_t=${Date.now()}`, { cache: 'no-store' });
@@ -544,13 +547,23 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
 
   // ── 방향키 (터치 버튼 + 키보드 방향키/WASD) ──
   const held = useRef(new Set<string>());
+  // 12-05 달리기: Shift 누르는 동안 / 달리기 버튼(켜기·끄기)
+  const shiftRef = useRef(false);
+  const [runOn, setRunOn] = useState(false);
+  const runOnRef = useRef(runOn);
+  runOnRef.current = runOn;
+  const runPressRef = useRef<{ t: number; was: boolean } | null>(null);
+  const [shiftHeld, setShiftHeld] = useState(false);
   const pushMove = useCallback(() => {
     const h = held.current;
     const x = (h.has('right') ? 1 : 0) - (h.has('left') ? 1 : 0);
     const y = (h.has('up') ? 1 : 0) - (h.has('down') ? 1 : 0);
     const n = Math.hypot(x, y) || 1;
-    ctrlRef.current?.move(x / n, y / n);
+    ctrlRef.current?.move(x / n, y / n, shiftRef.current || runOnRef.current);
   }, []);
+  useEffect(() => {
+    pushMove();
+  }, [runOn, pushMove]);
   const press = useCallback((dir: string, on: boolean) => {
     if (on && !meRef.current) {
       setNotice('위에서 멤버를 선택하면 내 캐릭터를 움직일 수 있어요.');
@@ -567,6 +580,14 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
       return !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
     };
     const down = (e: KeyboardEvent) => {
+      if (e.key === 'Shift') {
+        if (!shiftRef.current && !typing(e)) {
+          shiftRef.current = true;
+          setShiftHeld(true);
+          pushMove();
+        }
+        return;
+      }
       if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
       if (panelRef.current) return; // 부스 패널이 열려 있으면 로비 조작 안 함 (Esc 는 패널이 처리)
       const tag = (e.target as HTMLElement | null)?.tagName;
@@ -603,11 +624,19 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
       if (!held.current.has(dir)) press(dir, true);
     };
     const up = (e: KeyboardEvent) => {
+      if (e.key === 'Shift' && shiftRef.current) {
+        shiftRef.current = false;
+        setShiftHeld(false);
+        pushMove();
+        return;
+      }
       const dir = KEY[e.key];
       if (dir && held.current.has(dir)) press(dir, false);
     };
     const blur = () => {
       held.current.clear();
+      shiftRef.current = false;
+      setShiftHeld(false);
       pushMove();
     };
     window.addEventListener('keydown', down);
@@ -699,6 +728,8 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
     for (const c of chat) if (now - c.ts < SAY_MS) sayBy.set(c.member, c);
     for (const a of placed.values()) {
       if (titles[a.name]) a.title = titles[a.name];
+      const lk = lookForUnity(looks[a.name]);
+      if (lk) a.look = lk;
       const c = sayBy.get(a.name);
       if (c) {
         a.say = c.text;
@@ -706,7 +737,7 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
       }
     }
     return { byKey, avatars: [...placed.values()] };
-  }, [machines, reservations, viewers, suspendedMachines, allSuspended, medalSuspended, medalLock, selectedMember, positions, chat, titles, Math.floor(now / 3000)]);
+  }, [machines, reservations, viewers, suspendedMachines, allSuspended, medalSuspended, medalLock, selectedMember, positions, chat, titles, looks, Math.floor(now / 3000)]);
 
   useEffect(() => {
     if (!ready || (window as any).__aialLobbyFreeze) return; // 테스트에서 가짜 상태를 넣을 때 실제 상태로 덮어쓰지 않게
@@ -856,7 +887,7 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
             🏛️ AIAL 오락실 로비
             <span className="text-[10px] px-2 py-0.5 rounded-full bg-violet-500/25 border border-violet-400/50 text-violet-200">BETA</span>
           </div>
-          <div className="text-[11px] text-slate-400 truncate">방향키 이동 · 스페이스 상호작용 · 엔터 채팅 · -/= 축소·확대 · 기계/부스를 눌러 열기 · 드래그 회전</div>
+          <div className="text-[11px] text-slate-400 truncate">방향키 이동 · Shift 달리기 · 스페이스 상호작용 · 엔터 채팅 · -/= 축소·확대 · 기계/부스를 눌러 열기 · 드래그 회전</div>
         </div>
         {/* 모바일: 게임판 목록 접기/펼치기 (기본 접힘, 매 접속마다 초기화) */}
         <button
@@ -915,6 +946,7 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
             </button>
           );
         })()}
+        <DressButton onClick={() => setDressOpen(true)} />
         {LOBBY_BOOTHS.map((b) => (
           <button
             key={b.key}
@@ -932,7 +964,7 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
         onContextMenu={(e) => e.preventDefault()}
       >
         <div ref={mountRef} className="absolute inset-0" />
-        <GameChatToast member={selectedMember} mode="lobby" feed={chat} />
+        <GameChatToast member={selectedMember} mode="lobby" feed={chat} clientId={clientId} getAdminCreds={getAdminCreds} />
         {/* 입력 오버레이 */}
         <div
           className={`absolute inset-0 z-10 ${hoverKey ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing'}`}
@@ -958,7 +990,7 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
             type="button"
             onClick={() => setShowOnline((v) => !v)}
             className="text-[11px] font-black text-emerald-200 px-2.5 py-1 rounded-xl bg-slate-950/85 border border-emerald-400/50 shadow-lg cursor-pointer hover:bg-slate-900"
-            title="접속자 목록"
+            title="접속자 목록 (이름을 누르면 그 사람 옆으로 순간이동)"
           >
             👥 {onlineCount}명 {showOnline ? '▲' : '▼'}
           </button>
@@ -973,12 +1005,31 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
                       : a.spot === 'queue' ? `⏳ ${cabName(a.key || '')?.title ?? ''} 대기`
                       : a.spot === 'watch' ? `👀 ${cabName(a.key || '')?.title ?? ''} 관전`
                       : '🏛️ 로비';
+                  const isMe = a.name === selectedMember;
                   return (
-                    <div key={a.name} className="flex items-center gap-1.5 px-1 py-0.5 text-[11px]">
+                    <button
+                      type="button"
+                      key={a.name}
+                      disabled={isMe}
+                      onClick={() => {
+                        // 12-05: 이름 누르기 → 그 사람 옆으로 순간이동
+                        if (!meRef.current) {
+                          setNotice('위에서 멤버를 선택하면 내 캐릭터로 이동할 수 있어요.');
+                          return;
+                        }
+                        held.current.clear();
+                        pushMove();
+                        ctrlRef.current?.goTo(a.name);
+                        setShowOnline(false);
+                        setNotice(`✨ ${a.name}님 옆으로 순간이동!`);
+                      }}
+                      title={isMe ? '나' : `${a.name}님 옆으로 순간이동`}
+                      className={`w-full flex items-center gap-1.5 px-1 py-0.5 text-[11px] rounded-md text-left ${isMe ? 'cursor-default' : 'cursor-pointer hover:bg-emerald-500/15'}`}
+                    >
                       <span className="w-2 h-2 rounded-full shrink-0" style={{ background: a.color }} />
-                      <span className={`font-black truncate ${a.name === selectedMember ? 'text-amber-200' : 'text-slate-100'}`}>{a.name}</span>
+                      <span className={`font-black truncate ${isMe ? 'text-amber-200' : 'text-slate-100'}`}>{a.name}</span>
                       <span className="ml-auto text-[10px] text-slate-400 truncate max-w-[96px]">{where}</span>
-                    </div>
+                    </button>
                   );
                 })}
             </div>
@@ -1055,8 +1106,8 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
       </div>
 
       {/* 조작 바: 방향키 · 상호작용 · 채팅 */}
-      <div className="px-3 py-3 border-t border-slate-800 bg-slate-950 flex items-center justify-center gap-4 sm:gap-8 select-none">
-        <div className="grid grid-cols-3 grid-rows-3 gap-1 w-[138px] h-[138px] shrink-0 touch-none" onContextMenu={(e) => e.preventDefault()}>
+      <div className="px-3 py-3 border-t border-slate-800 bg-slate-950 flex items-center justify-center gap-1.5 sm:gap-8 select-none">
+        <div className="grid grid-cols-3 grid-rows-3 gap-1 w-[120px] h-[120px] sm:w-[138px] sm:h-[138px] shrink-0 touch-none" onContextMenu={(e) => e.preventDefault()}>
           {[
             { d: 'up', t: '▲', c: 'col-start-2 row-start-1' },
             { d: 'left', t: '◀', c: 'col-start-1 row-start-2' },
@@ -1086,9 +1137,47 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
         </div>
         <button
           type="button"
+          // 12-05: click 대신 pointerdown — 다른 손가락으로 방향키를 누르고 있어도 바로 먹힌다 (모바일 멀티터치는 click 이 안 옴)
+          //  짧게 톡 = 켜기/끄기 고정, 꾹 누르고 있으면 누르는 동안만 달리기 (PC 의 Shift 처럼)
+          onPointerDown={(e) => {
+            e.preventDefault();
+            if (!meRef.current) {
+              setNotice('위에서 멤버를 선택하면 내 캐릭터를 움직일 수 있어요.');
+              return;
+            }
+            try {
+              (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+            } catch {}
+            const was = runOnRef.current;
+            runPressRef.current = { t: performance.now(), was };
+            runOnRef.current = !was;
+            setRunOn(!was);
+          }}
+          onPointerUp={() => {
+            const p = runPressRef.current;
+            runPressRef.current = null;
+            if (p && !p.was && performance.now() - p.t > 350) {
+              runOnRef.current = false;
+              setRunOn(false);
+            }
+          }}
+          onPointerCancel={() => {
+            runPressRef.current = null;
+          }}
+          onContextMenu={(e) => e.preventDefault()}
+          title="달리기: 톡 = 켜기/끄기 · 꾹 = 누르는 동안 (PC: Shift)"
+          aria-pressed={runOn || shiftHeld}
+          className={`shrink-0 touch-none select-none w-[52px] h-[52px] sm:w-[64px] sm:h-[64px] rounded-full border-4 text-white font-black text-[11px] leading-tight shadow-lg active:scale-95 ${runOn || shiftHeld ? 'bg-gradient-to-b from-lime-300 to-emerald-600 border-white shadow-emerald-900/50' : 'bg-gradient-to-b from-slate-600 to-slate-800 border-slate-400/60 opacity-90'} ${selectedMember ? '' : 'opacity-50'}`}
+        >
+          🏃
+          <br />
+          {runOn || shiftHeld ? '달리기 ON' : '달리기'}
+        </button>
+        <button
+          type="button"
           onClick={interact}
           title="상호작용 (스페이스 바)"
-          className={`w-[76px] h-[76px] rounded-full bg-gradient-to-b from-amber-400 to-orange-600 border-4 text-white font-black text-xs shadow-lg shadow-orange-900/40 active:scale-95 ${nearKey ? 'border-white animate-pulse' : 'border-amber-200/60 opacity-80'}`}
+          className={`shrink-0 w-[64px] h-[64px] sm:w-[76px] sm:h-[76px] rounded-full bg-gradient-to-b from-amber-400 to-orange-600 border-4 text-white font-black text-xs shadow-lg shadow-orange-900/40 active:scale-95 ${nearKey ? 'border-white animate-pulse' : 'border-amber-200/60 opacity-80'}`}
         >
           {nearKey ? (isBoothKey(nearKey) ? LOBBY_BOOTHS.find((b) => b.key === nearKey)?.icon : pickKey === nearKey ? '▶' : '🔍') : '✋'}
           <br />
@@ -1106,7 +1195,7 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
             if (meRef.current) focusChat();
           }}
           title="채팅 (엔터)"
-          className={`relative w-[76px] h-[76px] rounded-full border-4 text-white font-black text-xs shadow-lg active:scale-95 ${chatOpen ? 'bg-gradient-to-b from-sky-300 to-sky-600 border-white/70' : 'bg-gradient-to-b from-sky-400 to-indigo-600 border-sky-200/60 shadow-indigo-900/40'}`}
+          className={`relative shrink-0 w-[64px] h-[64px] sm:w-[76px] sm:h-[76px] rounded-full border-4 text-white font-black text-xs shadow-lg active:scale-95 ${chatOpen ? 'bg-gradient-to-b from-sky-300 to-sky-600 border-white/70' : 'bg-gradient-to-b from-sky-400 to-indigo-600 border-sky-200/60 shadow-indigo-900/40'}`}
         >
           💬<br />채팅
           {unread > 0 && !chatOpen && (
@@ -1202,6 +1291,18 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
           lobbyMembers={info.avatars.map((a) => a.name)}
         />
       )}
+      {dressOpen && (
+        <AvatarDresser
+          member={selectedMember}
+          clientId={clientId}
+          getAdminCreds={getAdminCreds}
+          baseColor={memberColor(selectedMember)}
+          current={looks[selectedMember]}
+          isDesktop={isDesktop}
+          onClose={() => setDressOpen(false)}
+          onSaved={(lk) => setLocalLook(selectedMember, lk)}
+        />
+      )}
     </div>
   );
 }
@@ -1239,6 +1340,8 @@ const NAV_MINIGAMES: { key: string; icon: string; title: string; accent: string 
 export function ArcadeNavBar({ machines, reservations, viewers, suspendedMachines, allSuspended, medalSuspended = false, serverClockOffset, selectedMember, clientId, getAdminCreds, activeKey, locked, onPick }: NavBarProps) {
   const cabinets = useMemo(buildCabinets, []);
   const [panel, setPanel] = useState<LobbyBoothKind | null>(null);
+  const [dressOpen, setDressOpen] = useState(false);
+  const looks = useLobbyLooks();
   const [isDesktop, setIsDesktop] = useState(() => typeof window !== 'undefined' && window.matchMedia('(min-width: 640px)').matches);
   useEffect(() => {
     const mq = window.matchMedia('(min-width: 640px)');
@@ -1328,6 +1431,7 @@ export function ArcadeNavBar({ machines, reservations, viewers, suspendedMachine
             {g.icon} {g.title}{liveCount > 0 ? ` (${liveCount})` : ''}
           </button>
         ))}
+        <DressButton onClick={() => setDressOpen(true)} />
         {LOBBY_BOOTHS.map((b) => (
           <button
             key={b.key}
@@ -1349,6 +1453,32 @@ export function ArcadeNavBar({ machines, reservations, viewers, suspendedMachine
           lobbyMembers={viewers.map((v) => v.member).filter(Boolean)}
         />
       )}
+      {dressOpen && (
+        <AvatarDresser
+          member={selectedMember}
+          clientId={clientId}
+          getAdminCreds={getAdminCreds}
+          baseColor={memberColor(selectedMember)}
+          current={looks[selectedMember]}
+          isDesktop={isDesktop}
+          onClose={() => setDressOpen(false)}
+          onSaved={(lk) => setLocalLook(selectedMember, lk)}
+        />
+      )}
     </div>
+  );
+}
+
+/** 👗 치장실 버튼 — 관전(대기) 오른쪽 */
+function DressButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="shrink-0 px-3 py-1.5 rounded-full border text-[11px] font-black cursor-pointer hover:brightness-125"
+      style={{ borderColor: '#d946ef99', background: '#d946ef22', color: '#fff' }}
+    >
+      👗 치장실
+    </button>
   );
 }

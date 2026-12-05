@@ -17,6 +17,7 @@ import {
   settle,
   visibleBoard,
   type Card,
+  type HoldemAction,
   type HoldemRound,
   type Settlement,
   type Stage,
@@ -63,6 +64,8 @@ interface Props {
   onBackToLobby?: () => void;
   /** 테이블 위(조작 바 제외)에 얹을 응원 · 로비로 나가기 */
   corner?: ReactNode;
+  /** 🎬 리플레이 (12-05): 저장된 덱(9장)·행동을 같은 규칙 엔진으로 다시 진행 (조작 불가) */
+  replay?: { deck: Card[]; ante: number; trips: number; play: number; folded: boolean; nonce: number } | null;
 }
 
 const SUIT_SYM: Record<string, string> = { s: '♠', h: '♥', d: '♦', c: '♣' };
@@ -138,7 +141,7 @@ function sandboxView(r: HoldemRound, handId: string, result: Settlement | null):
   };
 }
 
-export function HoldemStage({ selectedMember, selectedMemberTickets, sandboxMode, suspended, playTone, onPlayed, onBackToLobby, corner }: Props) {
+export function HoldemStage({ selectedMember, selectedMemberTickets, sandboxMode, suspended, playTone, onPlayed, onBackToLobby, corner, replay }: Props) {
   const [chips, setChips] = useState(sandboxMode ? SANDBOX_START_CHIPS : 0);
   const [round, setRound] = useState<RoundView | null>(null);
   const [daily, setDaily] = useState<Daily | null>(null);
@@ -147,7 +150,6 @@ export function HoldemStage({ selectedMember, selectedMemberTickets, sandboxMode
   const [buyN, setBuyN] = useState(1);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
-  const [showReveal, setShowReveal] = useState(false);
   const sbRound = useRef<HoldemRound | null>(null);
   const onPlayedRef = useRef(onPlayed);
   onPlayedRef.current = onPlayed;
@@ -160,8 +162,42 @@ export function HoldemStage({ selectedMember, selectedMemberTickets, sandboxMode
     if (d?.round?.ante) setAnte(d.round.ante);
   }, []);
 
+  // 🎬 리플레이: 프리플랍 → (체크면) 플랍 → 리버 → 결과 순서로 같은 화면을 다시 보여준다
+  useEffect(() => {
+    if (!replay) return;
+    const timers: number[] = [];
+    const mult = replay.ante > 0 ? Math.round(replay.play / replay.ante) : 0;
+    const acts: HoldemAction[] = replay.folded
+      ? [{ kind: 'check' }, { kind: 'check' }, { kind: 'fold' }]
+      : mult >= 3
+      ? [{ kind: 'raise', mult }]
+      : mult === 2
+      ? [{ kind: 'check' }, { kind: 'raise', mult: 2 }]
+      : [{ kind: 'check' }, { kind: 'check' }, { kind: 'raise', mult: 1 }];
+    let r: HoldemRound = { deck: replay.deck, ante: replay.ante, trips: replay.trips, play: 0, stage: 'preflop', folded: false };
+    const id = `replay_${replay.nonce}`;
+    setMsg('');
+    setRound(sandboxView(r, id, null));
+    acts.forEach((a, i) => {
+      timers.push(
+        window.setTimeout(() => {
+          const o = applyAction(r, a);
+          if ('error' in o) return;
+          r = o.next;
+          const res = r.stage === 'done' ? settle(r) : null;
+          setRound(sandboxView(r, id, res));
+          const label = a.kind === 'check' ? '체크' : a.kind === 'fold' ? '폴드' : `${a.mult}배 레이즈`;
+          setMsg(`🎬 ${label}`);
+          tone(res ? (res.net > 0 ? 990 : 330) : 520);
+        }, 1600 * (i + 1))
+      );
+    });
+    return () => timers.forEach((t) => clearTimeout(t));
+  }, [replay, tone]);
+
   // 실전: 멤버가 바뀌면 상태 다시 불러오기 (진행 중인 판도 이어서)
   useEffect(() => {
+    if (replay) return;
     if (sandboxMode) return;
     setRound(null);
     setMsg('');
@@ -174,7 +210,7 @@ export function HoldemStage({ selectedMember, selectedMemberTickets, sandboxMode
     return () => {
       alive = false;
     };
-  }, [selectedMember, sandboxMode, apply]);
+  }, [selectedMember, sandboxMode, apply, replay]);
 
   const call = useCallback(
     async (body: Record<string, unknown>) => {
@@ -203,10 +239,9 @@ export function HoldemStage({ selectedMember, selectedMemberTickets, sandboxMode
   );
 
   const inHand = !!round && round.stage !== 'done';
-  const canAct = !!selectedMember && !suspended && !busy;
+  const canAct = !!selectedMember && !suspended && !busy && !replay;
 
   const deal = async () => {
-    setShowReveal(false);
     if (sandboxMode) {
       const need = requiredChips(ante, trips);
       if (chips < need) return setMsg(`칩 ${need}개가 필요합니다.`);
@@ -429,18 +464,6 @@ export function HoldemStage({ selectedMember, selectedMemberTickets, sandboxMode
         {(msg || round) && (
           <div className="flex items-center justify-between gap-2 text-[10px]">
             <span className={`font-bold ${msg ? 'text-amber-200' : 'text-slate-500'}`}>{msg || (inHand ? '레이즈는 한 판에 한 번 — 일찍 올릴수록 크게!' : '')}</span>
-            {round && !sandboxMode && (
-              <button type="button" onClick={() => setShowReveal((v) => !v)} className="text-slate-500 hover:text-slate-300 font-mono cursor-pointer shrink-0" title="판 시작 때 공개한 덱 해시 — 판이 끝나면 덱과 salt 로 검증할 수 있어요">
-                🔐 {round.deckHash.slice(0, 10)}…
-              </button>
-            )}
-          </div>
-        )}
-        {showReveal && round?.reveal && (
-          <div className="text-[10px] font-mono text-slate-400 break-all bg-slate-900/80 border border-slate-800 rounded-lg p-2">
-            sha256(덱.join(',') + '|' + salt) = {round.deckHash}
-            <br />덱: {round.reveal.deck.join(',')}
-            <br />salt: {round.reveal.salt}
           </div>
         )}
       </div>
@@ -483,6 +506,9 @@ export function HoldemRules() {
       </p>
       <p>
         <strong className="text-white">트립스</strong>(선택)는 딜러와 상관없이 내 족보로 판정 (폴드해도 판정): {fmt(TRIPS_PAY)}.
+      </p>
+      <p>
+        <strong className="text-emerald-300">👥 멀티 테이블</strong> · 사람끼리 하는 노리밋 텍사스 홀덤 (최대 6명 · 2명부터 시작 · 블라인드 1/2 · 바이인 칩 40~200 · 수수료 없음). 같은 칩을 쓰고, 일어나면 테이블 칩이 그대로 돌아옵니다. 내 차례 25초가 지나면 자동 체크/폴드, 두 번 연속이면 자리 비움.
       </p>
     </div>
   );

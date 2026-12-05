@@ -22,8 +22,11 @@ function useArcadeApi(ctx: ArcadeApiCtx) {
   ref.current = ctx;
   const get = useCallback(async (path: string, withMember = true) => {
     const sep = path.includes('?') ? '&' : '?';
-    const m = withMember && ref.current.member ? `${sep}member=${encodeURIComponent(ref.current.member)}` : '';
-    const r = await fetch(`/api/arcade/${path}${m}${m || path.includes('?') ? '&' : '?'}_t=${Date.now()}`, { cache: 'no-store' });
+    const m = withMember && ref.current.member ? `${sep}member=${encodeURIComponent(ref.current.member)}&cid=${encodeURIComponent(ref.current.clientId)}` : '';
+    // 12-05: 관리자로 로그인했으면 헤더로 같이 보냄 (예측 내역 전부 보기 등)
+    const c = ref.current.getAdminCreds();
+    const headers: Record<string, string> = c?.adminId ? { 'x-admin-id': c.adminId, 'x-admin-pw': c.adminPw } : {};
+    const r = await fetch(`/api/arcade/${path}${m}${m || path.includes('?') ? '&' : '?'}_t=${Date.now()}`, { cache: 'no-store', headers });
     return r.json();
   }, []);
   const post = useCallback(async (path: string, body: Record<string, unknown>) => {
@@ -621,6 +624,7 @@ interface PredRound {
   byChoice: Record<string, number>;
   byChoiceCount?: Record<string, number>;
   myBet: { choice: string; amount: number } | null;
+  iBet?: boolean;
 }
 
 function PredictPanel({ ctx }: { ctx: ArcadeApiCtx }) {
@@ -684,6 +688,8 @@ function PredictPanel({ ctx }: { ctx: ArcadeApiCtx }) {
               <PredictChart round={r} myChoice={r.myBet?.choice} />
               {r.myBet ? (
                 <div className="mt-2 text-xs font-bold text-emerald-300">✅ 내 예측: {r.myBet.choice} · {r.myBet.amount}장</div>
+              ) : r.iBet ? (
+                <div className="mt-2 text-xs font-bold text-emerald-300">✅ 이 라운드에 이미 예측했어요</div>
               ) : (
                 <div className="mt-2 flex flex-wrap items-center gap-1.5">
                   <select value={s.choice} onChange={(e) => setSel((p) => ({ ...p, [r.id]: { ...s, choice: e.target.value } }))} className="rounded-lg bg-slate-900 border border-slate-700 px-2 py-1.5 text-xs">
@@ -705,27 +711,142 @@ function PredictPanel({ ctx }: { ctx: ArcadeApiCtx }) {
         })}
       </div>
       {msg && <Msg text={msg.text} ok={msg.ok} />}
-      <div className="mt-4 grid sm:grid-cols-2 gap-3 text-xs">
-        <div className="rounded-xl bg-slate-950/60 border border-slate-800 p-2.5">
-          <div className="font-black text-slate-300 mb-1">최근 결과</div>
-          {(d?.recent || []).map((r: any) => (
-            <div key={r.id} className="truncate">
-              {r.date.slice(5)} {r.slot} · {r.status === 'refunded' ? '환불' : `🏆 ${r.winningChoice}`} · 풀 {r.pool}장
-            </div>
-          ))}
-          {!d?.recent?.length && <div className="text-slate-500">아직 없어요</div>}
-        </div>
-        <div className="rounded-xl bg-slate-950/60 border border-slate-800 p-2.5">
-          <div className="font-black text-slate-300 mb-1">내 예측 기록</div>
-          {(d?.myBets || []).map((b: any) => (
-            <div key={b.roundId} className="truncate">
-              {b.roundId.replace('pred_', '').replace('_', ' ').slice(5)} · {b.choice} {b.amount}장 →{' '}
-              {!b.settled ? <span className="text-slate-400">대기</span> : b.refunded ? <span className="text-slate-300">환불</span> : b.hit ? <span className="text-emerald-300">적중 +{b.payout}</span> : <span className="text-rose-300">실패</span>}
-            </div>
-          ))}
-          {!d?.myBets?.length && <div className="text-slate-500">아직 없어요</div>}
-        </div>
+      <PredictHistory ctx={ctx} refreshKey={d?.serverNow ? Math.floor(d.serverNow / 60000) : 0} />
+    </div>
+  );
+}
+
+/** 📜 지난 예측 기록 (2026-12-05) — 마감된 라운드 전체를 페이지로, 누르면 우승자·베팅 내역·배당까지 */
+interface PredHistItem extends Omit<PredRound, 'myBet' | 'closesAt'> {
+  status: 'settled' | 'refunded' | 'waiting';
+  closesAt: number | null;
+  winningChoice: string | null;
+  reason: string;
+  bets: { member: string; choice: string; amount: number; settled: boolean; payout: number; hit: boolean; refunded: boolean }[];
+}
+const HIST_SIZE = 3; // 12-05: 한 페이지 3개, 나머지는 1·2·3 페이지 번호로
+/** 페이지 번호 목록: 1 … 4 5 [6] 7 8 … 20 */
+function pageList(cur: number, total: number): (number | '…')[] {
+  if (total <= 7) return Array.from({ length: total }, (_, i) => i);
+  const set = new Set([0, total - 1, cur - 1, cur, cur + 1].filter((x) => x >= 0 && x < total));
+  if (cur <= 2) [1, 2, 3].forEach((x) => set.add(x));
+  if (cur >= total - 3) [total - 4, total - 3, total - 2].forEach((x) => set.add(x));
+  const arr = [...set].sort((a, b) => a - b);
+  const out: (number | '…')[] = [];
+  arr.forEach((x, i) => {
+    if (i && x - arr[i - 1] > 1) out.push('…');
+    out.push(x);
+  });
+  return out;
+}
+function PredictHistory({ ctx, refreshKey }: { ctx: ArcadeApiCtx; refreshKey: number }) {
+  const api = useArcadeApi(ctx);
+  const [mine, setMine] = useState(false);
+  const [page, setPage] = useState(0);
+  const [h, setH] = useState<{ total: number; pageSize: number; items: PredHistItem[]; admin?: boolean } | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  useEffect(() => {
+    let stop = false;
+    api
+      .get(`predictions?history=1&size=${HIST_SIZE}&page=${page}${mine ? '&mine=1' : ''}`)
+      .then((r) => !stop && r?.success && setH(r))
+      .catch(() => {});
+    return () => {
+      stop = true;
+    };
+  }, [api, page, mine, refreshKey, ctx.member]);
+  const pages = h ? Math.max(1, Math.ceil(h.total / h.pageSize)) : 1;
+  const me = ctx.member;
+  const tab = (v: boolean, label: string) => (
+    <button type="button" onClick={() => { setMine(v); setPage(0); setOpen(null); }} disabled={v && !me}
+      className={`px-2.5 py-1 rounded-lg text-[11px] font-black border cursor-pointer disabled:opacity-40 ${mine === v ? 'bg-pink-500/25 border-pink-400 text-pink-100' : 'bg-slate-900 border-slate-700 text-slate-400'}`}>{label}</button>
+  );
+  return (
+    <div className="mt-4 rounded-xl bg-slate-950/60 border border-slate-800 p-2.5 text-xs">
+      <div className="flex items-center gap-1.5 mb-2">
+        <div className="font-black text-slate-200 mr-auto">📜 지난 예측 기록{h?.admin && <span className="ml-1.5 text-[10px] font-black text-amber-300">👑 관리자: 예측 전부 보기</span>}</div>
+        {tab(false, '전체 라운드')}
+        {tab(true, '내가 건 라운드')}
       </div>
+      {!h && <div className="text-slate-500">불러오는 중…</div>}
+      {h && !h.items.length && <div className="text-slate-500">{mine ? '아직 건 기록이 없어요.' : '아직 마감된 라운드가 없어요.'}</div>}
+      <div className="space-y-1.5">
+        {h?.items.map((r) => {
+          const myBet = me ? r.bets.find((b) => b.member === me) : undefined;
+          const isOpen = open === r.id;
+          const result = r.status === 'waiting'
+            ? <span className="text-slate-400">⏳ 결과 대기</span>
+            : r.status === 'refunded'
+              ? <span className="text-slate-300">↩️ 환불{r.reason ? ` (${r.reason})` : ''}</span>
+              : <span className="text-amber-200">🏆 {r.winningChoice}</span>;
+          const mineTag = myBet
+            ? !myBet.settled ? <span className="text-slate-400">대기</span>
+              : myBet.refunded ? <span className="text-slate-300">환불 {myBet.payout}장</span>
+              : myBet.hit ? <span className="text-emerald-300">적중 +{myBet.payout}</span>
+              : <span className="text-rose-300">실패 -{myBet.amount}</span>
+            : null;
+          return (
+            <div key={r.id} className={`rounded-lg border ${isOpen ? 'border-pink-400/50 bg-slate-900/80' : 'border-slate-800 bg-slate-950/40'}`}>
+              <button type="button" onClick={() => setOpen(isOpen ? null : r.id)} className="w-full flex items-center gap-2 px-2 py-1.5 text-left cursor-pointer">
+                <span className="font-black text-white shrink-0">{r.date.slice(5)} {r.slot}</span>
+                <span className="truncate">{result}</span>
+                <span className="ml-auto shrink-0 text-slate-400">풀 {r.pool}장 · {r.bettors}명</span>
+                {mineTag && <span className="shrink-0 font-bold">· 나 {mineTag}</span>}
+                <span className="shrink-0 text-slate-500">{isOpen ? '▲' : '▼'}</span>
+              </button>
+              {isOpen && (
+                <div className="px-2 pb-2">
+                  {r.pool > 0 && <PredictChart round={{ ...r, closesAt: r.closesAt || 0, myBet: myBet ? { choice: myBet.choice, amount: myBet.amount } : null }} myChoice={myBet?.choice} />}
+                  <table className="mt-2 w-full text-[11px]">
+                    <thead>
+                      <tr className="text-slate-500 text-left">
+                        <th className="font-bold py-0.5">참가자</th>
+                        <th className="font-bold">예측</th>
+                        <th className="font-bold text-right">건 장수</th>
+                        <th className="font-bold text-right">결과</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {r.bets.map((b) => (
+                        <tr key={b.member} className={`border-t border-slate-800 ${b.member === me ? 'text-emerald-200' : 'text-slate-200'}`}>
+                          <td className="py-0.5 font-bold">{b.member}</td>
+                          <td>{b.choice === '??' ? <span className="text-slate-500 font-black" title="누구를 골랐는지는 비공개예요">??</span> : <>{b.choice}{r.winningChoice && r.status === 'settled' && b.hit ? ' 🎯' : ''}</>}</td>
+                          <td className="text-right">{b.amount}장</td>
+                          <td className="text-right">
+                            {!b.settled ? <span className="text-slate-400">대기</span> : b.refunded ? <span className="text-slate-300">환불 {b.payout}</span> : b.hit ? <span className="text-emerald-300 font-bold">+{b.payout}</span> : <span className="text-rose-300">-{b.amount}</span>}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  {r.status !== 'waiting' && r.winningChoice && r.status === 'refunded' && <div className="mt-1 text-[10px] text-slate-500">그 끼니 우승: {r.winningChoice}</div>}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {h && pages > 1 && (
+        <div className="mt-2 flex flex-wrap items-center justify-center gap-1">
+          <button type="button" onClick={() => { setPage((p) => Math.max(0, p - 1)); setOpen(null); }} disabled={page === 0} className="px-2 py-1 rounded-md bg-slate-800 text-slate-300 disabled:opacity-30 cursor-pointer" aria-label="이전 페이지">◀</button>
+          {pageList(page, pages).map((x, i) =>
+            x === '…' ? (
+              <span key={`e${i}`} className="px-1 text-slate-500">…</span>
+            ) : (
+              <button
+                key={x}
+                type="button"
+                onClick={() => { setPage(x); setOpen(null); }}
+                aria-current={x === page ? 'page' : undefined}
+                className={`min-w-[26px] px-1.5 py-1 rounded-md font-black cursor-pointer border ${x === page ? 'bg-pink-500/30 border-pink-400 text-pink-100' : 'bg-slate-800 border-slate-700 text-slate-300 hover:border-pink-400/60'}`}
+              >
+                {x + 1}
+              </button>
+            )
+          )}
+          <button type="button" onClick={() => { setPage((p) => Math.min(pages - 1, p + 1)); setOpen(null); }} disabled={page >= pages - 1} className="px-2 py-1 rounded-md bg-slate-800 text-slate-300 disabled:opacity-30 cursor-pointer" aria-label="다음 페이지">▶</button>
+        </div>
+      )}
     </div>
   );
 }
@@ -857,6 +978,21 @@ function FamePanel({ ctx, onTitleChanged }: { ctx: ArcadeApiCtx; onTitleChanged?
 // ───────────────────────────── 📈 모의투자 ─────────────────────────────
 const SYM_NAMES: Record<string, string> = { BTC: '비트코인', ETH: '이더리움', SOL: '솔라나', DOGE: '도지코인', XRP: '리플' };
 
+/** 보유 종목 한 줄 (본인·관리자에게만 서버가 내려준다) */
+function TradePositions({ list }: { list?: any[] }) {
+  if (!list) return null;
+  if (!list.length) return <div className="pl-5 text-[10px] text-slate-500">보유 종목 없음 (현금)</div>;
+  return (
+    <div className="pl-5 flex flex-wrap gap-x-2 text-[10px]">
+      {list.map((h: any) => (
+        <span key={`${h.side}${h.symbol}`} className={h.side === 'short' ? 'text-fuchsia-300' : 'text-rose-300'}>
+          {h.side === 'short' ? '숏' : '롱'} {h.symbol} <span className={pctCls(h.value - h.cost)}>{h.cost ? `${h.value >= h.cost ? '+' : ''}${(((h.value / h.cost) - 1) * 100).toFixed(1)}%` : ''}</span>
+        </span>
+      ))}
+    </div>
+  );
+}
+
 function TradePanel({ ctx }: { ctx: ArcadeApiCtx }) {
   const api = useArcadeApi(ctx);
   const [d, setD] = useState<any>(null);
@@ -933,6 +1069,12 @@ function TradePanel({ ctx }: { ctx: ArcadeApiCtx }) {
           );
         })}
       </div>
+      {d?.admin && <div className="mb-2 text-[11px] font-black text-amber-300">👑 관리자 — 모든 참가자의 보유 종목이 보입니다</div>}
+      {ctx.member && d && !pf && (
+        <div className="mb-3 rounded-xl border border-slate-700 bg-slate-950/60 p-2.5 text-[11px] text-slate-400">
+          🔒 {ctx.member}님의 보유 종목은 이 멤버로 인증된 화면에서만 보여요. 다른 사람은 수익률(결과)만 볼 수 있어요.
+        </div>
+      )}
       {pf && (
         <div className="rounded-xl border border-emerald-400/30 bg-slate-950/60 p-3 mb-3">
           <div className="flex justify-between text-xs">
@@ -1000,19 +1142,25 @@ function TradePanel({ ctx }: { ctx: ArcadeApiCtx }) {
         <div className="rounded-xl bg-slate-950/60 border border-slate-800 p-2.5">
           <div className="font-black text-slate-300 mb-1">이번 주 순위 <span className="font-normal text-slate-500">{d?.seasonId}</span></div>
           {(d?.ranking || []).filter((r: any) => r.tradeCount > 0).slice(0, 8).map((r: any, i: number) => (
-            <div key={r.member} className={`flex justify-between ${r.member === ctx.member ? 'font-black text-emerald-200' : ''}`}>
-              <span>{['🥇', '🥈', '🥉'][i] || `${i + 1}.`} {r.member}</span>
-              <span className={pctCls(r.pct)}>{r.pct >= 0 ? '+' : ''}{r.pct.toFixed(2)}%</span>
+            <div key={r.member}>
+              <div className={`flex justify-between ${r.member === ctx.member ? 'font-black text-emerald-200' : ''}`}>
+                <span>{['🥇', '🥈', '🥉'][i] || `${i + 1}.`} {r.member}</span>
+                <span className={pctCls(r.pct)}>{r.pct >= 0 ? '+' : ''}{r.pct.toFixed(2)}%</span>
+              </div>
+              <TradePositions list={r.positions} />
             </div>
           ))}
           {!d?.ranking?.some((r: any) => r.tradeCount > 0) && <div className="text-slate-500">아직 거래한 사람이 없어요</div>}
         </div>
         <div className="rounded-xl bg-slate-950/60 border border-slate-800 p-2.5">
           <div className="font-black text-slate-300 mb-1">지난 주 결과 {d?.lastSeason ? <span className="font-normal text-slate-500">{d.lastSeason.seasonId}</span> : null}</div>
-          {(d?.lastSeason?.ranking || []).slice(0, 5).map((r: any) => (
-            <div key={r.member} className="flex justify-between">
-              <span>{r.rank}. {r.member}{r.reward ? ` 🎟️+${r.reward}` : ''}</span>
-              <span className={pctCls(r.pct)}>{r.pct >= 0 ? '+' : ''}{r.pct}%</span>
+          {(d?.lastSeason?.ranking || []).slice(0, d?.admin ? 20 : 5).map((r: any) => (
+            <div key={r.member}>
+              <div className={`flex justify-between ${r.member === ctx.member ? 'font-black text-emerald-200' : ''}`}>
+                <span>{r.rank}. {r.member}{r.reward ? ` 🎟️+${r.reward}` : ''}</span>
+                <span className={pctCls(r.pct)}>{r.pct >= 0 ? '+' : ''}{r.pct}%</span>
+              </div>
+              <TradePositions list={r.positions} />
             </div>
           ))}
           {!d?.lastSeason?.ranking?.length && <div className="text-slate-500">아직 없어요</div>}

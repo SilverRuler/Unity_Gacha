@@ -3,9 +3,21 @@
 import { useCallback, useEffect, useState } from 'react';
 import { getMachineLabel } from '@/constants/gacha';
 
+// 12-05: 크레인 외 게임판 리플레이 라벨
+const GAME_LABEL: Record<string, string> = {
+  slot: '777 슬롯머신',
+  janken: '짱켄맨',
+  roulette: '룰렛',
+  capsule: '캡슐토이 #15',
+  pachinko: '파친코',
+  medal: '메달 푸셔',
+  holdem: '텍사스 홀덤',
+  holdem_table: '멀티 홀덤',
+};
 interface PlayRow {
   id: string;
   machineIndex: number;
+  game?: string;
   member: string;
   won: boolean;
   boxLabel: string;
@@ -56,7 +68,7 @@ export default function AllPlaysFeed({ onReplay }: { onReplay: (replayId: string
             <div className="space-y-0.5 min-w-0">
               <div className="flex items-center gap-1.5 flex-wrap">
                 <span className="font-black text-white">{p.member}</span>
-                <span className="text-slate-400 truncate">· {getMachineLabel(p.machineIndex)}</span>
+                <span className="text-slate-400 truncate">· {GAME_LABEL[p.game || ''] || getMachineLabel(p.machineIndex)}</span>
               </div>
               <div className="flex items-center gap-1.5 flex-wrap text-[11px]">
                 {p.won ? (
