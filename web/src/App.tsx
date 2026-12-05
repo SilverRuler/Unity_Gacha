@@ -45,6 +45,7 @@ import { GachaMachineState, GachaReservationView, GachaTicketBalance, GachaWinRe
 import { MemberWinStats } from '@/types/meal';
 import { RapierUfoMachine3D, TurnFinishPayload } from '@/components/RapierUfoMachine3D';
 import ArcadeLobby, { ArcadeNavBar, type LobbyViewer } from '@/components/ArcadeLobby';
+import AllPlaysFeed from '@/components/AllPlaysFeed';
 
 /** 🔒 멤버 중복 접속 방지용 기기(브라우저) id — 같은 브라우저의 탭끼리는 같은 기기로 본다 */
 const CLIENT_ID = (() => {
@@ -186,6 +187,8 @@ export default function App() {
   // 당첨 현황 전체 건수(서버 집계)와 "더 보기" 페이지 내용 (/api/gacha/wins)
   const [winsFeedTotal, setWinsFeedTotal] = useState<number>(0);
   const [pagedWins, setPagedWins] = useState<GachaWinRecord[] | null>(null);
+  // 당첨 현황 / 모든 플레이 현황 탭 (기본: 당첨 현황)
+  const [winsTab, setWinsTab] = useState<'wins' | 'plays'>('wins');
   const [recentLogs, setRecentLogs] = useState<RecentLogEntry[]>([]);
   const [totalLogCount, setTotalLogCount] = useState<number>(0);
   const [isRecentLogsExpanded, setIsRecentLogsExpanded] = useState<boolean>(false);
@@ -378,6 +381,22 @@ export default function App() {
       cancelled = true;
     };
   }, [showAllRecentWins, recentWinsPage, winsFeedTotal]);
+
+  // 🎬 리플레이 재생 (당첨 현황·모든 플레이 현황 공용)
+  const playReplay = useCallback(
+    (replayId: string) => {
+      if (inLobby) {
+        // 로비에서는 크레인 화면이 없으므로 로비를 나간 뒤 크레인 화면이 뜨면 재생 (RapierUfoMachine3D 마운트 시 처리)
+        (window as any).__aialPendingReplay = replayId;
+        setInLobby(false);
+        setTimeout(() => document.getElementById('aial-machine-stage')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 400);
+        return;
+      }
+      document.getElementById('aial-machine-stage')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      window.dispatchEvent(new CustomEvent('aial-play-replay', { detail: { replayId } }));
+    },
+    [inLobby]
+  );
 
   const fetchState = useCallback(async () => {
     const reqSeq = ++fetchSeqRef.current;
@@ -2450,18 +2469,44 @@ export default function App() {
             return pages;
           };
 
+          const winsTabs = (
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <button
+                type="button"
+                onClick={() => setWinsTab('wins')}
+                className={`px-2.5 py-1.5 rounded-xl border text-xs sm:text-sm font-black flex items-center gap-1.5 cursor-pointer transition-colors ${winsTab === 'wins' ? 'bg-amber-500/15 border-amber-400/50 text-white' : 'bg-slate-950/60 border-slate-800 text-slate-400 hover:text-slate-200'}`}
+              >
+                <Trophy className="w-4 h-4 text-amber-400" />
+                <span>최근 UFO 가챠 당첨 현황</span>
+                {totalRecentCount > 0 && (
+                  <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/35 text-amber-300 text-[10px] font-mono font-bold">
+                    총 {totalRecentCount}건
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setWinsTab('plays')}
+                className={`px-2.5 py-1.5 rounded-xl border text-xs sm:text-sm font-black flex items-center gap-1.5 cursor-pointer transition-colors ${winsTab === 'plays' ? 'bg-fuchsia-500/15 border-fuchsia-400/50 text-white' : 'bg-slate-950/60 border-slate-800 text-slate-400 hover:text-slate-200'}`}
+              >
+                <span>🎬</span>
+                <span>최근 UFO 가챠 모든 플레이 현황</span>
+              </button>
+            </div>
+          );
+          if (winsTab === 'plays') {
+            return (
+              <section className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-3">
+                {winsTabs}
+                <AllPlaysFeed onReplay={playReplay} />
+              </section>
+            );
+          }
+
           return (
             <section className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-3">
               <div className="flex items-center justify-between gap-2 flex-wrap">
-                <h2 className="text-xs sm:text-sm font-black text-white flex items-center gap-1.5">
-                  <Trophy className="w-4 h-4 text-amber-400" />
-                  <span>최근 UFO 가챠 당첨 현황</span>
-                  {totalRecentCount > 0 && (
-                    <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/35 text-amber-300 text-[10px] font-mono font-bold">
-                      총 {totalRecentCount}건
-                    </span>
-                  )}
-                </h2>
+                {winsTabs}
                 <div className="flex items-center gap-2">
                   <span className="text-[11px] text-slate-400">
                     상자별 당첨 리워드: 0.0001 ~ 0.0005 SOL (시즌2 · 1/10)
@@ -2524,18 +2569,7 @@ export default function App() {
                         {w.hasReplay && (
                           <button
                             type="button"
-                            onClick={() => {
-                              const replayId = w.replayId || w.id;
-                              if (inLobby) {
-                                // 로비에서는 크레인 화면이 없으므로 로비를 나간 뒤 크레인 화면이 뜨면 재생 (RapierUfoMachine3D 마운트 시 처리)
-                                (window as any).__aialPendingReplay = replayId;
-                                setInLobby(false);
-                                setTimeout(() => document.getElementById('aial-machine-stage')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 400);
-                                return;
-                              }
-                              document.getElementById('aial-machine-stage')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                              window.dispatchEvent(new CustomEvent('aial-play-replay', { detail: { replayId } }));
-                            }}
+                            onClick={() => playReplay(w.replayId || w.id)}
                             className="px-2.5 py-1 rounded-lg bg-fuchsia-500/15 hover:bg-fuchsia-500/25 border border-fuchsia-500/40 text-fuchsia-200 font-bold text-[10px] shrink-0 cursor-pointer transition-colors"
                             title="당첨 장면 다시 보기"
                           >
