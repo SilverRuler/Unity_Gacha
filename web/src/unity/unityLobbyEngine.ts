@@ -8,7 +8,7 @@ import { ensureShared, shared } from './unityCraneEngine';
 
 export interface LobbyCabinetSpec {
   key: string;            // '0'..'16' (가챠판 인덱스) 또는 'medal' · 미니게임 'slot'|'janken'|'pachinko'|'roulette'
-  kind: 'figure' | 'plush' | 'pusher' | 'capsule' | 'turntable' | 'gimmick' | 'medal' | 'slot' | 'janken' | 'pachinko' | 'roulette' | 'holdem';
+  kind: 'figure' | 'plush' | 'pusher' | 'capsule' | 'turntable' | 'gimmick' | 'medal' | 'slot' | 'janken' | 'pachinko' | 'roulette' | 'holdem' | 'darts';
   row: 0 | 1;
   slot: number;           // 열 안의 순서 (0..8)
   accent: string;
@@ -19,7 +19,7 @@ export interface LobbyCabinetSpec {
 }
 
 /** 시즌2 시스템 부스 — key 는 'booth:<kind>' (Unity 에서 기계와 같은 hover/pick/near 이벤트로 돌아온다) */
-export type LobbyBoothKind = 'roulette' | 'ladder' | 'predict' | 'fame' | 'trade';
+export type LobbyBoothKind = 'roulette' | 'ladder' | 'predict' | 'fame' | 'trade' | 'room' | 'hockey';
 export interface LobbyBoothSpec {
   key: string;
   kind: LobbyBoothKind;
@@ -37,6 +37,9 @@ export const LOBBY_BOOTHS: LobbyBoothSpec[] = [
   { key: 'booth:predict', kind: 'predict', x: -9.3, z: -3.4, accent: '#ec4899', icon: '🎯', title: '우승 예측', sub: '식사배틀 승자 맞히기' },
   { key: 'booth:trade', kind: 'trade', x: 8.1, z: 3.4, accent: '#22c55e', icon: '📈', title: '모의투자', sub: '주간 수익률 대결' },
   { key: 'booth:ladder', kind: 'ladder', x: -8.5, z: 3.4, accent: '#eab308', icon: '🪜', title: '사다리타기', sub: '커피 내기 한 판?' },
+  // 12-05 🏠 마이룸 (로비 전용 — 게임 화면 윗줄에는 안 나온다)
+  { key: 'booth:hockey', kind: 'hockey', x: 4.9, z: -2.6, accent: '#06b6d4', icon: '🏒', title: '에어하키', sub: '1:1 대전 · AI 연습' },
+  { key: 'booth:room', kind: 'room', x: -5.6, z: -3.8, accent: '#f97316', icon: '🏠', title: '마이룸', sub: '피규어 전시실 · 놀러 가기' },
 ];
 export const isBoothKey = (k: string) => k.startsWith('booth:');
 
@@ -72,6 +75,116 @@ export interface LobbyControl {
   goTo: (name: string) => void;
   /** 근처 기계/부스를 바라보게 */
   faceNear: () => void;
+  /** 12-05 감정표현 (wave|dance|cheer|sad|thumbs|heart) */
+  emote: (name: string, emote: string) => void;
+  /** 12-05 📺 전광판 한 화면 */
+  board: (page: BoardPage) => void;
+  /** 12-05 🎉 축하 연출 (level 2 = 대박) */
+  celebrate: (name: string, level: number) => void;
+  /** 12-05 🏠 마이룸 */
+  enterRoom: (room: RoomSpec) => void;
+  exitRoom: () => void;
+  /** 12-05 🏒 에어하키 */
+  hockeyStart: (o: { mode: 'ai' | 'pvp'; side: 1 | 2; meColor: string; oppColor: string }) => void;
+  hockeyInput: (nx: number, ny: number) => void;
+  hockeyRemote: (o: unknown) => void;
+  hockeyGoalAck: (n: number) => void;
+  hockeyExit: () => void;
+}
+
+export interface BoardPage {
+  title: string;
+  accent: string;
+  rows: { left: string; right?: string; hi?: boolean }[];
+  big?: string;
+}
+export interface RoomSpec {
+  owner: string;
+  color: string;
+  title?: string;
+  look?: Record<string, string>;
+  items: { key: string; kind: 'stand' | 'capsule' | 'jackpot' | 'empty'; img?: string; color?: string; rarity?: string }[];
+  trophies: number;
+}
+export const EMOTES: { k: string; icon: string; t: string }[] = [
+  { k: 'wave', icon: '👋', t: '인사' },
+  { k: 'dance', icon: '💃', t: '춤' },
+  { k: 'cheer', icon: '🎉', t: '환호' },
+  { k: 'thumbs', icon: '👍', t: '최고' },
+  { k: 'heart', icon: '❤️', t: '하트' },
+  { k: 'sad', icon: '😭', t: '좌절' },
+];
+
+const emojiCache = new Map<string, Promise<string>>();
+function drawEmoji(e: string): Promise<string> {
+  const hit = emojiCache.get(e);
+  if (hit) return hit;
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d')!;
+  g.fillStyle = 'rgba(255,255,255,0.92)';
+  g.beginPath();
+  g.arc(64, 64, 58, 0, Math.PI * 2);
+  g.fill();
+  g.font = `76px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif`;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText(e, 64, 70);
+  const p = toBlobUrl(c);
+  emojiCache.set(e, p);
+  return p;
+}
+
+let lastBoardUrl = '';
+function drawBoard(pg: BoardPage): Promise<string> {
+  const W = 1024, H = 367;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#05030f';
+  g.fillRect(0, 0, W, H);
+  // LED 점 무늬
+  g.fillStyle = 'rgba(255,255,255,0.035)';
+  for (let y = 2; y < H; y += 6) for (let x = 2; x < W; x += 6) g.fillRect(x, y, 2, 2);
+  g.textBaseline = 'middle';
+  g.shadowColor = pg.accent;
+  g.shadowBlur = 18;
+  g.fillStyle = pg.accent;
+  g.font = `900 46px ${FONT}`;
+  g.textAlign = 'left';
+  g.fillText(pg.title, 34, 44);
+  g.shadowBlur = 0;
+  g.fillStyle = pg.accent;
+  g.fillRect(34, 76, W - 68, 3);
+  if (pg.big) {
+    g.textAlign = 'center';
+    g.shadowColor = '#facc15';
+    g.shadowBlur = 24;
+    g.fillStyle = '#fef08a';
+    let size = 76;
+    g.font = `900 ${size}px ${FONT}`;
+    while (g.measureText(pg.big).width > W - 80 && size > 34) g.font = `900 ${(size -= 4)}px ${FONT}`;
+    g.fillText(pg.big, W / 2, 175);
+    g.shadowBlur = 0;
+  }
+  const rows = pg.rows.slice(0, pg.big ? 2 : 5);
+  const y0 = pg.big ? 262 : 118, lh = pg.big ? 46 : 50;
+  rows.forEach((r, i) => {
+    const y = y0 + i * lh;
+    g.font = `${r.hi ? 900 : 700} 34px ${FONT}`;
+    g.textAlign = 'left';
+    g.fillStyle = r.hi ? '#fef08a' : '#e2e8f0';
+    let t = r.left;
+    while (g.measureText(t).width > W - (r.right ? 330 : 80) && t.length > 4) t = t.slice(0, -2) + '…';
+    g.fillText(t, 40, y);
+    if (r.right) {
+      g.textAlign = 'right';
+      g.fillStyle = r.hi ? '#facc15' : '#94a3b8';
+      g.fillText(r.right, W - 40, y);
+    }
+  });
+  return toBlobUrl(c);
 }
 
 export interface LobbyEngineOptions {
@@ -86,6 +199,8 @@ export interface LobbyEngineOptions {
   onMe?: (p: { x: number; z: number; yaw: number }) => void;
   /** 내 캐릭터 근처의 기계/부스 키 (없으면 '') */
   onNear?: (key: string) => void;
+  /** 🏒 에어하키 이벤트 (hockey_state · hockey_score · hockey_over · hockey_ready) */
+  onHockey?: (type: string, data: any) => void;
 }
 
 const toBlobUrl = (c: HTMLCanvasElement) =>
@@ -448,6 +563,12 @@ export function startUnityLobbyEngine(o: LobbyEngineOptions): { control: LobbyCo
       case 'lobby_near':
         o.onNear?.(String(data?.key || ''));
         break;
+      case 'hockey_state':
+      case 'hockey_score':
+      case 'hockey_over':
+      case 'hockey_ready':
+        o.onHockey?.(type, data);
+        break;
       case 'lobby_me':
         if (data && Number.isFinite(data.x)) o.onMe?.({ x: Number(data.x), z: Number(data.z), yaw: Number(data.yaw) || 0 });
         break;
@@ -485,6 +606,51 @@ export function startUnityLobbyEngine(o: LobbyEngineOptions): { control: LobbyCo
     },
     goTo: (name) => {
       send('JsLobbyGoTo', name);
+    },
+    emote: (name, emote) => {
+      const e = EMOTES.find((x) => x.k === emote);
+      if (!e || !entered) return;
+      drawEmoji(e.icon).then((img) => send('JsLobbyEmote', JSON.stringify({ name, emote, img })));
+    },
+    board: (pg) => {
+      if (!entered) return;
+      drawBoard(pg).then((url) => {
+        if (disposed) return;
+        send('JsLobbyBoard', url);
+        if (lastBoardUrl) setTimeout(((u) => () => URL.revokeObjectURL(u))(lastBoardUrl), 5000);
+        lastBoardUrl = url;
+      });
+    },
+    celebrate: (name, level) => {
+      if (!entered) return;
+      drawEmoji('🎉').then((img) => send('JsLobbyCelebrate', JSON.stringify({ name, level, img })));
+    },
+    enterRoom: async (r) => {
+      if (!entered) return;
+      const [sign, tag] = await Promise.all([
+        drawNeonSign([`${r.owner}의 방`, '🏠 MY ROOM · 피규어 전시실'], 1024, 256, ['#fde68a', '#f9a8d4']),
+        drawTag(r.owner, r.color, 'plaza', r.title),
+      ]);
+      if (disposed) return;
+      send('JsRoomEnter', JSON.stringify({ owner: r.owner, color: r.color, look: r.look, items: r.items, trophies: r.trophies, sign, tag, wall: '#312e81' }));
+    },
+    exitRoom: () => {
+      send('JsRoomExit');
+    },
+    hockeyStart: (h) => {
+      send('JsHockeyStart', JSON.stringify(h));
+    },
+    hockeyInput: (nx, ny) => {
+      send('JsHockeyInput', `${f(nx)}|${f(ny)}`);
+    },
+    hockeyRemote: (r) => {
+      send('JsHockeyRemote', JSON.stringify(r));
+    },
+    hockeyGoalAck: (n) => {
+      send('JsHockeyGoalAck', String(n));
+    },
+    hockeyExit: () => {
+      send('JsHockeyExit');
     },
   };
 

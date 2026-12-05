@@ -36,21 +36,21 @@ public partial class CraneGame
         string top = LkHex(lk, "top", baseCol);
         string topStyle = LkStr(lk, "topStyle", "tee", "tee", "hoodie", "suit", "dress", "stripe", "overalls");
         string pants = LkHex(lk, "pants", "#1e293b");
-        string shoes = LkStr(lk, "shoes", "basic", "basic", "sneakers", "boots", "heels", "slippers");
+        string shoes = LkStr(lk, "shoes", "basic", "basic", "sneakers", "boots", "heels", "slippers", "goldshoes", "rollerskates");
         string shoesCol = LkHex(lk, "shoesColor", "#f8fafc");
-        string gloves = LkStr(lk, "gloves", "none", "none", "gloves", "mittens", "boxing");
+        string gloves = LkStr(lk, "gloves", "none", "none", "gloves", "mittens", "boxing", "goldgloves");
         string glovesCol = LkHex(lk, "glovesColor", "#f8fafc");
-        string hand = LkStr(lk, "hand", "none", "none", "balloon", "sword", "wand", "flag", "icecream", "lightstick", "umbrella");
+        string hand = LkStr(lk, "hand", "none", "none", "balloon", "sword", "wand", "flag", "icecream", "lightstick", "umbrella", "trophy", "net", "coinbag", "crystal", "microphone");
         string hairCol = LkHex(lk, "hair", baseCol);
         string hairStyle = LkStr(lk, "hairStyle", "short", "short", "long", "spiky", "bun", "mohawk", "twin", "ponytail", "afro", "bald");
-        string hat = LkStr(lk, "hat", "none", "none", "cap", "beanie", "crown", "tophat", "party", "cat", "halo", "bunny", "headphones", "ribbon", "horns");
+        string hat = LkStr(lk, "hat", "none", "none", "cap", "beanie", "crown", "tophat", "party", "cat", "halo", "bunny", "headphones", "ribbon", "horns", "chef", "goldcrown", "sprout", "wizard", "santa", "viking");
         string hatCol = LkHex(lk, "hatColor", "#ef4444");
         string eyes = LkStr(lk, "eyes", "dot", "dot", "happy", "wink", "star", "sleepy", "heart");
-        string eyewear = LkStr(lk, "eyewear", "none", "none", "glasses", "sunglasses", "goggles", "monocle");
+        string eyewear = LkStr(lk, "eyewear", "none", "none", "glasses", "sunglasses", "goggles", "monocle", "vr", "heartglasses");
         string face = LkStr(lk, "face", "none", "none", "blush", "mustache", "mask", "bandaid", "smile");
-        string neck = LkStr(lk, "neck", "none", "none", "scarf", "tie", "bowtie", "necklace", "medal");
+        string neck = LkStr(lk, "neck", "none", "none", "scarf", "tie", "bowtie", "necklace", "medal", "silvermedal");
         string neckCol = LkHex(lk, "neckColor", "#dc2626");
-        string back = LkStr(lk, "back", "none", "none", "cape", "wings", "backpack", "tail", "devilwings", "guitar");
+        string back = LkStr(lk, "back", "none", "none", "cape", "wings", "backpack", "tail", "devilwings", "guitar", "rainbowwings", "pokeball", "jetpack", "dragonwings");
         string backCol = LkHex(lk, "backColor", "#7c3aed");
 
         var skinM = Std(skin, 0f, 0.7f);
@@ -92,13 +92,13 @@ public partial class CraneGame
         }
 
         // ── 팔 · 손 (장갑) ──
-        var gloveM = gloves == "none" ? skinM : Std(glovesCol, 0.05f, 0.6f);
-        float handR = gloves == "boxing" ? 0.065f : gloves == "mittens" ? 0.052f : 0.045f;
+        var gloveM = gloves == "none" ? skinM : gloves == "goldgloves" ? Std("#facc15", 0.85f, 0.25f, "#f59e0b", 0.5f) : Std(glovesCol, 0.05f, 0.6f);
+        float handR = gloves == "boxing" ? 0.065f : gloves == "mittens" ? 0.052f : gloves == "goldgloves" ? 0.05f : 0.045f;
         foreach (float s in new[] { -1f, 1f })
         {
             V(body, MeshGen.Cylinder(0.045f, 0.04f, 0.3f, 10), topM, new Vector3(s * 0.205f, 0.57f, 0), rot: Quaternion.Euler(0, 0, s * 10f), name: "Arm");
             V(body, MeshGen.Sphere(handR, 10, 8), gloveM, new Vector3(s * 0.232f, 0.4f, 0.01f), name: "Hand");
-            if (gloves == "gloves") V(body, MeshGen.Cylinder(0.05f, 0.05f, 0.04f, 10), gloveM, new Vector3(s * 0.228f, 0.44f, 0.005f), name: "Cuff");
+            if (gloves == "gloves" || gloves == "goldgloves") V(body, MeshGen.Cylinder(0.05f, 0.05f, 0.04f, 10), gloveM, new Vector3(s * 0.228f, 0.44f, 0.005f), name: "Cuff");
         }
 
         // ── 다리 · 신발 ──
@@ -120,6 +120,17 @@ public partial class CraneGame
                 case "heels":
                     V(body, MeshGen.Box(0.07f, 0.03f, 0.12f), shoeM, new Vector3(s * 0.08f, 0.03f, 0.03f), rot: Quaternion.Euler(12f, 0, 0), name: "Shoe");
                     V(body, MeshGen.Cylinder(0.008f, 0.012f, 0.05f, 6), shoeM, new Vector3(s * 0.08f, 0.025f, -0.02f), name: "Heel");
+                    break;
+                case "goldshoes":
+                    var gs = Std("#facc15", 0.85f, 0.25f, "#f59e0b", 0.6f);
+                    V(body, MeshGen.Box(0.09f, 0.05f, 0.15f), gs, new Vector3(s * 0.08f, 0.025f, 0.03f), name: "Shoe");
+                    V(body, MeshGen.Box(0.095f, 0.015f, 0.155f), white, new Vector3(s * 0.08f, 0.006f, 0.03f), name: "Sole");
+                    break;
+                case "rollerskates":
+                    V(body, MeshGen.Box(0.09f, 0.07f, 0.15f), shoeM, new Vector3(s * 0.08f, 0.075f, 0.03f), name: "Skate");
+                    V(body, MeshGen.Box(0.07f, 0.012f, 0.16f), Std("#94a3b8", 0.8f, 0.3f), new Vector3(s * 0.08f, 0.035f, 0.03f), name: "Plate");
+                    foreach (float wz in new[] { -0.03f, 0.09f })
+                        V(body, MeshGen.Cylinder(0.022f, 0.022f, 0.07f, 10), Std("#f472b6", 0.1f, 0.4f, "#f472b6", 0.6f), new Vector3(s * 0.08f, 0.022f, wz), rot: Quaternion.Euler(0, 0, 90f), name: "Wheel");
                     break;
                 case "slippers":
                     V(body, MeshGen.Sphere(0.06f, 10, 6), shoeM, new Vector3(s * 0.08f, 0.02f, 0.03f), scale: new Vector3(0.9f, 0.5f, 1.4f), name: "Slipper");
@@ -247,6 +258,21 @@ public partial class CraneGame
                 foreach (float s in new[] { -1f, 1f })
                     V(body, MeshGen.Cylinder(0.045f, 0.045f, 0.03f, 14), Std("#38bdf8", 0.5f, 0.1f, "#0ea5e9", 0.5f), new Vector3(s * 0.058f, 0.915f, 0.155f), rot: Quaternion.Euler(90f, 0, 0), name: "Lens");
                 break;
+            case "vr":
+                V(body, MeshGen.Cylinder(0.168f, 0.168f, 0.035f, 18), Std("#1e293b", 0.2f, 0.5f), new Vector3(0, 0.915f, 0), name: "Strap");
+                V(body, MeshGen.Box(0.24f, 0.1f, 0.08f), Std("#e2e8f0", 0.3f, 0.4f), new Vector3(0, 0.915f, 0.165f), name: "Visor");
+                V(body, MeshGen.Box(0.2f, 0.065f, 0.01f), Std("#22d3ee", 0.1f, 0.2f, "#06b6d4", 1.6f), new Vector3(0, 0.915f, 0.207f), name: "Screen");
+                break;
+            case "heartglasses":
+                var hg = Std("#f472b6", 0.2f, 0.2f, "#ec4899", 0.8f);
+                foreach (float s in new[] { -1f, 1f })
+                {
+                    V(body, MeshGen.Sphere(0.024f, 8, 6), hg, new Vector3(s * 0.058f - 0.017f, 0.925f, 0.16f), scale: new Vector3(1f, 1f, 0.4f), name: "Heart");
+                    V(body, MeshGen.Sphere(0.024f, 8, 6), hg, new Vector3(s * 0.058f + 0.017f, 0.925f, 0.16f), scale: new Vector3(1f, 1f, 0.4f), name: "Heart");
+                    V(body, MeshGen.Cylinder(0f, 0.036f, 0.045f, 4), hg, new Vector3(s * 0.058f, 0.896f, 0.16f), rot: Quaternion.Euler(180f, 45f, 0), scale: new Vector3(1f, 1f, 0.4f), name: "Heart");
+                }
+                V(body, MeshGen.Box(0.03f, 0.008f, 0.008f), hg, new Vector3(0, 0.925f, 0.162f), name: "Bridge");
+                break;
             case "monocle":
                 V(body, MeshGen.Torus(0.04f, 0.007f, 6, 16), Std("#facc15", 0.8f, 0.25f), new Vector3(0.058f, 0.91f, 0.158f), name: "Monocle");
                 V(body, MeshGen.Cylinder(0.003f, 0.003f, 0.14f, 4), Std("#facc15", 0.8f, 0.25f), new Vector3(0.09f, 0.84f, 0.15f), name: "Chain");
@@ -323,6 +349,53 @@ public partial class CraneGame
                     V(body, MeshGen.Cylinder(0f, 0.035f, 0.1f, 8), hatM, new Vector3(s * 0.09f, 1.06f, 0.02f), rot: Quaternion.Euler(0, 0, s * -25f), name: "Horn");
                 extra = 0.06f;
                 break;
+            case "chef":
+                V(body, MeshGen.Cylinder(0.135f, 0.135f, 0.16f, 18), white, new Vector3(0, 1.1f, 0), name: "ChefHat");
+                V(body, MeshGen.Sphere(0.16f, 14, 10), white, new Vector3(0, 1.21f, 0), scale: new Vector3(1f, 0.6f, 1f), name: "ChefPuff");
+                extra = 0.26f;
+                break;
+            case "goldcrown":
+                var gc = Std("#fde047", 0.9f, 0.2f, "#f59e0b", 0.8f);
+                V(body, MeshGen.Cylinder(0.13f, 0.12f, 0.11f, 18), gc, new Vector3(0, 1.09f, 0), name: "Crown");
+                for (int k = 0; k < 7; k++)
+                {
+                    float a = k / 7f * Mathf.PI * 2f;
+                    V(body, MeshGen.Cylinder(0f, 0.032f, 0.09f, 6), gc, new Vector3(Mathf.Sin(a) * 0.12f, 1.19f, Mathf.Cos(a) * 0.12f), name: "Tip");
+                    V(body, MeshGen.Sphere(0.012f, 6, 4), gc, new Vector3(Mathf.Sin(a) * 0.12f, 1.245f, Mathf.Cos(a) * 0.12f), name: "TipBall");
+                }
+                string[] gcs = { "#ef4444", "#3b82f6", "#22c55e" };
+                for (int k = 0; k < 3; k++)
+                    V(body, MeshGen.Sphere(0.02f, 8, 6), Std(gcs[k], 0.2f, 0.2f, gcs[k], 1f), new Vector3((k - 1) * 0.06f, 1.09f, 0.125f - Mathf.Abs(k - 1) * 0.015f), name: "Gem");
+                extra = 0.18f;
+                break;
+            case "sprout":
+                var lf = Std("#22c55e", 0f, 0.5f, "#16a34a", 0.3f);
+                V(body, MeshGen.Cylinder(0.006f, 0.006f, 0.1f, 6), lf, new Vector3(0, 1.1f, 0), name: "Stem");
+                foreach (float s in new[] { -1f, 1f })
+                    V(body, MeshGen.Sphere(0.04f, 10, 6), lf, new Vector3(s * 0.035f, 1.16f, 0), rot: Quaternion.Euler(0, 0, s * -30f), scale: new Vector3(1f, 0.3f, 0.55f), name: "Leaf");
+                extra = 0.1f;
+                break;
+            case "wizard":
+                V(body, MeshGen.Cylinder(0.21f, 0.21f, 0.015f, 20), hatM, new Vector3(0, 1.02f, 0), name: "Brim");
+                V(body, MeshGen.Cylinder(0f, 0.13f, 0.36f, 16), hatM, new Vector3(0.02f, 1.2f, 0), rot: Quaternion.Euler(0, 0, -8f), name: "Cone");
+                V(body, MeshGen.Sphere(0.025f, 8, 6), Std("#fde047", 0f, 0.3f, "#facc15", 1.6f), new Vector3(0.02f, 1.17f, 0.1f), name: "Star");
+                V(body, MeshGen.Sphere(0.018f, 8, 6), Std("#fde047", 0f, 0.3f, "#facc15", 1.6f), new Vector3(-0.05f, 1.1f, 0.115f), name: "Star");
+                extra = 0.32f;
+                break;
+            case "santa":
+                var red = Std("#dc2626", 0.05f, 0.6f);
+                V(body, MeshGen.Cylinder(0f, 0.15f, 0.28f, 16), red, new Vector3(0.04f, 1.13f, 0), rot: Quaternion.Euler(0, 0, -22f), name: "Santa");
+                V(body, MeshGen.Cylinder(0.172f, 0.172f, 0.055f, 18), white, new Vector3(0, 1.0f, 0), name: "Fur");
+                V(body, MeshGen.Sphere(0.045f, 10, 8), white, new Vector3(0.12f, 1.24f, 0), name: "Pom");
+                extra = 0.2f;
+                break;
+            case "viking":
+                V(body, MeshGen.Sphere(0.178f, 16, 10), Std("#94a3b8", 0.85f, 0.3f), new Vector3(0, 0.97f, -0.005f), scale: new Vector3(1f, 0.72f, 1f), name: "Helm");
+                V(body, MeshGen.Cylinder(0.18f, 0.18f, 0.03f, 18), Std("#a16207", 0.6f, 0.4f), new Vector3(0, 0.95f, 0), name: "HelmBand");
+                foreach (float s in new[] { -1f, 1f })
+                    V(body, MeshGen.Cylinder(0f, 0.038f, 0.16f, 8), Std("#fef3c7", 0.1f, 0.4f), new Vector3(s * 0.19f, 1.07f, 0), rot: Quaternion.Euler(0, 0, s * -55f), name: "Horn");
+                extra = 0.1f;
+                break;
             case "halo":
                 V(body, MeshGen.Torus(0.11f, 0.014f, 8, 24), Std("#fef08a", 0.2f, 0.3f, "#fde047", 1.8f), new Vector3(0, 1.17f, 0), rot: Quaternion.Euler(90f, 0, 0), name: "Halo");
                 extra = 0.1f;
@@ -351,6 +424,11 @@ public partial class CraneGame
             case "medal":
                 V(body, MeshGen.Box(0.03f, 0.14f, 0.01f), neckM, new Vector3(0, 0.66f, 0.16f), rot: Quaternion.Euler(-10f, 0, 0), name: "Ribbon");
                 V(body, MeshGen.Cylinder(0.035f, 0.035f, 0.01f, 16), Std("#facc15", 0.8f, 0.25f, "#f59e0b", 0.4f), new Vector3(0, 0.57f, 0.18f), rot: Quaternion.Euler(80f, 0, 0), name: "Medal");
+                break;
+            case "silvermedal":
+                V(body, MeshGen.Box(0.03f, 0.14f, 0.01f), neckM, new Vector3(0, 0.66f, 0.16f), rot: Quaternion.Euler(-10f, 0, 0), name: "Ribbon");
+                V(body, MeshGen.Cylinder(0.038f, 0.038f, 0.01f, 16), Std("#e2e8f0", 0.9f, 0.2f, "#cbd5e1", 0.5f), new Vector3(0, 0.57f, 0.18f), rot: Quaternion.Euler(80f, 0, 0), name: "Medal");
+                V(body, MeshGen.Sphere(0.012f, 6, 4), Std("#94a3b8", 0.9f, 0.2f), new Vector3(0, 0.572f, 0.188f), name: "Two");
                 break;
         }
 
@@ -384,38 +462,100 @@ public partial class CraneGame
                 break;
         }
 
-        // ── 손에 든 것 (오른손 = +x) ──
+        switch (back)
+        {
+            case "rainbowwings":
+                string[] rw = { "#f43f5e", "#facc15", "#22c55e", "#3b82f6" };
+                foreach (float s in new[] { -1f, 1f })
+                    for (int k = 0; k < 4; k++)
+                        V(body, MeshGen.Sphere(0.15f - k * 0.02f, 12, 8), Std(rw[k], 0f, 0.5f, rw[k], 0.7f), new Vector3(s * (0.15f + k * 0.035f), 0.64f - k * 0.04f, -0.2f - k * 0.012f), rot: Quaternion.Euler(0, s * 30f, s * (-20f - k * 12f)), scale: new Vector3(1f, 0.5f, 0.1f), name: "Wing");
+                break;
+            case "pokeball":
+                var pb = new Vector3(0, 0.5f, -0.26f);
+                V(body, MeshGen.Sphere(0.13f, 16, 12), white, pb, name: "Ball");
+                V(body, MeshGen.Sphere(0.133f, 16, 12), Std("#ef4444", 0.1f, 0.3f), pb + new Vector3(0, 0.045f, 0), scale: new Vector3(1f, 0.68f, 1f), name: "BallTop");
+                V(body, MeshGen.Cylinder(0.135f, 0.135f, 0.022f, 18), Std("#0f172a", 0.2f, 0.4f), pb, name: "BallBand");
+                V(body, MeshGen.Cylinder(0.035f, 0.035f, 0.03f, 14), white, pb + new Vector3(0, 0, -0.125f), rot: Quaternion.Euler(90f, 0, 0), name: "BallBtn");
+                break;
+            case "jetpack":
+                var jm = Std("#94a3b8", 0.85f, 0.3f);
+                foreach (float s in new[] { -1f, 1f })
+                {
+                    V(body, MeshGen.Cylinder(0.06f, 0.06f, 0.3f, 14), jm, new Vector3(s * 0.07f, 0.52f, -0.24f), name: "Tank");
+                    V(body, MeshGen.Cylinder(0f, 0.06f, 0.07f, 14), Std("#ef4444", 0.3f, 0.3f), new Vector3(s * 0.07f, 0.705f, -0.24f), name: "TankCap");
+                    V(body, MeshGen.Cylinder(0.045f, 0f, 0.14f, 10), Std("#fb923c", 0f, 0.3f, "#f97316", 2.2f), new Vector3(s * 0.07f, 0.3f, -0.24f), name: "Flame");
+                }
+                break;
+            case "dragonwings":
+                foreach (float s in new[] { -1f, 1f })
+                {
+                    V(body, MeshGen.Cylinder(0f, 0.2f, 0.4f, 3), bm, new Vector3(s * 0.25f, 0.7f, -0.22f), rot: Quaternion.Euler(0, s * 25f, s * 65f), scale: new Vector3(1f, 1f, 0.12f), name: "Wing");
+                    V(body, MeshGen.Cylinder(0f, 0.13f, 0.28f, 3), Std(backCol, 0.1f, 0.5f, backCol, 0.4f), new Vector3(s * 0.22f, 0.56f, -0.21f), rot: Quaternion.Euler(0, s * 25f, s * 110f), scale: new Vector3(1f, 1f, 0.12f), name: "Wing2");
+                    V(body, MeshGen.Cylinder(0f, 0.02f, 0.08f, 6), Std("#fef3c7", 0.1f, 0.4f), new Vector3(s * 0.36f, 0.86f, -0.24f), rot: Quaternion.Euler(0, 0, s * -40f), name: "Claw");
+                }
+                break;
+        }
+
+        // ── 손에 든 것 (오른손 = +x) ── 12-05: HeldR 묶음 (감정표현 때 팔과 같이 움직임)
+        var held = new GameObject("HeldR").transform;
+        held.SetParent(body, false);
         var hp = new Vector3(0.232f, 0.4f, 0.05f);
         switch (hand)
         {
             case "balloon":
-                V(body, MeshGen.Cylinder(0.003f, 0.003f, 0.6f, 4), white, hp + new Vector3(0.02f, 0.3f, 0), name: "String");
-                V(body, MeshGen.Sphere(0.11f, 14, 10), Std("#f43f5e", 0.1f, 0.25f, "#f43f5e", 0.25f), hp + new Vector3(0.02f, 0.68f, 0), scale: new Vector3(1f, 1.15f, 1f), name: "Balloon");
+                V(held, MeshGen.Cylinder(0.003f, 0.003f, 0.6f, 4), white, hp + new Vector3(0.02f, 0.3f, 0), name: "String");
+                V(held, MeshGen.Sphere(0.11f, 14, 10), Std("#f43f5e", 0.1f, 0.25f, "#f43f5e", 0.25f), hp + new Vector3(0.02f, 0.68f, 0), scale: new Vector3(1f, 1.15f, 1f), name: "Balloon");
                 break;
             case "sword":
-                V(body, MeshGen.Box(0.025f, 0.42f, 0.008f), Std("#e2e8f0", 0.9f, 0.15f), hp + new Vector3(0, 0.23f, 0.02f), name: "Blade");
-                V(body, MeshGen.Box(0.1f, 0.02f, 0.025f), Std("#facc15", 0.8f, 0.25f), hp + new Vector3(0, 0.03f, 0.02f), name: "Guard");
+                V(held, MeshGen.Box(0.025f, 0.42f, 0.008f), Std("#e2e8f0", 0.9f, 0.15f), hp + new Vector3(0, 0.23f, 0.02f), name: "Blade");
+                V(held, MeshGen.Box(0.1f, 0.02f, 0.025f), Std("#facc15", 0.8f, 0.25f), hp + new Vector3(0, 0.03f, 0.02f), name: "Guard");
                 break;
             case "wand":
-                V(body, MeshGen.Cylinder(0.008f, 0.008f, 0.28f, 6), Std("#78350f", 0.1f, 0.6f), hp + new Vector3(0, 0.1f, 0.04f), rot: Quaternion.Euler(30f, 0, 0), name: "Wand");
-                V(body, MeshGen.Sphere(0.03f, 8, 6), Std("#fde047", 0f, 0.3f, "#fde047", 2f), hp + new Vector3(0, 0.22f, 0.11f), name: "Star");
+                V(held, MeshGen.Cylinder(0.008f, 0.008f, 0.28f, 6), Std("#78350f", 0.1f, 0.6f), hp + new Vector3(0, 0.1f, 0.04f), rot: Quaternion.Euler(30f, 0, 0), name: "Wand");
+                V(held, MeshGen.Sphere(0.03f, 8, 6), Std("#fde047", 0f, 0.3f, "#fde047", 2f), hp + new Vector3(0, 0.22f, 0.11f), name: "Star");
                 break;
             case "flag":
-                V(body, MeshGen.Cylinder(0.007f, 0.007f, 0.5f, 6), Std("#94a3b8", 0.6f, 0.3f), hp + new Vector3(0, 0.2f, 0), name: "Pole");
-                V(body, MeshGen.Box(0.005f, 0.13f, 0.2f), Std(hatCol, 0.05f, 0.6f), hp + new Vector3(0, 0.38f, 0.1f), name: "Flag");
+                V(held, MeshGen.Cylinder(0.007f, 0.007f, 0.5f, 6), Std("#94a3b8", 0.6f, 0.3f), hp + new Vector3(0, 0.2f, 0), name: "Pole");
+                V(held, MeshGen.Box(0.005f, 0.13f, 0.2f), Std(hatCol, 0.05f, 0.6f), hp + new Vector3(0, 0.38f, 0.1f), name: "Flag");
                 break;
             case "icecream":
-                V(body, MeshGen.Cylinder(0.035f, 0f, 0.1f, 10), Std("#d97706", 0.05f, 0.6f), hp + new Vector3(0, 0.06f, 0), name: "Cone");
-                V(body, MeshGen.Sphere(0.04f, 10, 8), Std("#fbcfe8", 0f, 0.6f), hp + new Vector3(0, 0.12f, 0), name: "Scoop");
-                V(body, MeshGen.Sphere(0.035f, 10, 8), Std("#a16207", 0f, 0.6f), hp + new Vector3(0, 0.18f, 0), name: "Scoop2");
+                V(held, MeshGen.Cylinder(0.035f, 0f, 0.1f, 10), Std("#d97706", 0.05f, 0.6f), hp + new Vector3(0, 0.06f, 0), name: "Cone");
+                V(held, MeshGen.Sphere(0.04f, 10, 8), Std("#fbcfe8", 0f, 0.6f), hp + new Vector3(0, 0.12f, 0), name: "Scoop");
+                V(held, MeshGen.Sphere(0.035f, 10, 8), Std("#a16207", 0f, 0.6f), hp + new Vector3(0, 0.18f, 0), name: "Scoop2");
                 break;
             case "lightstick":
-                V(body, MeshGen.Cylinder(0.012f, 0.012f, 0.14f, 8), Std("#1e293b", 0.3f, 0.4f), hp + new Vector3(0, 0.05f, 0), name: "Grip");
-                V(body, MeshGen.Sphere(0.05f, 12, 8), Std(hatCol, 0f, 0.2f, hatCol, 2.2f), hp + new Vector3(0, 0.16f, 0), name: "Light");
+                V(held, MeshGen.Cylinder(0.012f, 0.012f, 0.14f, 8), Std("#1e293b", 0.3f, 0.4f), hp + new Vector3(0, 0.05f, 0), name: "Grip");
+                V(held, MeshGen.Sphere(0.05f, 12, 8), Std(hatCol, 0f, 0.2f, hatCol, 2.2f), hp + new Vector3(0, 0.16f, 0), name: "Light");
+                break;
+            case "trophy":
+                var tg = Std("#fde047", 0.9f, 0.2f, "#f59e0b", 0.6f);
+                V(held, MeshGen.Box(0.08f, 0.03f, 0.08f), Std("#78350f", 0.2f, 0.5f), hp + new Vector3(0, 0.03f, 0), name: "Base");
+                V(held, MeshGen.Cylinder(0.012f, 0.012f, 0.05f, 8), tg, hp + new Vector3(0, 0.07f, 0), name: "Stem");
+                V(held, MeshGen.Cylinder(0.065f, 0.03f, 0.1f, 16), tg, hp + new Vector3(0, 0.14f, 0), name: "Cup");
+                foreach (float s in new[] { -1f, 1f })
+                    V(held, MeshGen.Torus(0.025f, 0.007f, 6, 12), tg, hp + new Vector3(s * 0.065f, 0.15f, 0), name: "Handle");
+                break;
+            case "net":
+                V(held, MeshGen.Cylinder(0.008f, 0.008f, 0.5f, 6), Std("#a16207", 0.1f, 0.6f), hp + new Vector3(0, 0.2f, 0), name: "Pole");
+                V(held, MeshGen.Torus(0.09f, 0.007f, 6, 18), Std("#94a3b8", 0.7f, 0.3f), hp + new Vector3(0, 0.54f, 0), name: "Hoop");
+                V(held, MeshGen.Cylinder(0.088f, 0.01f, 0.16f, 12), Trans("#e0f2fe", 0.45f), hp + new Vector3(0, 0.54f, -0.08f), rot: Quaternion.Euler(-90f, 0, 0), name: "Mesh");
+                break;
+            case "coinbag":
+                V(held, MeshGen.Sphere(0.08f, 12, 10), Std("#a16207", 0.05f, 0.7f), hp + new Vector3(0, 0.02f, 0), scale: new Vector3(1f, 1.1f, 1f), name: "Bag");
+                V(held, MeshGen.Cylinder(0.03f, 0.04f, 0.04f, 10), Std("#a16207", 0.05f, 0.7f), hp + new Vector3(0, 0.11f, 0), name: "Neck");
+                V(held, MeshGen.Cylinder(0.034f, 0.034f, 0.008f, 14), Std("#fde047", 0.9f, 0.2f, "#f59e0b", 0.6f), hp + new Vector3(0, 0.02f, 0.085f), rot: Quaternion.Euler(90f, 0, 0), name: "Coin");
+                break;
+            case "crystal":
+                V(held, MeshGen.Cylinder(0.04f, 0.05f, 0.04f, 12), Std("#fde047", 0.85f, 0.25f), hp + new Vector3(0, 0.05f, 0), name: "Stand");
+                V(held, MeshGen.Sphere(0.07f, 16, 12), Std("#c084fc", 0.1f, 0.05f, "#a855f7", 1.4f), hp + new Vector3(0, 0.14f, 0), name: "Orb");
+                break;
+            case "microphone":
+                V(held, MeshGen.Cylinder(0.016f, 0.012f, 0.14f, 10), Std("#0f172a", 0.3f, 0.4f), hp + new Vector3(0, 0.06f, 0), name: "Mic");
+                V(held, MeshGen.Sphere(0.036f, 12, 10), Std("#cbd5e1", 0.8f, 0.3f), hp + new Vector3(0, 0.16f, 0), name: "MicHead");
                 break;
             case "umbrella":
-                V(body, MeshGen.Cylinder(0.007f, 0.007f, 0.7f, 6), Std("#334155", 0.4f, 0.4f), hp + new Vector3(0, 0.32f, 0), name: "Shaft");
-                V(body, MeshGen.Cylinder(0f, 0.32f, 0.12f, 12), Std(hatCol, 0.05f, 0.5f), hp + new Vector3(0, 0.7f, 0), name: "Canopy");
+                V(held, MeshGen.Cylinder(0.007f, 0.007f, 0.7f, 6), Std("#334155", 0.4f, 0.4f), hp + new Vector3(0, 0.32f, 0), name: "Shaft");
+                V(held, MeshGen.Cylinder(0f, 0.32f, 0.12f, 12), Std(hatCol, 0.05f, 0.5f), hp + new Vector3(0, 0.7f, 0), name: "Canopy");
                 break;
         }
 

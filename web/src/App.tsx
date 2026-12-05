@@ -298,14 +298,31 @@ export default function App() {
     const paramMember = params.get('member');
     const paramMachine = params.get('machine');
 
-    if (paramMember && MEMBERS.some((m) => m.name === paramMember)) {
-      setSelectedMember(paramMember);
-      localStorage.setItem('aial_gacha_member', paramMember);
+    // 📌 12-06: "내 멤버" 고정 — 이 기기에서 한 번이라도 직접 고른 멤버(aial_home_member · 서버의 기기 기록)가
+    // URL ?member= (위너 사이트에서 남의 식사를 등록하면 그 사람 이름이 넘어옴)보다 항상 우선한다.
+    const isMem = (n: string | null | undefined): n is string => !!n && MEMBERS.some((m) => m.name === n);
+    const useMember = (n: string) => {
+      setSelectedMember(n);
+      localStorage.setItem('aial_gacha_member', n);
+    };
+    const home = localStorage.getItem('aial_home_member');
+    if (isMem(home)) {
+      useMember(home);
     } else {
+      // 이 기기 기록이 없으면 일단 URL·이전 값으로 보여 주고, 서버의 기기 기록(기기 id → User-Agent·IP)이 있으면 그걸로 바꾼다
       const savedMem = localStorage.getItem('aial_gacha_member');
-      if (savedMem && MEMBERS.some((m) => m.name === savedMem)) {
-        setSelectedMember(savedMem);
-      }
+      if (isMem(paramMember)) useMember(paramMember);
+      else if (isMem(savedMem)) setSelectedMember(savedMem);
+      fetch(`/api/gacha/device-member?cid=${encodeURIComponent(CLIENT_ID)}&_t=${Date.now()}`, { cache: 'no-store' })
+        .then((r) => r.json())
+        .then((d) => {
+          if (!isMem(d?.member) || localStorage.getItem('aial_home_member')) return;
+          localStorage.setItem('aial_home_member', d.member);
+          useMember(d.member);
+          // 기기 id 로도 묶어 둔다
+          fetch('/api/gacha/device-member', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cid: CLIENT_ID, member: d.member }) }).catch(() => {});
+        })
+        .catch(() => {});
     }
 
     const parsedParamIdx = paramMachine !== null ? Number(paramMachine) : NaN;
@@ -812,6 +829,9 @@ export default function App() {
     setMemberClaimNotice('');
     setSelectedMember(name);
     localStorage.setItem('aial_gacha_member', name);
+    // 📌 직접 고른 멤버 = 이 기기의 "내 멤버" (마지막으로 직접 고른 멤버가 계속 유지됨)
+    localStorage.setItem('aial_home_member', name);
+    fetch('/api/gacha/device-member', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cid: CLIENT_ID, member: name }) }).catch(() => {});
   };
 
   // 🔒 선택한 멤버를 10초마다 잡아 둔다. 그 사이 다른 기기가 가져갔으면(예: 오래 자리를 비움) 선택을 해제한다.

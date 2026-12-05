@@ -85,12 +85,12 @@ function buildAvatar(root: THREE.Group, baseCol: string, lk: AvatarLook) {
   }
 
   // 팔 · 손
-  const gloveM = gloves === 'none' ? skinM : Std(glovesCol, 0.05, 0.6);
-  const handR = gloves === 'boxing' ? 0.065 : gloves === 'mittens' ? 0.052 : 0.045;
+  const gloveM = gloves === 'none' ? skinM : gloves === 'goldgloves' ? Std('#facc15', 0.85, 0.25, '#f59e0b', 0.5) : Std(glovesCol, 0.05, 0.6);
+  const handR = gloves === 'boxing' ? 0.065 : gloves === 'mittens' ? 0.052 : gloves === 'goldgloves' ? 0.05 : 0.045;
   LR.forEach((x) => {
     V(Cyl(0.045, 0.04, 0.3, 10), topM, [x * 0.205, 0.57, 0], [0, 0, x * 10]);
     V(Sph(handR, 10, 8), gloveM, [x * 0.232, 0.4, 0.01]);
-    if (gloves === 'gloves') V(Cyl(0.05, 0.05, 0.04, 10), gloveM, [x * 0.228, 0.44, 0.005]);
+    if (gloves === 'gloves' || gloves === 'goldgloves') V(Cyl(0.05, 0.05, 0.04, 10), gloveM, [x * 0.228, 0.44, 0.005]);
   });
 
   // 다리 · 신발
@@ -107,6 +107,13 @@ function buildAvatar(root: THREE.Group, baseCol: string, lk: AvatarLook) {
     } else if (shoes === 'heels') {
       V(Box(0.07, 0.03, 0.12), shoeM, [x * 0.08, 0.03, 0.03], [12, 0, 0]);
       V(Cyl(0.008, 0.012, 0.05, 6), shoeM, [x * 0.08, 0.025, -0.02]);
+    } else if (shoes === 'goldshoes') {
+      V(Box(0.09, 0.05, 0.15), Std('#facc15', 0.85, 0.25, '#f59e0b', 0.6), [x * 0.08, 0.025, 0.03]);
+      V(Box(0.095, 0.015, 0.155), white, [x * 0.08, 0.006, 0.03]);
+    } else if (shoes === 'rollerskates') {
+      V(Box(0.09, 0.07, 0.15), shoeM, [x * 0.08, 0.075, 0.03]);
+      V(Box(0.07, 0.012, 0.16), Std('#94a3b8', 0.8, 0.3), [x * 0.08, 0.035, 0.03]);
+      for (const wz of [-0.03, 0.09]) V(Cyl(0.022, 0.022, 0.07, 10), Std('#f472b6', 0.1, 0.4, '#f472b6', 0.6), [x * 0.08, 0.022, wz], [0, 0, 90]);
     } else if (shoes === 'slippers') V(Sph(0.06, 10, 6), shoeM, [x * 0.08, 0.02, 0.03], undefined, [0.9, 0.5, 1.4]);
     else V(Box(0.085, 0.04, 0.12), Std('#0f172a', 0.1, 0.5), [x * 0.08, 0.02, 0.02]);
   });
@@ -169,6 +176,18 @@ function buildAvatar(root: THREE.Group, baseCol: string, lk: AvatarLook) {
   else if (eyewear === 'goggles') {
     V(Cyl(0.168, 0.168, 0.04, 18), Std('#334155', 0.2, 0.5), [0, 0.92, 0]);
     LR.forEach((x) => V(Cyl(0.045, 0.045, 0.03, 14), Std('#38bdf8', 0.5, 0.1, '#0ea5e9', 0.5), [x * 0.058, 0.915, 0.155], [90, 0, 0]));
+  } else if (eyewear === 'vr') {
+    V(Cyl(0.168, 0.168, 0.035, 18), Std('#1e293b', 0.2, 0.5), [0, 0.915, 0]);
+    V(Box(0.24, 0.1, 0.08), Std('#e2e8f0', 0.3, 0.4), [0, 0.915, 0.165]);
+    V(Box(0.2, 0.065, 0.01), Std('#22d3ee', 0.1, 0.2, '#06b6d4', 1.6), [0, 0.915, 0.207]);
+  } else if (eyewear === 'heartglasses') {
+    const hg = Std('#f472b6', 0.2, 0.2, '#ec4899', 0.8);
+    LR.forEach((x) => {
+      V(Sph(0.024, 8, 6), hg, [x * 0.058 - 0.017, 0.925, 0.16], undefined, [1, 1, 0.4]);
+      V(Sph(0.024, 8, 6), hg, [x * 0.058 + 0.017, 0.925, 0.16], undefined, [1, 1, 0.4]);
+      V(Cyl(0, 0.036, 0.045, 4), hg, [x * 0.058, 0.896, 0.16], [180, 45, 0], [1, 1, 0.4]);
+    });
+    V(Box(0.03, 0.008, 0.008), hg, [0, 0.925, 0.162]);
   } else if (eyewear === 'monocle') {
     const gm = Std('#facc15', 0.8, 0.25);
     V(Tor(0.04, 0.007, 6, 16), gm, [0.058, 0.91, 0.158]);
@@ -216,6 +235,36 @@ function buildAvatar(root: THREE.Group, baseCol: string, lk: AvatarLook) {
     V(Sph(0.02, 8, 6), hatM, [0.08, 1.05, -0.02]);
   } else if (hat === 'horns') {
     LR.forEach((x) => V(Cyl(0, 0.035, 0.1, 8), hatM, [x * 0.09, 1.06, 0.02], [0, 0, x * -25]));
+  } else if (hat === 'chef') {
+    V(Cyl(0.135, 0.135, 0.16, 18), white, [0, 1.1, 0]);
+    V(Sph(0.16, 14, 10), white, [0, 1.21, 0], undefined, [1, 0.6, 1]);
+  } else if (hat === 'goldcrown') {
+    const gc = Std('#fde047', 0.9, 0.2, '#f59e0b', 0.8);
+    V(Cyl(0.13, 0.12, 0.11, 18), gc, [0, 1.09, 0]);
+    for (let k = 0; k < 7; k++) {
+      const a = (k / 7) * Math.PI * 2;
+      V(Cyl(0, 0.032, 0.09, 6), gc, [Math.sin(a) * 0.12, 1.19, Math.cos(a) * 0.12]);
+      V(Sph(0.012, 6, 4), gc, [Math.sin(a) * 0.12, 1.245, Math.cos(a) * 0.12]);
+    }
+    ['#ef4444', '#3b82f6', '#22c55e'].forEach((c, k) => V(Sph(0.02, 8, 6), Std(c, 0.2, 0.2, c, 1), [(k - 1) * 0.06, 1.09, 0.125 - Math.abs(k - 1) * 0.015]));
+  } else if (hat === 'sprout') {
+    const lf = Std('#22c55e', 0, 0.5, '#16a34a', 0.3);
+    V(Cyl(0.006, 0.006, 0.1, 6), lf, [0, 1.1, 0]);
+    LR.forEach((x) => V(Sph(0.04, 10, 6), lf, [x * 0.035, 1.16, 0], [0, 0, x * -30], [1, 0.3, 0.55]));
+  } else if (hat === 'wizard') {
+    V(Cyl(0.21, 0.21, 0.015, 20), hatM, [0, 1.02, 0]);
+    V(Cyl(0, 0.13, 0.36, 16), hatM, [0.02, 1.2, 0], [0, 0, -8]);
+    const st = Std('#fde047', 0, 0.3, '#facc15', 1.6);
+    V(Sph(0.025, 8, 6), st, [0.02, 1.17, 0.1]);
+    V(Sph(0.018, 8, 6), st, [-0.05, 1.1, 0.115]);
+  } else if (hat === 'santa') {
+    V(Cyl(0, 0.15, 0.28, 16), Std('#dc2626', 0.05, 0.6), [0.04, 1.13, 0], [0, 0, -22]);
+    V(Cyl(0.172, 0.172, 0.055, 18), white, [0, 1.0, 0]);
+    V(Sph(0.045, 10, 8), white, [0.12, 1.24, 0]);
+  } else if (hat === 'viking') {
+    V(Sph(0.178, 16, 10), Std('#94a3b8', 0.85, 0.3), [0, 0.97, -0.005], undefined, [1, 0.72, 1]);
+    V(Cyl(0.18, 0.18, 0.03, 18), Std('#a16207', 0.6, 0.4), [0, 0.95, 0]);
+    LR.forEach((x) => V(Cyl(0, 0.038, 0.16, 8), Std('#fef3c7', 0.1, 0.4), [x * 0.19, 1.07, 0], [0, 0, x * -55]));
   } else if (hat === 'halo') {
     V(Tor(0.11, 0.014, 8, 24), Std('#fef08a', 0.2, 0.3, '#fde047', 1.8), [0, 1.17, 0], [90, 0, 0]);
   }
@@ -235,8 +284,35 @@ function buildAvatar(root: THREE.Group, baseCol: string, lk: AvatarLook) {
     V(Cyl(0.035, 0.035, 0.01, 16), Std('#facc15', 0.8, 0.25, '#f59e0b', 0.4), [0, 0.57, 0.18], [80, 0, 0]);
   }
 
+  if (neck === 'silvermedal') {
+    V(Box(0.03, 0.14, 0.01), neckM, [0, 0.66, 0.16], [-10, 0, 0]);
+    V(Cyl(0.038, 0.038, 0.01, 16), Std('#e2e8f0', 0.9, 0.2, '#cbd5e1', 0.5), [0, 0.57, 0.18], [80, 0, 0]);
+  }
+
   // 등
   const bm = Std(backCol, 0.05, 0.6);
+  if (back === 'rainbowwings') {
+    const rw = ['#f43f5e', '#facc15', '#22c55e', '#3b82f6'];
+    LR.forEach((x) => rw.forEach((c, k) => V(Sph(0.15 - k * 0.02, 12, 8), Std(c, 0, 0.5, c, 0.7), [x * (0.15 + k * 0.035), 0.64 - k * 0.04, -0.2 - k * 0.012], [0, x * 30, x * (-20 - k * 12)], [1, 0.5, 0.1])));
+  } else if (back === 'pokeball') {
+    const pb: V3 = [0, 0.5, -0.26];
+    V(Sph(0.13, 16, 12), white, pb);
+    V(Sph(0.133, 16, 12), Std('#ef4444', 0.1, 0.3), add(pb, [0, 0.045, 0]), undefined, [1, 0.68, 1]);
+    V(Cyl(0.135, 0.135, 0.022, 18), Std('#0f172a', 0.2, 0.4), pb);
+    V(Cyl(0.035, 0.035, 0.03, 14), white, add(pb, [0, 0, -0.125]), [90, 0, 0]);
+  } else if (back === 'jetpack') {
+    LR.forEach((x) => {
+      V(Cyl(0.06, 0.06, 0.3, 14), Std('#94a3b8', 0.85, 0.3), [x * 0.07, 0.52, -0.24]);
+      V(Cyl(0, 0.06, 0.07, 14), Std('#ef4444', 0.3, 0.3), [x * 0.07, 0.705, -0.24]);
+      V(Cyl(0.045, 0, 0.14, 10), Std('#fb923c', 0, 0.3, '#f97316', 2.2), [x * 0.07, 0.3, -0.24]);
+    });
+  } else if (back === 'dragonwings') {
+    LR.forEach((x) => {
+      V(Cyl(0, 0.2, 0.4, 3), bm, [x * 0.25, 0.7, -0.22], [0, x * 25, x * 65], [1, 1, 0.12]);
+      V(Cyl(0, 0.13, 0.28, 3), Std(backCol, 0.1, 0.5, backCol, 0.4), [x * 0.22, 0.56, -0.21], [0, x * 25, x * 110], [1, 1, 0.12]);
+      V(Cyl(0, 0.02, 0.08, 6), Std('#fef3c7', 0.1, 0.4), [x * 0.36, 0.86, -0.24], [0, 0, x * -40]);
+    });
+  }
   if (back === 'cape') V(Box(0.34, 0.5, 0.025), bm, [0, 0.47, -0.2], [-8, 0, 0]);
   else if (back === 'wings') {
     const wm = Std('#f8fafc', 0, 0.6, '#e0f2fe', 0.3);
@@ -274,6 +350,28 @@ function buildAvatar(root: THREE.Group, baseCol: string, lk: AvatarLook) {
   } else if (hand === 'lightstick') {
     V(Cyl(0.012, 0.012, 0.14, 8), Std('#1e293b', 0.3, 0.4), add(hp, [0, 0.05, 0]));
     V(Sph(0.05, 12, 8), Std(hatCol, 0, 0.2, hatCol, 2.2), add(hp, [0, 0.16, 0]));
+  } else if (hand === 'trophy') {
+    const tg = Std('#fde047', 0.9, 0.2, '#f59e0b', 0.6);
+    V(Box(0.08, 0.03, 0.08), Std('#78350f', 0.2, 0.5), add(hp, [0, 0.03, 0]));
+    V(Cyl(0.012, 0.012, 0.05, 8), tg, add(hp, [0, 0.07, 0]));
+    V(Cyl(0.065, 0.03, 0.1, 16), tg, add(hp, [0, 0.14, 0]));
+    LR.forEach((x) => V(Tor(0.025, 0.007, 6, 12), tg, add(hp, [x * 0.065, 0.15, 0])));
+  } else if (hand === 'net') {
+    V(Cyl(0.008, 0.008, 0.5, 6), Std('#a16207', 0.1, 0.6), add(hp, [0, 0.2, 0]));
+    V(Tor(0.09, 0.007, 6, 18), Std('#94a3b8', 0.7, 0.3), add(hp, [0, 0.54, 0]));
+    const nm = new THREE.MeshStandardMaterial({ color: '#e0f2fe', transparent: true, opacity: 0.45 });
+    V(Cyl(0.088, 0.01, 0.16, 12), nm, add(hp, [0, 0.54, -0.08]), [-90, 0, 0]);
+  } else if (hand === 'coinbag') {
+    const bg = Std('#a16207', 0.05, 0.7);
+    V(Sph(0.08, 12, 10), bg, add(hp, [0, 0.02, 0]), undefined, [1, 1.1, 1]);
+    V(Cyl(0.03, 0.04, 0.04, 10), bg, add(hp, [0, 0.11, 0]));
+    V(Cyl(0.034, 0.034, 0.008, 14), Std('#fde047', 0.9, 0.2, '#f59e0b', 0.6), add(hp, [0, 0.02, 0.085]), [90, 0, 0]);
+  } else if (hand === 'crystal') {
+    V(Cyl(0.04, 0.05, 0.04, 12), Std('#fde047', 0.85, 0.25), add(hp, [0, 0.05, 0]));
+    V(Sph(0.07, 16, 12), Std('#c084fc', 0.1, 0.05, '#a855f7', 1.4), add(hp, [0, 0.14, 0]));
+  } else if (hand === 'microphone') {
+    V(Cyl(0.016, 0.012, 0.14, 10), Std('#0f172a', 0.3, 0.4), add(hp, [0, 0.06, 0]));
+    V(Sph(0.036, 12, 10), Std('#cbd5e1', 0.8, 0.3), add(hp, [0, 0.16, 0]));
   } else if (hand === 'umbrella') {
     V(Cyl(0.007, 0.007, 0.7, 6), Std('#334155', 0.4, 0.4), add(hp, [0, 0.32, 0]));
     V(Cyl(0, 0.32, 0.12, 12), Std(hatCol, 0.05, 0.5), add(hp, [0, 0.7, 0]));

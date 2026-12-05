@@ -32,11 +32,14 @@ public partial class CraneGame
             V(lobbyRoot, MeshGen.BoxSingle(0.2f, 4.2f, zH - 2.6f), wall, new Vector3(xMin - 0.1f, 2.1f, s * (2.6f + half)), name: "Front Wall");
         }
         var backStrip = Std("#fde047", 0f, 0.4f, "#facc15", 1.6f);
-        lbNeon.Add(V(lobbyRoot, MeshGen.BoxSingle(0.04f, 0.06f, wid), backStrip, new Vector3(xMax - 0.02f, 3.95f, 0), name: "Back Neon").GetComponent<Renderer>());
+        lbNeon.Add(V(lobbyRoot, MeshGen.BoxSingle(0.04f, 0.06f, wid), backStrip, new Vector3(xMax - 0.02f, 4.15f, 0), name: "Back Neon").GetComponent<Renderer>());
 
-        // 뒷벽 간판 + 환영 문구
-        V(lobbyRoot, MeshGen.PlaneDouble(5.6f, 1.4f), UnlitMat("#7c3aed", (string)o["sign"]), new Vector3(xMax - 0.02f, 3.05f, 0), Quaternion.Euler(0, 90f, 0), name: "Arcade Sign");
-        V(lobbyRoot, MeshGen.PlaneDouble(3.6f, 0.6f), UnlitMat("#be185d", (string)o["welcome"]), new Vector3(xMax - 0.03f, 1.95f, 0), Quaternion.Euler(0, 90f, 0), name: "Welcome");
+        // 12-05: 뒷벽 = 📺 전광판 (React 가 그린 화면, 처음엔 환영 문구) + 위에 오락실 간판
+        V(lobbyRoot, MeshGen.PlaneDouble(3.4f, 0.85f), UnlitMat("#7c3aed", (string)o["sign"]), new Vector3(xMax - 0.02f, 3.72f, 0), Quaternion.Euler(0, 90f, 0), name: "Arcade Sign");
+        V(lobbyRoot, MeshGen.BoxSingle(0.12f, 2.05f, 5.5f), Std("#0f172a", 0.4f, 0.4f), new Vector3(xMax - 0.06f, 2.12f, 0), name: "Board Frame");
+        lbNeon.Add(V(lobbyRoot, MeshGen.BoxSingle(0.04f, 2.12f, 5.58f), Std("#22d3ee", 0f, 0.4f, "#06b6d4", 1.4f), new Vector3(xMax - 0.03f, 2.12f, 0), name: "Board Neon").GetComponent<Renderer>());
+        lbBoardMat = UnlitMat("#0b0720", (string)o["welcome"]);
+        V(lobbyRoot, MeshGen.PlaneDouble(5.3f, 1.9f), lbBoardMat, new Vector3(xMax - 0.13f, 2.12f, 0), Quaternion.Euler(0, 90f, 0), name: "Board");
         // 입구 아치
         var arch = Std("#fde047", 0.3f, 0.4f, "#facc15", 1.2f);
         foreach (float s in new[] { -1f, 1f })

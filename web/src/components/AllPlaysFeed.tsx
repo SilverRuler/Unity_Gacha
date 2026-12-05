@@ -13,6 +13,7 @@ const GAME_LABEL: Record<string, string> = {
   medal: '메달 푸셔',
   holdem: '텍사스 홀덤',
   holdem_table: '멀티 홀덤',
+  darts: '다트',
 };
 interface PlayRow {
   id: string;

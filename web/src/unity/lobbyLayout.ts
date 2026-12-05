@@ -38,6 +38,7 @@ export function cabinetPlace(key: string): LobbyPlace | null {
     case 'medal': return { x: 10.4, z: -3.6, yaw: -90 };
     case 'roulette': return { x: 10.4, z: -5.4, yaw: -90 };
     case 'pachinko': return { x: 7.6, z: 7.55, yaw: 180 };
+    case 'darts': return { x: 8.4, z: -7.55, yaw: 0 };   // 12-06 뒤쪽 벽 (파친코 맞은편)
   }
   return null;
 }
@@ -49,6 +50,8 @@ export const BOOTH_PLACE: Record<string, LobbyPlace> = {
   'booth:fame': { x: -5.6, z: 3.8, yaw: 180 },
   'booth:predict': { x: -9.2, z: -3.8, yaw: 0 },
   'booth:trade': { x: -7.4, z: -3.8, yaw: 0 },
+  'booth:room': { x: -5.6, z: -3.8, yaw: 0 },
+  'booth:hockey': { x: 4.9, z: -2.6, yaw: 0 },
 };
 
 /** 바닥 구역 + 천장에 매다는 간판 */
@@ -57,7 +60,7 @@ export const LOBBY_ZONES: LobbyZone[] = [
   { key: 'figure', x: -0.25, z: 0, w: 7.6, d: 4.4, color: '#22d3ee', title: '🗿 피규어 존', sub: '크레인으로 피규어를!' },
   { key: 'plush', x: -0.25, z: 5.9, w: 6.8, d: 4.1, color: '#f472b6', title: '🧸 인형뽑기 존', sub: '빙 둘러 한 판씩' },
   { key: 'special', x: 0, z: -6.6, w: 7.8, d: 2.9, color: '#a3e635', title: '🌀 밀판·캡슐·특수', sub: '밀어 넣고, 돌리고!' },
-  { key: 'casino', x: 8.3, z: 0, w: 5.2, d: 15.8, color: '#fbbf24', title: '🎰 미니게임 카지노', sub: '홀덤 · 777 · 짱켄 · 메달' },
+  { key: 'casino', x: 8.3, z: 0, w: 5.2, d: 15.8, color: '#fbbf24', title: '🎰 미니게임 카지노', sub: '홀덤 · 777 · 짱켄 · 다트' },
   { key: 'plaza', x: -8.6, z: 0, w: 4.4, d: 15.8, color: '#a855f7', title: '🎫 이벤트 부스', sub: '룰렛 · 사다리 · 예측 · 투자' },
 ];
 
@@ -75,6 +78,6 @@ export const LOBBY_DECOR: LobbyDecor[] = [
   { type: 'bench', x: -8.3, z: -6.8, yaw: 0, color: '#7c3aed' },
   { type: 'vending', x: -5.6, z: -7.75, yaw: 0, color: '#ef4444' },
   { type: 'vending', x: -4.75, z: -7.75, yaw: 0, color: '#2563eb' },
-  { type: 'sofa', x: 7.2, z: -6.9, yaw: 0, color: '#be185d' },
+  { type: 'sofa', x: 6.3, z: -6.9, yaw: 0, color: '#be185d' },
   { type: 'sofa', x: 5.4, z: -5.4, yaw: 90, color: '#be185d' },
 ];

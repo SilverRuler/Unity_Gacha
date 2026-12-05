@@ -64,7 +64,7 @@ public partial class CraneGame
     bool lbFollow;
     // 12-05: 캐릭터를 움직여 따라가기 시점이 켜질 때의 기본 거리 = 처음 거리 × 0.8³ (＋ 버튼 3번).
     //        사용자가 직접 확대/축소했다면 그 거리를 그대로 둔다 (초기화 버튼을 누르면 다시 적용)
-    const float LB_FOLLOW_ZOOM = 0.512f;
+    const float LB_FOLLOW_ZOOM = 0.64f;   // 12-05: ＋3번(0.512) → －1번 더 (×1.25)
     bool lbUserZoomed;
     float LbBaseDist() => (float)Screen.width / Mathf.Max(1, Screen.height) < 1f ? 15f : 11f;
     /// 처음/초기화 시점: 구역 배치면 입구 위에서 홀 전체를 비스듬히 내려다본다
@@ -150,6 +150,7 @@ public partial class CraneGame
 
     void LobbyTeardown()
     {
+        LobbyExtrasTeardown(); HockeyTeardown();
         if (lobbyRoot) Destroy(lobbyRoot.gameObject);
         lobbyRoot = null;
         lbCabs.Clear(); lbAvatars.Clear(); lbNeon.Clear(); lbBooths.Clear();
@@ -295,7 +296,8 @@ public partial class CraneGame
         lbRun = G(2) > 0.5f;
         if (lbMoveIn.sqrMagnitude > 0.01f)
         {
-            if (!lbFollow && !lbUserZoomed) lbDistGoal = LbBaseDist() * LB_FOLLOW_ZOOM;
+            // 12-05: 걷기 시작할 때마다 기본 확대(＋3번)로 — 따라가는 중에 직접 확대/축소한 건 멈출 때까지 유지
+            if (!lbFollow) lbDistGoal = LbBaseDist() * LB_FOLLOW_ZOOM;
             lbFollow = true; lbFocusKey = null;
         }
     }
@@ -462,7 +464,7 @@ public partial class CraneGame
         var body = Std(dark, 0.35f, 0.45f);
         var trim = Std(hex, 0.2f, 0.4f, hex, 0.9f);
         var metal = Std("#cbd5e1", 0.9f, 0.25f);
-        bool crane = kind != "medal" && kind != "capsule" && kind != "slot" && kind != "janken" && kind != "pachinko" && kind != "roulette" && kind != "holdem";
+        bool crane = kind != "medal" && kind != "capsule" && kind != "slot" && kind != "janken" && kind != "pachinko" && kind != "roulette" && kind != "holdem" && kind != "darts";
 
         V(t, MeshGen.BoxSingle(1.3f, 1.0f, 1.05f), body, new Vector3(0, 0.5f, 0), name: "Body");
         V(t, MeshGen.BoxSingle(1.32f, 0.05f, 1.07f), trim, new Vector3(0, 1.0f, 0), name: "Trim");
@@ -521,6 +523,19 @@ public partial class CraneGame
         var body = Std(dark, 0.3f, 0.5f);
         var trim = Std(hex, 0.2f, 0.4f, hex, 1.1f);
         var gold = Std("#fbbf24", 0.85f, 0.25f, "#f59e0b", 0.4f);
+        if (kind == "hockey")
+        {
+            // 🏒 12-05 에어하키 테이블 (긴 쪽 = 로컬 x) + 위에 매단 간판
+            bc.size = new Vector3(2.1f, 1.2f, 1.2f); bc.center = new Vector3(0, 0.6f, 0);
+            BuildHockeyTableModel(t, 2.0f, 1.1f, hex);
+            V(t, MeshGen.BoxSingle(1.36f, 0.5f, 0.08f), body, new Vector3(0, 2.55f, 0), name: "Sign Box");
+            V(t, MeshGen.PlaneDouble(1.24f, 0.44f), UnlitMat(hex, (string)b["sign"]), new Vector3(0, 2.55f, 0.045f), Quaternion.Euler(0, 180f, 0), name: "Sign");
+            V(t, MeshGen.PlaneDouble(1.24f, 0.44f), UnlitMat(hex, (string)b["sign"]), new Vector3(0, 2.55f, -0.045f), name: "Sign B");
+            foreach (float sx in new[] { -0.6f, 0.6f })
+                V(t, MeshGen.Cylinder(0.01f, 0.01f, 1.4f, 4), Std("#94a3b8", 0.8f, 0.3f), new Vector3(sx, 3.5f, 0), name: "Sign Chain");
+            foreach (float lx in new[] { -0.75f, 0f, 0.75f }) { var w = t.TransformPoint(new Vector3(lx, 0, 0)); lbObst.Add(new Vector3(w.x, 0.52f, w.z)); }
+        }
+        else {
         // 카운터
         V(t, MeshGen.BoxSingle(1.25f, 0.95f, 0.75f), body, new Vector3(0, 0.475f, 0), name: "Counter");
         V(t, MeshGen.BoxSingle(1.31f, 0.06f, 0.81f), trim, new Vector3(0, 0.97f, 0), name: "Counter Top");
@@ -530,10 +545,23 @@ public partial class CraneGame
             V(t, MeshGen.BoxSingle(0.05f, 1.45f, 0.05f), Std("#cbd5e1", 0.9f, 0.25f), new Vector3(sx, 1.7f, -0.3f), name: "Sign Post");
         V(t, MeshGen.BoxSingle(1.3f, 0.5f, 0.08f), body, new Vector3(0, 2.45f, -0.3f), name: "Sign Box");
         V(t, MeshGen.PlaneDouble(1.24f, 0.44f), UnlitMat(hex, (string)b["sign"]), new Vector3(0, 2.45f, -0.255f), Quaternion.Euler(0, 180f, 0), name: "Sign");
+        }
 
         // 종류별 장식
         switch (kind)
         {
+            case "room":
+            {
+                // 🏠 마이룸 입구: 카운터 위 작은 집 + 뒤쪽 문
+                var house = Std("#fef3c7", 0.1f, 0.5f);
+                V(t, MeshGen.Box(0.42f, 0.3f, 0.34f), house, new Vector3(0, 1.17f, 0), name: "House");
+                V(t, MeshGen.Cylinder(0f, 0.34f, 0.24f, 4), Std("#dc2626", 0.1f, 0.5f), new Vector3(0, 1.43f, 0), rot: Quaternion.Euler(0, 45f, 0), name: "Roof");
+                V(t, MeshGen.Box(0.1f, 0.17f, 0.02f), Std("#78350f", 0.1f, 0.6f), new Vector3(0, 1.1f, 0.175f), name: "Door");
+                V(t, MeshGen.Box(0.08f, 0.08f, 0.02f), Std("#fde68a", 0f, 0.3f, "#facc15", 1.2f), new Vector3(0.13f, 1.2f, 0.175f), name: "Window");
+                V(t, MeshGen.BoxSingle(0.9f, 2.1f, 0.08f), Std("#78350f", 0.1f, 0.6f), new Vector3(0, 1.05f, -0.42f), name: "Big Door");
+                V(t, MeshGen.Sphere(0.04f, 8, 6), Std("#facc15", 0.8f, 0.25f), new Vector3(0.32f, 1.05f, -0.37f), name: "Knob");
+                break;
+            }
             case "roulette":
             {
                 var wheel = new GameObject("Wheel").transform; wheel.SetParent(t, false);
@@ -726,6 +754,31 @@ public partial class CraneGame
                 for (int c = 0; c < 3; c++)
                     for (int h = 0; h < 2 + c; h++)
                         V(t, MeshGen.Cylinder(0.045f, 0.045f, 0.02f, 16), Std(chipCol[c], 0.2f, 0.4f), new Vector3(-0.18f + c * 0.18f, 1.16f + h * 0.022f, 0.22f), name: "Mini Chip");
+                break;
+            }
+            case "darts":
+            {
+                // 🎯 12-06 세워 놓은 다트판 (앞 = 로컬 +z) + 꽂힌 다트 3개
+                var bd = new GameObject("Mini Dartboard").transform;
+                bd.SetParent(t, false); bd.localPosition = new Vector3(0, 1.62f, -0.2f); bd.localRotation = Quaternion.Euler(90f, 0, 0);
+                V(bd, MeshGen.Cylinder(0.4f, 0.4f, 0.05f, 40), Std("#111827", 0.1f, 0.8f), Vector3.zero, name: "Surround");
+                V(bd, MeshGen.Cylinder(0.32f, 0.32f, 0.055f, 40), Std("#1c1917", 0.05f, 0.85f), Vector3.zero, name: "Board");
+                V(bd, MeshGen.Cylinder(0.3f, 0.3f, 0.058f, 40), Std("#dc2626", 0.05f, 0.6f), Vector3.zero, name: "Double");
+                V(bd, MeshGen.Cylinder(0.285f, 0.285f, 0.06f, 40), Std("#f5e9c8", 0.05f, 0.8f), Vector3.zero, name: "Outer Single");
+                V(bd, MeshGen.Cylinder(0.19f, 0.19f, 0.062f, 40), Std("#16a34a", 0.05f, 0.6f), Vector3.zero, name: "Treble");
+                V(bd, MeshGen.Cylinder(0.175f, 0.175f, 0.064f, 40), Std("#1c1917", 0.05f, 0.85f), Vector3.zero, name: "Inner Single");
+                V(bd, MeshGen.Cylinder(0.035f, 0.035f, 0.066f, 20), Std("#16a34a", 0.05f, 0.5f), Vector3.zero, name: "Outer Bull");
+                V(bd, MeshGen.Cylinder(0.016f, 0.016f, 0.068f, 16), Std("#dc2626", 0.05f, 0.5f, "#dc2626", 0.6f), Vector3.zero, name: "Bull");
+                Vector2[] dp = { new Vector2(0.02f, 0.05f), new Vector2(-0.12f, 0.15f), new Vector2(0.1f, -0.09f) };
+                foreach (var q in dp)
+                {
+                    var dart = new GameObject("Mini Dart").transform; dart.SetParent(t, false);
+                    dart.localPosition = new Vector3(q.x, 1.62f + q.y, -0.16f);
+                    dart.localRotation = Quaternion.Euler(80f, 0, Random.Range(-10f, 10f));
+                    V(dart, MeshGen.Cylinder(0.012f, 0.012f, 0.09f, 8), Std("#94a3b8", 0.9f, 0.25f), new Vector3(0, 0.045f, 0), name: "Barrel");
+                    V(dart, MeshGen.BoxSingle(0.06f, 0.05f, 0.004f), Std("#f43f5e", 0f, 0.5f, "#f43f5e", 0.5f), new Vector3(0, 0.11f, 0), name: "Flight");
+                    V(dart, MeshGen.BoxSingle(0.004f, 0.05f, 0.06f), Std("#f43f5e", 0f, 0.5f, "#f43f5e", 0.5f), new Vector3(0, 0.11f, 0), name: "Flight");
+                }
                 break;
             }
             default: // figure
@@ -942,7 +995,8 @@ public partial class CraneGame
             if (av.body) av.body.localPosition = new Vector3(0, bob, 0);
             if (av.tag && cam) av.tag.rotation = Quaternion.LookRotation(av.tag.position - cam.transform.position);
         }
-        foreach (var n in dead) { if (lbAvatars.TryGetValue(n, out var a) && a.root) Destroy(a.root.gameObject); lbAvatars.Remove(n); }
+        foreach (var n in dead) { StopEmote(n); if (lbAvatars.TryGetValue(n, out var a) && a.root) Destroy(a.root.gameObject); lbAvatars.Remove(n); }
+        RoomTick(dt); EmoteTick(dt); CelebrateTick(dt); HockeyTick(dt);
     }
 
     /// 내 캐릭터 근처(앞쪽 1.15m)의 기계·부스 → "lobby_near" (바뀔 때만)
@@ -991,7 +1045,7 @@ public partial class CraneGame
         var look = tp - spot; look.y = 0;
         if (look.sqrMagnitude > 1e-4f) me.root.rotation = Quaternion.LookRotation(look.normalized);
         lbFollow = true; lbFocusKey = null;
-        if (!lbUserZoomed) lbDistGoal = LbBaseDist() * LB_FOLLOW_ZOOM;
+        lbDistGoal = LbBaseDist() * LB_FOLLOW_ZOOM;
         lbTargetGoal = spot + new Vector3(0, 0.9f, 0);
         EmitMe(me, true);
         lbNearT = 0f;

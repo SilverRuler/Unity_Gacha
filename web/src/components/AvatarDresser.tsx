@@ -14,16 +14,24 @@ const O = (pairs: [string, string][]): Opt[] => pairs.map(([v, t]) => ({ v, t })
 export const LOOK_CHOICES = {
   hairStyle: O([['short', '단발'], ['long', '긴머리'], ['spiky', '삐죽'], ['bun', '똥머리'], ['ponytail', '포니테일'], ['twin', '양갈래'], ['mohawk', '모히칸'], ['afro', '아프로'], ['bald', '민머리']]),
   eyes: O([['dot', '기본'], ['happy', '웃는 눈'], ['wink', '윙크'], ['sleepy', '졸린 눈'], ['star', '반짝 별'], ['heart', '하트']]),
-  eyewear: O([['none', '없음'], ['glasses', '안경'], ['sunglasses', '선글라스'], ['goggles', '고글'], ['monocle', '외알 안경']]),
+  eyewear: O([['none', '없음'], ['glasses', '안경'], ['sunglasses', '선글라스'], ['goggles', '고글'], ['monocle', '외알 안경'], ['vr', 'VR 고글'], ['heartglasses', '하트 안경']]),
   face: O([['none', '없음'], ['smile', '미소'], ['blush', '볼터치'], ['mustache', '콧수염'], ['mask', '마스크'], ['bandaid', '반창고']]),
-  hat: O([['none', '없음'], ['cap', '야구모자'], ['beanie', '비니'], ['tophat', '실크햇'], ['party', '고깔'], ['crown', '왕관'], ['cat', '고양이 귀'], ['bunny', '토끼 귀'], ['horns', '뿔'], ['ribbon', '리본'], ['headphones', '헤드폰'], ['halo', '천사 링']]),
+  hat: O([['none', '없음'], ['cap', '야구모자'], ['beanie', '비니'], ['tophat', '실크햇'], ['party', '고깔'], ['crown', '왕관'], ['cat', '고양이 귀'], ['bunny', '토끼 귀'], ['horns', '뿔'], ['ribbon', '리본'], ['headphones', '헤드폰'], ['halo', '천사 링'], ['sprout', '새싹'], ['chef', '셰프 모자'], ['goldcrown', '황금 왕관'], ['santa', '산타 모자'], ['wizard', '마법사 모자'], ['viking', '바이킹 투구']]),
   topStyle: O([['tee', '티셔츠'], ['hoodie', '후드티'], ['stripe', '줄무늬'], ['suit', '정장'], ['overalls', '멜빵'], ['dress', '원피스']]),
-  neck: O([['none', '없음'], ['scarf', '목도리'], ['tie', '넥타이'], ['bowtie', '나비넥타이'], ['necklace', '목걸이'], ['medal', '금메달']]),
-  gloves: O([['none', '맨손'], ['gloves', '장갑'], ['mittens', '벙어리장갑'], ['boxing', '권투 글러브']]),
-  hand: O([['none', '없음'], ['balloon', '풍선'], ['icecream', '아이스크림'], ['lightstick', '응원봉'], ['flag', '깃발'], ['wand', '요술봉'], ['sword', '검'], ['umbrella', '우산']]),
-  shoes: O([['basic', '기본'], ['sneakers', '운동화'], ['boots', '부츠'], ['heels', '구두'], ['slippers', '슬리퍼']]),
-  back: O([['none', '없음'], ['backpack', '배낭'], ['cape', '망토'], ['wings', '천사 날개'], ['devilwings', '악마 날개'], ['tail', '꼬리'], ['guitar', '기타']]),
+  neck: O([['none', '없음'], ['scarf', '목도리'], ['tie', '넥타이'], ['bowtie', '나비넥타이'], ['necklace', '목걸이'], ['medal', '금메달'], ['silvermedal', '은메달']]),
+  gloves: O([['none', '맨손'], ['gloves', '장갑'], ['mittens', '벙어리장갑'], ['boxing', '권투 글러브'], ['goldgloves', '황금 장갑']]),
+  hand: O([['none', '없음'], ['balloon', '풍선'], ['icecream', '아이스크림'], ['lightstick', '응원봉'], ['flag', '깃발'], ['wand', '요술봉'], ['sword', '검'], ['umbrella', '우산'], ['microphone', '마이크'], ['net', '잠자리채'], ['coinbag', '동전 주머니'], ['crystal', '수정 구슬'], ['trophy', '우승 트로피']]),
+  shoes: O([['basic', '기본'], ['sneakers', '운동화'], ['boots', '부츠'], ['heels', '구두'], ['slippers', '슬리퍼'], ['goldshoes', '황금 운동화'], ['rollerskates', '롤러스케이트']]),
+  back: O([['none', '없음'], ['backpack', '배낭'], ['cape', '망토'], ['wings', '천사 날개'], ['devilwings', '악마 날개'], ['tail', '꼬리'], ['guitar', '기타'], ['pokeball', '캡슐볼'], ['jetpack', '제트팩'], ['rainbowwings', '무지개 날개'], ['dragonwings', '드래곤 날개']]),
 } as const;
+
+/** ✨ 특별 아이템 (12-05) — 업적 해금(🏆) 또는 가챠권 구매(🎟️). 조건은 서버(/api/arcade/look)가 내려준다 */
+export type SpecialItem = { item: string; price?: number; ach?: string; achLabel?: string; achDesc?: string };
+const SLOT_LABEL: Record<string, string> = { hat: '모자', eyewear: '안경', neck: '목', gloves: '장갑', hand: '손', shoes: '신발', back: '등' };
+const itemLabel = (item: string) => {
+  const [k, v] = item.split(':');
+  return ((LOOK_CHOICES as any)[k] as Opt[] | undefined)?.find((o) => o.v === v)?.t || v;
+};
 
 const SKINS = ['#fde3c4', '#f8d5b0', '#eac093', '#d6a274', '#b07a50', '#8d5a3b', '#5c3a24', '#ffe4e6'];
 const PALETTE = ['#0f172a', '#f8fafc', '#94a3b8', '#ef4444', '#f97316', '#facc15', '#84cc16', '#22c55e', '#14b8a6', '#06b6d4', '#3b82f6', '#6366f1', '#8b5cf6', '#d946ef', '#ec4899', '#78350f', '#a16207', '#fda4af'];
@@ -61,6 +69,7 @@ const TABS: { k: string; t: string }[] = [
   { k: 'bottom', t: '👖 하의·신발' },
   { k: 'back', t: '🎒 등' },
   { k: 'pet', t: '🧸 어깨' },
+  { k: 'shop', t: '✨ 특별·상점' },
 ];
 
 export default function AvatarDresser({
@@ -88,6 +97,15 @@ export default function AvatarDresser({
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ t: string; ok: boolean } | null>(null);
   const [owned, setOwned] = useState<{ key: string; label: string; count: number }[] | null>(null);
+  const [shop, setShop] = useState<{ special: SpecialItem[]; owned: string[]; unlocked: string[] }>({ special: [], owned: [], unlocked: [] });
+  const [buying, setBuying] = useState('');
+  const specialOf = (k: string, v?: string) => (v ? shop.special.find((x) => x.item === `${k}:${v}`) : undefined);
+  const available = (sp?: SpecialItem) => !sp || (sp.ach ? shop.unlocked.includes(sp.ach) : shop.owned.includes(sp.item));
+  const lockedSel = useMemo(
+    () => shop.special.filter((sp) => { const [k, v] = sp.item.split(':'); return look[k] === v && !available(sp); }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [look, shop]
+  );
   const set = (k: string, v: string | undefined) => setLook((l) => ({ ...l, [k]: v }));
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
@@ -96,6 +114,34 @@ export default function AvatarDresser({
     window.addEventListener('keydown', on);
     return () => window.removeEventListener('keydown', on);
   }, [onClose]);
+  useEffect(() => {
+    if (!member) return;
+    fetch(`/api/arcade/look?member=${encodeURIComponent(member)}&_t=${Date.now()}`, { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((d) => d?.success && setShop({ special: d.special || [], owned: d.owned || [], unlocked: d.unlocked || [] }))
+      .catch(() => {});
+  }, [member]);
+  const buy = async (sp: SpecialItem) => {
+    if (!sp.price || buying) return;
+    if (!window.confirm(`「${itemLabel(sp.item)}」을(를) 가챠권 ${sp.price}장으로 살까요?\n(한 번 사면 계속 쓸 수 있어요)`)) return;
+    setBuying(sp.item);
+    setMsg(null);
+    try {
+      const r = await fetch('/api/arcade/look', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ member, cid: clientId, action: 'buy', item: sp.item, ...getAdminCreds() }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d?.success) throw new Error(d?.message || '구매하지 못했어요.');
+      setShop((s0) => ({ ...s0, owned: d.owned || [...s0.owned, sp.item] }));
+      setMsg({ t: `🛒 「${itemLabel(sp.item)}」 구매 완료!${typeof d.tickets === 'number' ? ` (남은 가챠권 ${d.tickets}장)` : ''} 저장하면 로비에 반영돼요.`, ok: true });
+    } catch (e: any) {
+      setMsg({ t: e?.message || '구매하지 못했어요.', ok: false });
+    } finally {
+      setBuying('');
+    }
+  };
   useEffect(() => {
     if (!member) return;
     fetch(`/api/arcade/profile?member=${encodeURIComponent(member)}&_t=${Date.now()}`, { cache: 'no-store' })
@@ -107,6 +153,10 @@ export default function AvatarDresser({
 
   const save = async () => {
     if (!member || busy) return;
+    if (lockedSel.length) {
+      setMsg({ t: '🔒 아직 쓸 수 없는 특별 아이템이 있어요. 해금하거나 구매한 뒤 저장해 주세요.', ok: false });
+      return;
+    }
     setBusy(true);
     setMsg(null);
     try {
@@ -130,7 +180,7 @@ export default function AvatarDresser({
     const pick = <T,>(a: readonly T[]) => a[Math.floor(Math.random() * a.length)];
     const col = () => pick(PALETTE);
     const next: AvatarLook = { skin: pick(SKINS) };
-    for (const [k, opts] of Object.entries(LOOK_CHOICES)) next[k] = pick(opts as readonly Opt[]).v;
+    for (const [k, opts] of Object.entries(LOOK_CHOICES)) next[k] = pick((opts as readonly Opt[]).filter((o) => available(specialOf(k, o.v)))).v;
     for (const k of ['hair', 'hatColor', 'top', 'neckColor', 'glovesColor', 'pants', 'shoesColor', 'backColor']) next[k] = col();
     if (owned?.length && Math.random() < 0.6) next.pet = pick(owned).key;
     setLook(next);
@@ -140,9 +190,18 @@ export default function AvatarDresser({
     <div className="flex flex-wrap gap-1">
       {opts.map((o) => {
         const on = (look[k] || def) === o.v;
+        const sp = specialOf(k, o.v);
+        const ok = available(sp);
         return (
-          <button key={o.v} type="button" onClick={() => set(k, o.v)} className={`px-2.5 py-1 rounded-full border text-[11px] font-bold cursor-pointer ${on ? 'bg-fuchsia-500/30 border-fuchsia-300 text-white' : 'bg-slate-900 border-slate-700 text-slate-300 hover:text-white'}`}>
+          <button
+            key={o.v}
+            type="button"
+            onClick={() => set(k, o.v)}
+            title={sp ? (sp.ach ? `🏆 업적 「${sp.achLabel}」 (${sp.achDesc}) 달성 보상` : `🎟️ 가챠권 ${sp.price}장`) : undefined}
+            className={`px-2.5 py-1 rounded-full border text-[11px] font-bold cursor-pointer ${on ? 'bg-fuchsia-500/30 border-fuchsia-300 text-white' : sp ? 'bg-amber-500/10 border-amber-500/60 text-amber-100 hover:text-white' : 'bg-slate-900 border-slate-700 text-slate-300 hover:text-white'}`}
+          >
             {o.t}
+            {sp && <span className="ml-1 text-[10px]">{sp.ach ? (ok ? '🏆' : '🔒') : ok ? '✔' : `🎟️${sp.price}`}</span>}
           </button>
         );
       })}
@@ -207,11 +266,25 @@ export default function AvatarDresser({
                 <button type="button" onClick={() => setLook({})} className="flex-1 py-1.5 rounded-lg bg-slate-800 border border-slate-600 text-[11px] font-black text-slate-200 cursor-pointer">↺ 기본</button>
                 <button type="button" onClick={() => setLook({ ...(current || {}) })} disabled={!dirty} className="flex-1 py-1.5 rounded-lg bg-slate-800 border border-slate-600 text-[11px] font-black text-slate-200 cursor-pointer disabled:opacity-40">되돌리기</button>
               </div>
+              {lockedSel.map((sp) => (
+                <div key={sp.item} className="w-full rounded-lg px-2 py-1.5 text-[11px] font-bold bg-amber-500/15 text-amber-100 border border-amber-500/40">
+                  {sp.ach ? (
+                    <>🔒 「{itemLabel(sp.item)}」은 업적 「{sp.achLabel}」({sp.achDesc}) 달성 시 사용 가능 — 지금은 입어보기만 돼요</>
+                  ) : (
+                    <div className="flex items-center gap-1.5">
+                      <span className="flex-1">🎟️ 「{itemLabel(sp.item)}」 가챠권 {sp.price}장</span>
+                      <button type="button" onClick={() => buy(sp)} disabled={!!buying} className="px-2 py-1 rounded-md bg-amber-500 text-slate-950 font-black cursor-pointer disabled:opacity-50">
+                        {buying === sp.item ? '구매 중…' : '구매'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
               <button type="button" onClick={save} disabled={busy || !dirty} className="w-full py-2 rounded-xl bg-gradient-to-r from-fuchsia-500 to-violet-500 border border-fuchsia-200 text-white text-sm font-black cursor-pointer disabled:opacity-40">
                 {busy ? '저장 중…' : dirty ? '💾 저장하기' : '저장됨'}
               </button>
               {msg && <div className={`w-full rounded-lg px-2 py-1.5 text-[11px] font-bold ${msg.ok ? 'bg-emerald-500/15 text-emerald-200' : 'bg-rose-500/15 text-rose-200'}`}>{msg.t}</div>}
-              <div className="text-[10px] text-slate-500 text-center leading-snug">휠·두 손가락으로 확대/축소. 꾸미기는 무료예요.</div>
+              <div className="text-[10px] text-slate-500 text-center leading-snug">휠·두 손가락으로 확대/축소. 기본 꾸미기는 무료, 금색 테두리는 업적 보상(🏆)·가챠권 상점(🎟️) 아이템이에요.</div>
             </div>
             <div className="flex-1 min-h-0 flex flex-col">
               <div className="shrink-0 flex gap-1 px-2 py-2 overflow-x-auto border-b border-slate-800">
@@ -268,6 +341,42 @@ export default function AvatarDresser({
                   <>
                     <Row label="등"><Chips k="back" opts={LOOK_CHOICES.back} def="none" /></Row>
                     <Row label="등 장식 색"><Colors k="backColor" def="#7c3aed" /></Row>
+                  </>
+                )}
+                {tab === 'shop' && (
+                  <>
+                    {(['ach', 'price'] as const).map((grp) => (
+                      <Row key={grp} label={grp === 'ach' ? '🏆 업적 보상 — 도감/업적에서 달성하면 열려요' : '🎟️ 가챠권 상점 — 한 번 사면 계속 사용'}>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                          {shop.special.filter((sp) => (grp === 'ach' ? sp.ach : sp.price)).map((sp) => {
+                            const [k, v] = sp.item.split(':');
+                            const ok = available(sp);
+                            const wearing = look[k] === v;
+                            return (
+                              <div key={sp.item} className={`flex items-center gap-2 rounded-xl border px-2 py-1.5 ${ok ? 'border-amber-400/60 bg-amber-500/10' : 'border-slate-700 bg-slate-900'}`}>
+                                <div className="flex-1 min-w-0">
+                                  <div className="text-[12px] font-black text-white truncate">
+                                    {itemLabel(sp.item)} <span className="text-[10px] text-slate-400">· {SLOT_LABEL[k] || k}</span>
+                                  </div>
+                                  <div className="text-[10px] text-slate-400 truncate">
+                                    {sp.ach ? `${ok ? '✅' : '🔒'} 「${sp.achLabel}」 ${sp.achDesc}` : ok ? '✔ 보유 중' : `🎟️ 가챠권 ${sp.price}장`}
+                                  </div>
+                                </div>
+                                <button type="button" onClick={() => set(k, wearing ? undefined : v)} className={`px-2 py-1 rounded-md text-[10px] font-black border cursor-pointer ${wearing ? 'bg-fuchsia-500/30 border-fuchsia-300 text-white' : 'bg-slate-800 border-slate-600 text-slate-200'}`}>
+                                  {wearing ? '벗기' : ok ? '입기' : '입어보기'}
+                                </button>
+                                {sp.price && !ok && (
+                                  <button type="button" onClick={() => buy(sp)} disabled={!!buying} className="px-2 py-1 rounded-md bg-amber-500 text-slate-950 text-[10px] font-black cursor-pointer disabled:opacity-50">
+                                    {buying === sp.item ? '…' : '구매'}
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </Row>
+                    ))}
+                    {!shop.special.length && <div className="text-xs text-slate-500">불러오는 중…</div>}
                   </>
                 )}
                 {tab === 'pet' && (

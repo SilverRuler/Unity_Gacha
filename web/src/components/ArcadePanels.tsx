@@ -47,6 +47,8 @@ const TITLES: Record<LobbyBoothKind, string> = {
   predict: '🎯 식사배틀 우승 예측',
   fame: '🏆 도감/업적',
   trade: '📈 모의투자',
+  room: '🏠 마이룸',
+  hockey: '🏒 에어하키',
 };
 
 export default function ArcadePanel({ kind, ctx, isDesktop, onClose, onTitleChanged, lobbyMembers }: {
