@@ -13,7 +13,14 @@ import { BigDoll3D } from './BigDoll3D';
 const API = '/api/gacha/bigdoll';
 export const BIGDOLL_COST = 5;
 export const BIGDOLL_REWARD = 0.008;
-const HALF_MS = 5_000; // 5→15 까지 걸리는 시간 (2배속)
+const HALF_MS = 5_000; // 기본값 (기계별 halfMs 는 BIG_DOLLS)
+
+/** 대형 피규어 기계 목록 (12-06: 란기쿠 → 레제 수영복 추가). halfMs = 5.00→15.00 까지 걸리는 시간. 서버 route 의 DOLLS 와 같아야 한다. */
+export type BigDollKey = 'bigdoll' | 'bigreze';
+export const BIG_DOLLS: Record<BigDollKey, { doll: 'rangiku' | 'reze'; name: string; short: string; base: string; halfMs: number; speed: string; channel: number }> = {
+  bigdoll: { doll: 'rangiku', name: '란기쿠 인형(대형)', short: '란기쿠', base: 'rangiku_bigdoll', halfMs: 6_250, speed: '실제 시간의 1.6배 빠르기 · 6.25초에 5→15', channel: 25 },
+  bigreze: { doll: 'reze', name: '레제 수영복 피규어(대형)', short: '레제', base: 'reze_bigdoll', halfMs: 5_000, speed: '실제 시간의 2배 빠르기 · 5초에 5→15', channel: 26 },
+};
 const LO = 500, SPAN = 1000; // 표시 5.00 ~ 15.00 (0.01 단위)
 const MAX_MS = 60_000;
 
@@ -45,6 +52,7 @@ interface Props {
   playTone?: (freq: number, dur?: number, type?: OscillatorType, gain?: number) => void;
   onPlayed?: (r: { won: boolean; winRecord: GachaWinRecord | null; ticketsByMember: Record<string, any>; message: string }) => void;
   corner?: ReactNode;
+  doll?: BigDollKey;
 }
 
 type Phase = 'idle' | 'running' | 'judging' | 'result';
@@ -100,7 +108,8 @@ function Gauge({ needleRef }: { needleRef: React.RefObject<SVGGElement | null> }
   );
 }
 
-export function BigDollStage({ selectedMember, selectedMemberTickets, sandboxMode, suspended, playTone, onPlayed, corner }: Props) {
+export function BigDollStage({ selectedMember, selectedMemberTickets, sandboxMode, suspended, playTone, onPlayed, corner, doll = 'bigdoll' }: Props) {
+  const D = BIG_DOLLS[doll];
   const [phase, setPhase] = useState<Phase>('idle');
   const [roundId, setRoundId] = useState<string | null>(null);
   const [result, setResult] = useState<{ cents: number; won: boolean } | null>(null);
@@ -111,7 +120,7 @@ export function BigDollStage({ selectedMember, selectedMemberTickets, sandboxMod
   const needleRef = useRef<SVGGElement>(null);
   const barRef = useRef<HTMLDivElement | null>(null);
   const clockBase = useRef(performance.now());
-  const halfMs = useRef(HALF_MS);
+  const halfMs = useRef(D.halfMs);
   const phaseRef = useRef<Phase>('idle');
   phaseRef.current = phase;
   const roundRef = useRef<string | null>(null);
@@ -127,11 +136,11 @@ export function BigDollStage({ selectedMember, selectedMemberTickets, sandboxMod
 
   const loadRecent = useCallback(() => {
     if (sandboxMode) return;
-    fetch(`${API}?_t=${Date.now()}`, { cache: 'no-store' })
+    fetch(`${API}?doll=${D.doll}&_t=${Date.now()}`, { cache: 'no-store' })
       .then((r) => r.json())
       .then((d) => d?.success && Array.isArray(d.recent) && setRecent(d.recent))
       .catch(() => {});
-  }, [sandboxMode]);
+  }, [sandboxMode, D.doll]);
   useEffect(() => {
     loadRecent();
     const t = setInterval(loadRecent, 15000);
@@ -161,7 +170,7 @@ export function BigDollStage({ selectedMember, selectedMemberTickets, sandboxMod
         }
       } else {
         // 대기 중 데모: 천천히 오가는 숫자
-        c = centsAt(performance.now() * 0.35, HALF_MS);
+        c = centsAt(performance.now() * 0.35, D.halfMs);
       }
       if (digitsRef.current) digitsRef.current.textContent = fmt(c);
       if (needleRef.current) needleRef.current.style.transform = `rotate(${-90 + (c / 2000) * 180}deg)`;
@@ -180,7 +189,7 @@ export function BigDollStage({ selectedMember, selectedMemberTickets, sandboxMod
     frozen.current = null;
     lastTick.current = -1;
     if (sandboxMode) {
-      halfMs.current = HALF_MS;
+      halfMs.current = D.halfMs;
       clockBase.current = performance.now();
       setRoundId('sandbox');
       setPhase('running');
@@ -192,21 +201,21 @@ export function BigDollStage({ selectedMember, selectedMemberTickets, sandboxMod
     setPhase('judging');
     try {
       const p0 = performance.now();
-      const r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'start', member: selectedMember, ...creds() }) });
+      const r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'start', doll: D.doll, member: selectedMember, ...creds() }) });
       const d = await r.json().catch(() => ({}));
       if (!d?.success) {
         setPhase('idle');
         return setMsg(d?.message || '시작하지 못했어요.');
       }
       const p1 = performance.now();
-      halfMs.current = Number(d.halfMs) || HALF_MS;
+      halfMs.current = Number(d.halfMs) || D.halfMs;
       // 서버 시계에 맞춤: 응답 도착 시점 경과 ≈ (서버 now - t0) + 왕복/2
       clockBase.current = p1 - ((Number(d.now) || d.t0) - d.t0 + (p1 - p0) / 2);
       setRoundId(d.roundId);
       setPhase('running');
       tone(880, 0.12, 'triangle', 0.05);
       if (d.ticketsByMember)
-        onPlayedRef.current?.({ won: false, winRecord: null, ticketsByMember: d.ticketsByMember, message: d.resumed ? '🧸 진행 중이던 판을 이어서 합니다.' : `🧸 란기쿠 인형(대형) 시작! (가챠권 ${BIGDOLL_COST}장) 정확히 10.00 에서 STOP!` });
+        onPlayedRef.current?.({ won: false, winRecord: null, ticketsByMember: d.ticketsByMember, message: d.resumed ? '🧸 진행 중이던 판을 이어서 합니다.' : `🧸 ${D.name} 시작! (가챠권 ${BIGDOLL_COST}장) 정확히 10.00 에서 STOP!` });
     } catch {
       setPhase('idle');
       setMsg('네트워크 오류');
@@ -247,7 +256,7 @@ export function BigDollStage({ selectedMember, selectedMemberTickets, sandboxMod
     const id = roundRef.current;
     setPhase('judging');
     try {
-      const r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'stop', roundId: id, t: Math.round(t), member: selectedMember, ...creds() }) });
+      const r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'stop', doll: D.doll, roundId: id, t: Math.round(t), member: selectedMember, ...creds() }) });
       const d = await r.json().catch(() => ({}));
       if (!d?.success) {
         frozen.current = null;
@@ -313,7 +322,7 @@ export function BigDollStage({ selectedMember, selectedMemberTickets, sandboxMod
                 <span key={i} className="w-1.5 h-1.5 rounded-full bg-yellow-200" style={{ animation: `bdBulb 0.9s ${i % 2 ? 0.45 : 0}s infinite` }} />
               ))}
             </div>
-            <div className="relative text-[11px] sm:text-sm font-black text-white tracking-wider drop-shadow">🧸 BIG DOLL · 란기쿠</div>
+            <div className="relative text-[11px] sm:text-sm font-black text-white tracking-wider drop-shadow">🧸 BIG DOLL · {D.short}</div>
             <div className="relative text-[9px] sm:text-[10px] font-bold text-pink-100">정확히 10.00 에서 멈추면 문이 열려요!</div>
           </div>
           {/* 유리 진열장 */}
@@ -325,7 +334,7 @@ export function BigDollStage({ selectedMember, selectedMemberTickets, sandboxMod
             {/* 인형 */}
             {/* 3D 인형 — 좌우로 끌어서 360° 회전 */}
             <div className="absolute inset-x-0 bottom-[6%] top-[3%]" style={{ animation: won && doorOpen ? 'bdDollOut 0.8s ease-out forwards' : undefined, transformOrigin: '50% 100%' }}>
-              <BigDoll3D className="absolute inset-0" />
+              <BigDoll3D key={D.base} base={D.base} className="absolute inset-0" />
             </div>
             <div className="absolute left-1/2 bottom-1 -translate-x-1/2 px-2 py-0.5 rounded-full bg-black/45 text-[9px] sm:text-[10px] font-bold text-pink-100 pointer-events-none whitespace-nowrap">↔ 좌우로 끌어서 돌려 보기</div>
             {/* 위 조명 */}
@@ -395,7 +404,7 @@ export function BigDollStage({ selectedMember, selectedMemberTickets, sandboxMod
         {/* ── 조작 / 안내 ── */}
         <div className="flex flex-col justify-center gap-2 w-[38%] max-w-[260px] min-w-[130px]">
           <div className="rounded-xl bg-slate-900/85 border border-fuchsia-500/40 p-2 text-[10px] sm:text-[11px] text-slate-200 leading-snug">
-            <div className="font-black text-fuchsia-200 text-[11px] sm:text-xs mb-0.5">🧸 란기쿠 인형(대형)</div>
+            <div className="font-black text-fuchsia-200 text-[11px] sm:text-xs mb-0.5">🧸 {D.name}</div>
             가챠권 <b className="text-amber-300">{BIGDOLL_COST}장</b> · 정확히 <b className="text-rose-300">10.00</b> 이면 <b className="text-emerald-300">{BIGDOLL_REWARD} SOL</b>
             {!sandboxMode && <div className="text-slate-400 mt-0.5">내 가챠권 {selectedMemberTickets}장</div>}
             {sandboxMode && <div className="text-cyan-300 mt-0.5">연습실 (가챠권 사용 안 함)</div>}
@@ -458,11 +467,12 @@ export function BigDollStage({ selectedMember, selectedMemberTickets, sandboxMod
   );
 }
 
-export function BigDollRules() {
+export function BigDollRules({ doll = 'bigdoll' }: { doll?: BigDollKey }) {
+  const D = BIG_DOLLS[doll];
   return (
     <div className="text-[11px] sm:text-xs text-slate-300 leading-relaxed space-y-1">
       <p>
-        <strong className="text-fuchsia-300">🧸 란기쿠 인형(대형) 규칙</strong> · 사람 키만 한 기계 안의 120cm 대형 인형! 가챠권 <strong className="text-amber-300">{BIGDOLL_COST}장</strong>을 넣으면 아래 디지털 숫자가 <strong className="text-white">5.00 → 15.00 → 5.00</strong> 으로 계속 오갑니다 (실제 시간의 2배 빠르기 · 5초에 5→15).
+        <strong className="text-fuchsia-300">🧸 {D.name} 규칙</strong> · 사람 키만 한 기계 안의 120cm 대형 인형! 가챠권 <strong className="text-amber-300">{BIGDOLL_COST}장</strong>을 넣으면 아래 디지털 숫자가 <strong className="text-white">5.00 → 15.00 → 5.00</strong> 으로 계속 오갑니다 ({D.speed}).
       </p>
       <p>
         <strong className="text-white">[STOP]</strong>(또는 스페이스바)을 눌렀을 때 숫자가 <strong className="text-rose-300">정확히 10.00</strong> 이면 유리문이 열리고 인형을 가져갑니다 → <strong className="text-emerald-300">{BIGDOLL_REWARD} SOL</strong>. 9.99 나 10.01 은 실패예요. 60초 안에 눌러야 합니다.

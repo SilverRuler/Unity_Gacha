@@ -189,6 +189,19 @@ function buildCabinets(): LobbyCabinetSpec[] {
     img: '/assets/rangiku_bigdoll.png',
     isNew: true,
   });
+  // 🩱 12-06 레제 수영복 피규어(대형) — 란기쿠 옆 (같은 10.00초 기계, 숫자 속도는 란기쿠보다 빠름)
+  list.push({
+    key: 'bigreze',
+    kind: 'bigdoll',
+    row: 1,
+    slot: 10,
+    accent: '#818cf8',
+    number: 'BIG',
+    title: '레제 수영복 피규어(대형)',
+    sub: '정확히 10.00초면 0.008 SOL',
+    img: '/assets/reze_bigdoll.png',
+    isNew: true,
+  });
   list.push({
     key: 'medal',
     kind: 'medal',
@@ -844,7 +857,7 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
       byKey[String(idx)] = { status: off ? 'off' : player ? 'busy' : empty ? 'empty' : 'free', player, queue, watchers: [] };
     }
     byKey.medal = { status: allSuspended || medalSuspended ? 'off' : medalLock ? 'busy' : 'free', player: medalLock, queue: [], watchers: [] };
-    for (const k of ['slot', 'janken', 'pachinko', 'roulette', 'holdem', 'darts', 'bigdoll']) byKey[k] = { status: allSuspended ? 'off' : 'free', player: null, queue: [], watchers: [] };
+    for (const k of ['slot', 'janken', 'pachinko', 'roulette', 'holdem', 'darts', 'bigdoll', 'bigreze']) byKey[k] = { status: allSuspended ? 'off' : 'free', player: null, queue: [], watchers: [] };
 
     const placed = new Map<string, LobbyAvatarState>();
     for (const [key, v] of Object.entries(byKey)) {

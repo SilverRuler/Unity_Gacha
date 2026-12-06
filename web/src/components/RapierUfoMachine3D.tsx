@@ -74,7 +74,7 @@ import { isPrizeSpanningRedAndBlueBar } from '@/lib/gachaEffects';
 import { PachinkoBoard, PachinkoBoardHandle, type PachinkoFrame } from '@/components/PachinkoBoard';
 import AdminQuotaReset from './AdminQuotaReset';
 import { MedalPusherStage } from '@/components/MedalPusherStage';
-import { BigDollStage, BigDollRules } from '@/components/BigDollStage';
+import { BigDollStage, BigDollRules, BIG_DOLLS, type BigDollKey } from '@/components/BigDollStage';
 import { HoldemRules } from '@/components/HoldemStage';
 import { HoldemHub } from '@/components/HoldemHub';
 import { DartsRules, DartsStage, type DartHit } from '@/components/DartsStage';
@@ -1617,6 +1617,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
   }, [showDarts]);
   // 🧸 란기쿠 인형(대형) (12-06): 인형 뽑기 섹션의 10.00초 맞추기 기계
   const [showBigDoll, setShowBigDoll] = useState(false);
+  const [bigDollKey, setBigDollKey] = useState<BigDollKey>('bigdoll'); // 12-06: 란기쿠(bigdoll) / 레제 수영복(bigreze)
   useEffect(() => {
     if (showSlotMachine || showJanken || showPachinko || showRoulette || showMedal || showHoldem) setShowBigDoll(false);
   }, [showSlotMachine, showJanken, showPachinko, showRoulette, showMedal, showHoldem]);
@@ -5232,13 +5233,14 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
     setShowMedal(k === 'medal');
     setShowHoldem(k === 'holdem');
     setShowDarts(k === 'darts');
-    setShowBigDoll(k === 'bigdoll');
+    setShowBigDoll(k === 'bigdoll' || k === 'bigreze');
+    if (k === 'bigdoll' || k === 'bigreze') setBigDollKey(k);
     if (k !== 'machine') setSpectateWaiting(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [navRequest?.nonce]);
   useEffect(() => {
-    onViewChange?.(showBigDoll ? 'bigdoll' : showDarts ? 'darts' : showHoldem ? 'holdem' : showSlotMachine ? 'slot' : showJanken ? 'janken' : showPachinko ? 'pachinko' : showRoulette ? 'roulette' : showMedal ? 'medal' : 'machine');
-  }, [showSlotMachine, showJanken, showPachinko, showRoulette, showMedal, showHoldem, showDarts, showBigDoll, onViewChange]);
+    onViewChange?.(showBigDoll ? bigDollKey : showDarts ? 'darts' : showHoldem ? 'holdem' : showSlotMachine ? 'slot' : showJanken ? 'janken' : showPachinko ? 'pachinko' : showRoulette ? 'roulette' : showMedal ? 'medal' : 'machine');
+  }, [showSlotMachine, showJanken, showPachinko, showRoulette, showMedal, showHoldem, showDarts, showBigDoll, bigDollKey, onViewChange]);
 
   // 다음 순번 예약 현황 (현재 가챠판)
   const curReservation = machineSummaries.find((m) => m.index === machineIndex);
@@ -5591,7 +5593,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
           <div className="flex items-center gap-2 min-w-0">
             {showBigDoll ? (
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-fuchsia-500/15 border border-fuchsia-400/50 text-fuchsia-100 text-[11px] font-black shrink-0">
-                🧸 란기쿠 인형(대형) <span className="text-slate-300 font-bold hidden sm:inline">· 정확히 10.00초에 STOP</span>
+                🧸 {BIG_DOLLS[bigDollKey].name} <span className="text-slate-300 font-bold hidden sm:inline">· 정확히 10.00초에 STOP</span>
               </span>
             ) : showDarts ? (
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/50 text-amber-100 text-[11px] font-black shrink-0">
@@ -6080,15 +6082,16 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
         </div>
       )}
       {showBigDoll ? (
-        <div key="stage-bigdoll" className="relative w-full h-full">
+        <div key={`stage-${bigDollKey}`} className="relative w-full h-full">
           <BigDollStage
+            doll={bigDollKey}
             selectedMember={selectedMember}
             selectedMemberTickets={selectedMemberTickets}
             sandboxMode={sandboxMode}
-            suspended={suspendedMinigames.includes('bigdoll' as any)}
+            suspended={suspendedMinigames.includes(bigDollKey as any)}
             playTone={playTone}
             onPlayed={onSlotPlayed}
-            corner={renderMiniCorner(25, suspendedMinigames.includes('bigdoll' as any), 0)}
+            corner={renderMiniCorner(BIG_DOLLS[bigDollKey].channel, suspendedMinigames.includes(bigDollKey as any), 0)}
           />
         </div>
       ) : showDarts ? (
@@ -6659,7 +6662,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
 
       <div className="p-4 bg-gradient-to-b from-slate-900 to-slate-950 border-t border-slate-800">
         {showBigDoll ? (
-          <BigDollRules />
+          <BigDollRules doll={bigDollKey} />
         ) : showDarts ? (
           <DartsRules />
         ) : showHoldem ? (

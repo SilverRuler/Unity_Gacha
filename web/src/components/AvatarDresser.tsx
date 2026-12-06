@@ -46,6 +46,7 @@ export function petVisual(key?: string): { kind: 'stand' | 'capsule' | 'jackpot'
   const base = typeof window !== 'undefined' ? window.location.origin : '';
   // 🧸 12-06 란기쿠 인형(대형): 펫은 키 큰 인형, 마이룸은 바닥에 실물 크기 유리 진열장
   if (key === 'bigdoll') return { kind: 'bigdoll', img: `${base}/assets/rangiku_bigdoll.png` };
+  if (key === 'bigreze') return { kind: 'bigdoll', img: `${base}/assets/reze_bigdoll.png` }; // 12-06 레제 수영복 피규어(대형)
   if (FIG_IMG[key]) return { kind: 'stand', img: `${base}/assets/${FIG_IMG[key]}` };
   if (key === 'slot777') return { kind: 'jackpot' };
   const poke: Record<string, [string, string]> = { medal_see: ['pokemon_see.png', '#10b981'], medal_ggobu: ['pokemon_ggobu.png', '#0ea5e9'], medal_fire: ['pokemon_fire.png', '#f97316'], m13: ['pokemon_see.png', '#10b981'] };

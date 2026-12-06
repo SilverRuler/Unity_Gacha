@@ -230,7 +230,8 @@ public partial class CraneGame
             foreach (var tok in items)
             {
                 if (!(tok is JObject it)) continue;
-                if ((string)it["key"] == "bigdoll") { BuildRoomBigDoll(r, it); continue; }
+                string ik = (string)it["key"];
+                if (ik == "bigdoll" || ik == "bigreze") { BuildRoomBigDoll(r, it, ik == "bigreze"); continue; }
                 if (slotN >= cols * 3) continue;
                 int row = slotN / cols, col = slotN % cols;
                 slotN++;
@@ -296,15 +297,17 @@ public partial class CraneGame
     }
 
     /// 마이룸 바닥 진열장 (오른쪽 앞 구석, 방 가운데를 바라봄)
-    void BuildRoomBigDoll(Transform r, JObject it)
+    void BuildRoomBigDoll(Transform r, JObject it, bool second = false)
     {
+        string ckey = second ? "bigreze" : "bigdoll";
         bool owned = (string)it["kind"] == "bigdoll";
         string img = (string)it["img"] ?? "";
         if (!img.StartsWith("http")) img = "";
-        var g = new GameObject("Cab:room|bigdoll") { layer = L_LOBBY };
+        var g = new GameObject("Cab:room|" + ckey) { layer = L_LOBBY };
         g.transform.SetParent(r, false);
-        g.transform.position = new Vector3(2.55f, 0, 2.6f);
-        g.transform.rotation = Quaternion.Euler(0, -135f, 0);   // 로컬 +z = 방 가운데 쪽
+        // 란기쿠 = 오른쪽 앞 구석, 레제(12-06) = 반대쪽 구석 (둘 다 방 가운데를 바라봄)
+        g.transform.position = new Vector3(2.55f, 0, second ? -2.6f : 2.6f);
+        g.transform.rotation = Quaternion.Euler(0, second ? -45f : -135f, 0);   // 로컬 +z = 방 가운데 쪽
         var t = g.transform;
         var bc = g.AddComponent<BoxCollider>(); bc.isTrigger = true; bc.center = new Vector3(0, 1.0f, 0); bc.size = new Vector3(0.9f, 2.0f, 0.7f);
         var neon = Std("#e879f9", 0.1f, 0.4f, "#e879f9", owned ? 1.6f : 0.3f);

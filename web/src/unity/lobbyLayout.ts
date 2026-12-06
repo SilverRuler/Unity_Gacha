@@ -40,6 +40,7 @@ export function cabinetPlace(key: string): LobbyPlace | null {
     case 'pachinko': return { x: 7.6, z: 7.55, yaw: 180 };
     case 'darts': return { x: 8.4, z: -7.55, yaw: 0 };   // 12-06 뒤쪽 벽 (파친코 맞은편)
     case 'bigdoll': return { x: -4.5, z: 7.45, yaw: 180 }; // 🧸 12-06 대형 인형 — 인형뽑기 존 왼쪽 벽
+    case 'bigreze': return { x: -5.85, z: 7.45, yaw: 180 }; // 🩱 12-06 레제 수영복(대형) — 란기쿠 바로 옆
   }
   return null;
 }

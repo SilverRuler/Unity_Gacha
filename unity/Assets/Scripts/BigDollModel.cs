@@ -16,7 +16,7 @@ public partial class CraneGame
     readonly Dictionary<string, (Mesh front, Mesh back)> bigDollGeoCache = new Dictionary<string, (Mesh, Mesh)>();
     readonly Dictionary<string, List<System.Action<Mesh, Mesh>>> bigDollGeoPending = new Dictionary<string, List<System.Action<Mesh, Mesh>>>();
 
-    /// imgUrl = .../rangiku_bigdoll.png (절대 주소) → 같은 폴더의 _geo.json / _back.png 사용
+    /// imgUrl = .../rangiku_bigdoll.png · reze_bigdoll.png (절대 주소) → 같은 이름의 _geo.json / _back.png 사용
     Transform BuildBigDollModel(Transform parent, Vector3 localPos, float height, string imgUrl, string name = "Big Doll 3D")
     {
         var root = new GameObject(name).transform;
@@ -24,8 +24,10 @@ public partial class CraneGame
         root.localPosition = localPos;
         root.localScale = new Vector3(-height, height, height);
         if (string.IsNullOrEmpty(imgUrl)) return root;
-        string geoUrl = imgUrl.Replace("rangiku_bigdoll.png", "rangiku_bigdoll_geo.json");
-        string backUrl = imgUrl.Replace("rangiku_bigdoll.png", "rangiku_bigdoll_back.png");
+        // 12-06: 란기쿠 · 레제 공용 — <이름>.png → <이름>_geo.json / <이름>_back.png
+        string stem = imgUrl.EndsWith(".png") ? imgUrl.Substring(0, imgUrl.Length - 4) : imgUrl;
+        string geoUrl = stem + "_geo.json";
+        string backUrl = stem + "_back.png";
 
         Material Mat(string url)
         {

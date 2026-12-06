@@ -2,18 +2,24 @@ import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 
 /**
- * 🧸 란기쿠 인형(대형) 3D 뷰어 (2026-12-06)
+ * 🧸 대형 피규어 3D 뷰어 (2026-12-06, 란기쿠 · 레제)
  *  - /assets/rangiku_bigdoll_geo.json : 누끼 이미지로 만든 앞/뒤 부푼 면 (산드로네 인형과 같은 방식, 키 1.0 · 앞 = +z)
  *  - 앞면 = rangiku_bigdoll.png, 뒷면 = rangiku_bigdoll_back.png (뒤통수는 머리카락으로)
  *  - 마우스/손가락을 좌우로 끌면 360° 회전 (위아래 시점은 고정). 놓으면 관성으로 조금 더 돈다.
  */
-const GEO = '/assets/rangiku_bigdoll_geo.json';
-const FRONT = '/assets/rangiku_bigdoll.png';
-const BACK = '/assets/rangiku_bigdoll_back.png';
-
+// base = 'rangiku_bigdoll' | 'reze_bigdoll' → /assets/<base>.png · <base>_back.png · <base>_geo.json
 type Part = { positions: number[]; uvs: number[]; indices: number[] };
-let geoPromise: Promise<{ front: Part; back: Part; w: number; h: number }> | null = null;
-const loadGeo = () => (geoPromise ||= fetch(GEO).then((r) => r.json()));
+type Geo = { front: Part; back: Part; w: number; h: number };
+const geoCache = new Map<string, Promise<Geo>>();
+const loadGeo = (url: string) => {
+  let p = geoCache.get(url);
+  if (!p) {
+    p = fetch(url).then((r) => r.json());
+    p.catch(() => geoCache.delete(url));
+    geoCache.set(url, p);
+  }
+  return p;
+};
 
 function makeGeometry(p: Part) {
   const g = new THREE.BufferGeometry();
@@ -24,7 +30,7 @@ function makeGeometry(p: Part) {
   return g;
 }
 
-export function BigDoll3D({ className = '', sway = true }: { className?: string; sway?: boolean }) {
+export function BigDoll3D({ base = 'rangiku_bigdoll', className = '', sway = true }: { base?: string; className?: string; sway?: boolean }) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const swayRef = useRef(sway);
   swayRef.current = sway;
@@ -67,12 +73,12 @@ export function BigDoll3D({ className = '', sway = true }: { className?: string;
     };
     const mats: THREE.Material[] = [];
     const geos: THREE.BufferGeometry[] = [];
-    loadGeo()
+    loadGeo(`/assets/${base}_geo.json`)
       .then((d) => {
         if (disposed) return;
         for (const [part, url] of [
-          [d.front, FRONT],
-          [d.back, BACK],
+          [d.front, `/assets/${base}.png`],
+          [d.back, `/assets/${base}_back.png`],
         ] as const) {
           const g = makeGeometry(part);
           const m = new THREE.MeshStandardMaterial({ map: tex(url), alphaTest: 0.5, roughness: 0.88, metalness: 0, side: THREE.FrontSide });
@@ -169,7 +175,7 @@ export function BigDoll3D({ className = '', sway = true }: { className?: string;
       renderer.dispose();
       el.remove();
     };
-  }, []);
+  }, [base]);
 
   return <div ref={mountRef} className={className} />;
 }
