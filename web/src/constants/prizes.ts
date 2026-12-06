@@ -85,33 +85,42 @@ export interface MachineProfile {
   closeTorque: number;
   liftTorque: number;
   clawTipFriction: number;
+  /**
+   * 피규어 기계 세팅 (2026-12-06, 2단계)
+   *  - bridge(기본): 넓은 다리 — 상자를 옆으로 돌려 빼기
+   *  - narrow: 좁은 다리 세로 끼우기 — 봉 간격이 상자 폭보다 좁아 한쪽 끝을 들어 세워야 빠짐
+   *  - slope: 경사 밀기 — 앞으로 기운 판의 턱에 걸린 상자의 앞 끝을 들어 턱을 넘기기
+   */
+  setup?: 'bridge' | 'narrow' | 'slope';
+  /** slope 세팅: 판 기울기(도) · 턱 높이 */
+  slope?: { deg: number; stopH: number };
 }
 
 export const MACHINE_PROFILES: readonly MachineProfile[] = [
   // #1 페른(피규어)
-  { redBarHalfZ: 0.455, outerBarHalfZ: 1.02, outerBarY: 1.06, headScale: 1.00, armLengthScale: 1.00, armSizeScale: 1.00, closeTorque: 3.0, liftTorque: 3.0, clawTipFriction: 0.62 },
+  { redBarHalfZ: 0.406, outerBarHalfZ: 1.02, outerBarY: 1.06, headScale: 1.00, armLengthScale: 1.00, armSizeScale: 1.00, closeTorque: 3.0, liftTorque: 3.0, clawTipFriction: 0.62 }, // 12-06 순수 물리 · 봉 여유 0.04 (평균 10판 목표)
   // #2 마린(인형)
   { redBarHalfZ: 0.455, outerBarHalfZ: 1.02, outerBarY: 1.06, headScale: 1.08, armLengthScale: 1.04, armSizeScale: 1.05, closeTorque: 5.0, liftTorque: 5.0, clawTipFriction: 0.96 },
   // #3 렘(피규어)
-  { redBarHalfZ: 0.420, outerBarHalfZ: 0.96, outerBarY: 1.04, headScale: 1.08, armLengthScale: 1.08, armSizeScale: 0.92, closeTorque: 2.8, liftTorque: 2.6, clawTipFriction: 0.55 },
+  { redBarHalfZ: 0.436, outerBarHalfZ: 0.96, outerBarY: 1.04, headScale: 1.08, armLengthScale: 1.08, armSizeScale: 0.92, closeTorque: 2.8, liftTorque: 2.6, clawTipFriction: 0.55, setup: 'slope', slope: { deg: 12.5, stopH: 0.07 } }, // 12-06 2단계: 경사 밀기 (시뮬 약 10판)
   // #4 프리렌(피규어)
-  { redBarHalfZ: 0.460, outerBarHalfZ: 1.05, outerBarY: 1.08, headScale: 0.96, armLengthScale: 0.96, armSizeScale: 1.04, closeTorque: 3.6, liftTorque: 3.5, clawTipFriction: 0.72 },
+  { redBarHalfZ: 0.341, outerBarHalfZ: 1.05, outerBarY: 1.08, headScale: 0.96, armLengthScale: 0.96, armSizeScale: 1.04, closeTorque: 3.6, liftTorque: 3.5, clawTipFriction: 0.72, setup: 'narrow' }, // 12-06 2단계: 좁은 다리 세로 끼우기 (상자 두께 0.46 + 여유 0.03, 폭 0.54 보다 좁음)
   // #5 타야마(인형)
   { redBarHalfZ: 0.455, outerBarHalfZ: 1.02, outerBarY: 1.06, headScale: 0.96, armLengthScale: 0.96, armSizeScale: 0.92, closeTorque: 5.0, liftTorque: 5.0, clawTipFriction: 0.85 },
   // #6 바니카(피규어)
-  { redBarHalfZ: 0.485, outerBarHalfZ: 1.08, outerBarY: 1.09, headScale: 1.10, armLengthScale: 1.06, armSizeScale: 1.06, closeTorque: 3.4, liftTorque: 3.0, clawTipFriction: 0.64 },
+  { redBarHalfZ: 0.560, outerBarHalfZ: 1.08, outerBarY: 1.09, headScale: 1.10, armLengthScale: 1.06, armSizeScale: 1.06, closeTorque: 3.4, liftTorque: 3.0, clawTipFriction: 0.64 }, // 12-06 순수 물리 · 정사각형 상자라 옆으로 세워 빼기 (평균 10판 목표)
   // #7 루시(피규어)
-  { redBarHalfZ: 0.425, outerBarHalfZ: 0.98, outerBarY: 1.05, headScale: 1.06, armLengthScale: 1.05, armSizeScale: 0.94, closeTorque: 2.9, liftTorque: 2.7, clawTipFriction: 0.58 },
+  { redBarHalfZ: 0.351, outerBarHalfZ: 0.98, outerBarY: 1.05, headScale: 1.06, armLengthScale: 1.05, armSizeScale: 0.94, closeTorque: 2.9, liftTorque: 2.7, clawTipFriction: 0.58, setup: 'narrow' }, // 12-06 2단계: 좁은 다리 세로 끼우기 (상자 두께 0.42 + 여유 0.09, 폭 0.62 보다 좁음)
   // #8 미쿠(인형)
   { redBarHalfZ: 0.455, outerBarHalfZ: 1.02, outerBarY: 1.06, headScale: 1.06, armLengthScale: 1.02, armSizeScale: 0.98, closeTorque: 5.0, liftTorque: 5.0, clawTipFriction: 0.91 },
   // #9 네즈코(피규어)
-  { redBarHalfZ: 0.435, outerBarHalfZ: 1.00, outerBarY: 1.05, headScale: 1.04, armLengthScale: 1.03, armSizeScale: 0.98, closeTorque: 3.1, liftTorque: 2.9, clawTipFriction: 0.60 },
+  { redBarHalfZ: 0.416, outerBarHalfZ: 1.00, outerBarY: 1.05, headScale: 1.04, armLengthScale: 1.03, armSizeScale: 0.98, closeTorque: 3.1, liftTorque: 2.9, clawTipFriction: 0.60 }, // 12-06 순수 물리 · 봉 여유 0.04 (평균 10판 목표)
   // #10 레제(피규어)
-  { redBarHalfZ: 0.415, outerBarHalfZ: 0.95, outerBarY: 1.03, headScale: 1.12, armLengthScale: 1.12, armSizeScale: 0.90, closeTorque: 2.7, liftTorque: 2.5, clawTipFriction: 0.52 },
+  { redBarHalfZ: 0.446, outerBarHalfZ: 0.95, outerBarY: 1.03, headScale: 1.12, armLengthScale: 1.12, armSizeScale: 0.90, closeTorque: 2.7, liftTorque: 2.5, clawTipFriction: 0.52, setup: 'slope', slope: { deg: 10, stopH: 0.07 } }, // 12-06 2단계: 경사 밀기 (시뮬 약 11판)
   // #11 산드로네(인형)
   { redBarHalfZ: 0.455, outerBarHalfZ: 1.02, outerBarY: 1.06, headScale: 1.02, armLengthScale: 0.98, armSizeScale: 1.04, closeTorque: 5.0, liftTorque: 5.0, clawTipFriction: 1.01 },
   // #12 시노부(피규어)
-  { redBarHalfZ: 0.440, outerBarHalfZ: 1.03, outerBarY: 1.07, headScale: 0.98, armLengthScale: 0.98, armSizeScale: 1.02, closeTorque: 3.3, liftTorque: 3.2, clawTipFriction: 0.68 },
+  { redBarHalfZ: 0.396, outerBarHalfZ: 1.03, outerBarY: 1.07, headScale: 0.98, armLengthScale: 0.98, armSizeScale: 1.02, closeTorque: 3.3, liftTorque: 3.2, clawTipFriction: 0.68 }, // 12-06 순수 물리 · 봉 여유 0.04 (평균 10판 목표)
   // #13 마키마(인형)
   { redBarHalfZ: 0.455, outerBarHalfZ: 1.02, outerBarY: 1.06, headScale: 1.00, armLengthScale: 1.00, armSizeScale: 0.96, closeTorque: 5.0, liftTorque: 5.0, clawTipFriction: 0.88 },
   // #14 포켓몬(밀판 · 소형 캡슐 전용 4방향 스틸 집게, 2026-11-30 집게 파워 하향 + 리프트 유지힘 20%→30% 추가 하향)
@@ -231,7 +240,7 @@ export const PRIZE_SPECS: PrizeSpec[] = [
     sideBg: '#172554',
     isSquare: false,
     isPlush: false,
-    strategyTip: '묵직한 하단 편심 무게중심 피규어 박스. 대각선 모서리를 정확히 집어 조금씩 각도를 트는 정밀 공략이 핵심입니다.',
+    strategyTip: '【경사 밀기】 앞으로 기운 판 위 상자가 빨간 턱에 걸려 있어요. 상자 앞쪽 끝을 집어 들어 올리면 앞끝이 턱을 넘어가고, 조금씩 넘긴 만큼 미끄러져 떨어집니다.',
     w: 0.64,
     h: 0.58,
     d: 1.52,
@@ -253,9 +262,9 @@ export const PRIZE_SPECS: PrizeSpec[] = [
     sideBg: '#0c4a6e',
     isSquare: false,
     isPlush: false,
-    strategyTip: '가장 가볍고 컴팩트한 입문용 피규어 박스. 모서리를 가볍게 걸어 90° 회전시키면 수월하게 통과합니다.',
+    strategyTip: '【좁은 다리 · 세로 끼우기】 봉 간격이 상자 폭보다 좁아 돌려서는 안 빠집니다. 한쪽 끝을 들어 올려 상자를 세로로 세우면 얇은 면으로 봉 사이에 끼워져 빠집니다.',
     w: 0.54,
-    h: 0.52,
+    h: 0.46, // 12-06 좁은 다리 세팅용 얇은 상자 (0.52→0.46)
     d: 1.32,
     mass: 1.25,
     friction: 0.48,
@@ -325,9 +334,9 @@ export const PRIZE_SPECS: PrizeSpec[] = [
     sideBg: '#022c22',
     isSquare: false,
     isPlush: false,
-    strategyTip: '사이버펑크 감성의 중상급 피규어 박스. 길이가 길고 앞쪽으로 무게가 쏠려 있어 뒤쪽 끝단을 들어 올리며 회전시키세요.',
+    strategyTip: '【좁은 다리 · 세로 끼우기】 얇고 긴 상자라 봉 간격이 폭보다 좁습니다. 한쪽 끝을 들어 올려 세로로 세운 뒤 봉 사이로 미끄러뜨리세요.',
     w: 0.62,
-    h: 0.58,
+    h: 0.42, // 12-06 좁은 다리 세팅용 얇은 상자 (0.58→0.42)
     d: 1.48,
     mass: 1.56,
     friction: 0.52,
@@ -397,7 +406,7 @@ export const PRIZE_SPECS: PrizeSpec[] = [
     sideBg: '#581c87',
     isSquare: false,
     isPlush: false,
-    strategyTip: '최고 리워드·최고 중량 마스터 피규어 박스. 정중앙보단 가벼운 쪽 끝단을 공략해 단계적으로 회전·밀어넣기하세요.',
+    strategyTip: '【경사 밀기】 최고 중량 상자가 기운 판의 빨간 턱에 걸려 있어요. 앞쪽 끝을 들어 턱 너머로 조금씩 넘기면 무게 때문에 스스로 미끄러져 떨어집니다.',
     w: 0.66,
     h: 0.64,
     d: 1.58,

@@ -4,7 +4,7 @@ import type { LobbyControl } from '../unity/unityLobbyEngine';
 /**
  * 🏀 로비 농구 슈팅 머신 (2026-12-06)
  *  가챠권 1장 = 30초 (하루 5판). 화면을 위로 튕기면(플릭) 슛. 공은 Unity 물리.
- *  골 2점 · 마지막 10초 3점. 40↑ 4장 · 30↑ 3장 · 22↑ 2장 · 14↑ 1장
+ *  골 2점 · 마지막 10초 3점. 30↑ 4장 · 20↑ 3장 · 10↑ 2장 · 6↑ 1장
  */
 export type HoopsGame = { id: string; score: number; made: number; shots: number; left: number; count: number; bonus: boolean; over: boolean; reward: number | null; goalAt: number };
 type Info = { used: number; limit: number; tiers: [number, number][] };
@@ -79,7 +79,7 @@ export function HoopsPanel({ info, onStart, onClose }: { info: Info | null; onSt
           <br />골 2점 · <b className="text-amber-300">마지막 10초는 3점</b>
         </div>
         <div className="mt-2 grid grid-cols-4 gap-1 text-center text-[11px] font-black">
-          {(info?.tiers || [[40, 4], [30, 3], [22, 2], [14, 1]]).map(([s, r]) => (
+          {(info?.tiers || [[30, 4], [20, 3], [10, 2], [6, 1]]).map(([s, r]) => (
             <div key={s} className="rounded-lg bg-orange-500/15 border border-orange-400/40 py-1">
               {s}점↑<div className="text-amber-300">+{r}장</div>
             </div>

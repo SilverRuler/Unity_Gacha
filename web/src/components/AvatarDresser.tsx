@@ -41,9 +41,11 @@ const FIG_IMG: Record<string, string> = {
   m0: 'fern.png', m1: 'kitagawa_marine_plush.png', m2: 'rem.png', m3: 'frieren.png', m4: 'tayama_plush.png', m5: 'vanica.png', m6: 'lucy.png',
   m7: 'miku_plush.png', m8: 'nezuko.png', m9: 'reze.png', m10: 'sandrone_plush.png', m11: 'sinobu.png', m12: 'makima_plush.png',
 };
-export function petVisual(key?: string): { kind: 'stand' | 'capsule' | 'jackpot'; img?: string; color?: string } | null {
+export function petVisual(key?: string): { kind: 'stand' | 'capsule' | 'jackpot' | 'bigdoll'; img?: string; color?: string } | null {
   if (!key) return null;
   const base = typeof window !== 'undefined' ? window.location.origin : '';
+  // 🧸 12-06 란기쿠 인형(대형): 펫은 키 큰 인형, 마이룸은 바닥에 실물 크기 유리 진열장
+  if (key === 'bigdoll') return { kind: 'bigdoll', img: `${base}/assets/rangiku_bigdoll.png` };
   if (FIG_IMG[key]) return { kind: 'stand', img: `${base}/assets/${FIG_IMG[key]}` };
   if (key === 'slot777') return { kind: 'jackpot' };
   const poke: Record<string, [string, string]> = { medal_see: ['pokemon_see.png', '#10b981'], medal_ggobu: ['pokemon_ggobu.png', '#0ea5e9'], medal_fire: ['pokemon_fire.png', '#f97316'], m13: ['pokemon_see.png', '#10b981'] };
@@ -392,7 +394,7 @@ export default function AvatarDresser({
                           const pv = petVisual(c.key);
                           return (
                             <button key={c.key} type="button" onClick={() => set('pet', c.key)} className={`rounded-xl border p-1.5 text-[10px] font-bold cursor-pointer flex flex-col items-center gap-1 ${look.pet === c.key ? 'border-fuchsia-300 bg-fuchsia-500/20 text-white' : 'border-slate-700 bg-slate-900 text-slate-300'}`}>
-                              <span className="w-10 h-10 rounded-lg flex items-center justify-center overflow-hidden" style={{ background: pv?.kind === 'stand' ? '#1e293b' : pv?.color || '#334155' }}>
+                              <span className="w-10 h-10 rounded-lg flex items-center justify-center overflow-hidden" style={{ background: pv?.kind === 'stand' || pv?.kind === 'bigdoll' ? '#1e293b' : pv?.color || '#334155' }}>
                                 {pv?.img ? <img src={pv.img} alt="" className="max-w-full max-h-full object-contain" /> : pv?.kind === 'jackpot' ? '777' : '🎁'}
                               </span>
                               <span className="truncate w-full text-center">{c.label}</span>

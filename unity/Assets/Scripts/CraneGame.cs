@@ -55,6 +55,13 @@ public partial class CraneGame : MonoBehaviour
     float headScale = 0.96f, armLengthScale = 0.96f, armSizeScale = 1.04f;
     float clawTipFriction = 0.72f, barRingFriction = 1.19f, massScale = 1.5f;
     bool useComOffset = true;
+    // 12-06 피규어 "순수 물리" 모드: 연출(밸런스 캐치·극한 드르륵) 대신 매 판 똑같은 집게 힘 규칙.
+    //  figScripted=true 면 예전 연출 방식 (시뮬레이터 비교용)
+    bool figScripted = false;
+    float figGripRelax = 0.20f;   // 리프트 동안 집게가 풀리는 양 (rad, 닫힘 목표 + 이 값까지)
+    float figTopBump = 1.2f;      // 꼭대기 도착 덜컹 세기
+    bool simMode;                 // 에디터 시뮬레이터 (연출·슬로모션 끔)
+    Vector3 simLastDrop;          // 시뮬레이터: 마지막으로 떨어진 위치
     string winSignUrl, pushTopUrl;
 
     bool FourProng => kind != Kind.Figure;
@@ -178,12 +185,16 @@ public partial class CraneGame : MonoBehaviour
         barRingFriction = F(o["barRingFriction"], 1.19f);
         massScale = F(o["massScale"], 1.5f);
         useComOffset = (bool?)o["useComOffset"] ?? true;
+        figScripted = (bool?)o["figScripted"] ?? false;
+        figGripRelax = F(o["figGripRelax"], 0.20f);
+        figTopBump = F(o["figTopBump"], 1.2f);
         winSignUrl = (string)o["winSign"];
         pushTopUrl = (string)o["pushTop"];
         backboardUrl = (string)o["backboard"];
         floorUrl = (string)o["floorMat"];
         spectating = false; spectateFrame = null;
         ConfigureSpecial(o);
+        ConfigureSetup(o);
         Rebuild();
     }
 
@@ -551,8 +562,8 @@ public partial class CraneGame : MonoBehaviour
             var rampMat = StreakGlass(0.9f);
             V(stageVis, MeshGen.BoxSingle(BAR_LENGTH, 0.05f, 0.84f), rampMat, new Vector3(0, 1.24f, 1.86f), ThreeEuler(-0.72f, 0, 0), name: "Front Ramp");
             V(stageVis, MeshGen.BoxSingle(BAR_LENGTH, 0.05f, 0.84f), rampMat, new Vector3(0, 1.24f, -1.86f), ThreeEuler(0.72f, 0, 0), name: "Back Ramp");
-            BuildBars(phys);
-            BuildBarSupports();
+            if (IsSlope) BuildSlopeStage(phys);
+            else { BuildBars(phys); BuildBarSupports(); }
         }
         if (IsPlush) BuildPlushStage(phys);
         if (IsPusher) BuildPusherStage(phys);
@@ -954,6 +965,7 @@ public partial class CraneGame : MonoBehaviour
             if (existed && p.kind == Kind.Pusher) continue;
             var posR = V3(it["position"], Vector3.zero);
             var q = it["quaternion"] is JArray qa && qa.Count == 4 ? new Quaternion((float)qa[0], (float)qa[1], (float)qa[2], (float)qa[3]) : Quaternion.identity;
+            if (p.kind == Kind.Figure && p.isInitial && SetupStartPose(p.dims, out var sp, out var sq)) { posR = sp; q = sq; }
             var pu = R(posR); var qu = RQ(q).normalized;
             p.rb.position = pu; p.rb.rotation = qu;
             p.rb.transform.SetPositionAndRotation(pu, qu);
@@ -1340,7 +1352,7 @@ public partial class CraneGame : MonoBehaviour
         float prevTargetY = targetHeadY;
         targetHeadY = Mathf.Min(effectiveLiftY, targetHeadY + 0.58f * dt);
 
-        if (!FourProng && !effectTriggeredThisTurn && phaseTimer >= 0.12f)
+        if (!FourProng && figScripted && !effectTriggeredThisTurn && phaseTimer >= 0.12f)
         {
             var hp = HeadR;
             foreach (var p in prizes.Values)
@@ -1378,12 +1390,36 @@ public partial class CraneGame : MonoBehaviour
             }
         }
 
+        // 순수 물리 모드: 효과음/배너만 상황에 맞춰 연출 (집게 힘은 건드리지 않음)
+        if (!FourProng && !figScripted && !effectTriggeredThisTurn && phaseTimer >= 0.05f)
+        {
+            effectTriggeredThisTurn = true;
+            var hp = HeadR;
+            string fx = null;
+            foreach (var p in prizes.Values)
+            {
+                if (wonSet.Contains(p.id) || !p.isInitial) continue;
+                var pp = R(p.rb.position);
+                float maxDx = Mathf.Max(0.12f, p.dims.x * 0.20f);
+                float maxDz = Mathf.Max(0.12f, p.dims.z * 0.12f);
+                if (Mathf.Abs(hp.x - pp.x) <= maxDx && Mathf.Abs(hp.z - pp.z) <= maxDz) { fx = "balance_catch"; break; }
+            }
+            if (fx == null && NearRedBarZ(hp.z)) fx = "extreme_drr";
+            if (fx != null) Effect(fx);
+        }
+
         bool reachedTop = prevTargetY >= effectiveLiftY - 0.005f;
         float liftProg = Mathf.Clamp01((targetHeadY - effectiveDropY) / Mathf.Max(0.5f, effectiveLiftY - effectiveDropY));
         if (!FourProng && balanceCatchTurn)
         {
             float softT = Mathf.Clamp01((liftProg - 0.35f) / 0.65f);
             SetArmTargets(0.08f + softT * 0.16f);
+        }
+        else if (!FourProng && !figScripted)
+        {
+            // 실제 크레인: 잡을 때는 힘이 세고, 올라가면서 전압이 떨어져 집게가 서서히 풀린다 (매 판 같은 규칙)
+            float softT = Mathf.Clamp01((liftProg - 0.2f) / 0.8f);
+            SetArmTargets(CLAW_CLOSE_TARGET + softT * softT * figGripRelax);
         }
         else if (IsPlush && !plushStrongGripTurn && liftProg > 0.45f)
         {
@@ -1397,6 +1433,12 @@ public partial class CraneGame : MonoBehaviour
             {
                 liftTopBumpApplied = true;
                 headRb.AddForce(R((UnityEngine.Random.value - 0.5f) * 2.2f, -2.0f, (UnityEngine.Random.value - 0.5f) * 2.2f), ForceMode.Impulse);
+            }
+            else if (!FourProng && !figScripted && !liftTopBumpApplied)
+            {
+                // 꼭대기 리밋 스위치에 닿을 때의 덜컹 (방향은 매번 같음: 아래로)
+                liftTopBumpApplied = true;
+                headRb.AddForce(R(0f, -figTopBump, 0f), ForceMode.Impulse);
             }
             else if (IsPlush && !liftTopBumpApplied)
             {
@@ -1552,14 +1594,14 @@ public partial class CraneGame : MonoBehaviour
             if (pp.y < DROP_Y_THRESHOLD)
             {
                 wonSet.Add(p.id);
-                OnPrizeWon();
+                simLastDrop = pp;
                 string rarity = (string)p.rb.GetComponent<PrizeData>()?.json?["rarity"] ?? "";
-                PlayWinFx(rarity, !spectating);
+                if (!simMode) { OnPrizeWon(); PlayWinFx(rarity, !spectating); }
                 if (embedded) Emit("dropped", new JObject { ["id"] = p.id, ["count"] = wonSet.Count, ["rarity"] = rarity });
             }
             else if (!FourProng && !nearNearTriggeredThisTurn && (phase == "releasing" || phase == "settling") && phaseTimer >= 0.22f)
             {
-                if (SpanningRedAndBlue(pp, RQ(p.rb.rotation), p.dims))
+                if (IsSlope ? SlopeNearNear(pp, RQ(p.rb.rotation), p.dims) : SpanningRedAndBlue(pp, RQ(p.rb.rotation), p.dims))
                 {
                     nearNearTriggeredThisTurn = true;
                     Effect("near_near");

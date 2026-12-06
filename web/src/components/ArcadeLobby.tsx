@@ -86,6 +86,7 @@ const KIND_ACCENT: Record<LobbyCabinetSpec['kind'], string> = {
   roulette: '#f43f5e',
   holdem: '#16a34a',
   darts: '#f59e0b',
+  bigdoll: '#e879f9',
 };
 
 function buildCabinets(): LobbyCabinetSpec[] {
@@ -175,6 +176,19 @@ function buildCabinets(): LobbyCabinetSpec[] {
     title: '다트',
     sub: '3발 합계로 가챠권!',
   });
+  // 🧸 12-06 란기쿠 인형(대형) — 인형 뽑기 섹션 (10.00초 맞추기)
+  list.push({
+    key: 'bigdoll',
+    kind: 'bigdoll',
+    row: 1,
+    slot: 9,
+    accent: KIND_ACCENT.bigdoll,
+    number: 'BIG',
+    title: '란기쿠 인형(대형)',
+    sub: '정확히 10.00초면 0.008 SOL',
+    img: '/assets/rangiku_bigdoll.png',
+    isNew: true,
+  });
   list.push({
     key: 'medal',
     kind: 'medal',
@@ -189,10 +203,15 @@ function buildCabinets(): LobbyCabinetSpec[] {
   return list;
 }
 
+/** 🆕 신규 기계 표시 */
+function NewBadge() {
+  return <span className="ml-1 inline-block align-middle px-1 rounded bg-rose-500 text-white text-[8px] font-black leading-[13px] animate-pulse">NEW</span>;
+}
+
 // 🗂️ 게임판 카테고리 (12-05): 18칸을 한 번에 늘어놓지 않고 종류 6개 → 누르면 그 종류의 기계 목록
 const CAB_GROUPS: { key: string; icon: string; title: string; kinds: LobbyCabinetSpec['kind'][] }[] = [
   { key: 'figure', icon: '🗿', title: '피규어 뽑기', kinds: ['figure'] },
-  { key: 'plush', icon: '🧸', title: '인형 뽑기', kinds: ['plush'] },
+  { key: 'plush', icon: '🧸', title: '인형 뽑기', kinds: ['plush', 'bigdoll'] },
   { key: 'pusher', icon: '🪝', title: '밀판 뽑기', kinds: ['pusher'] },
   { key: 'capsule', icon: '💊', title: '캡슐토이 가챠', kinds: ['capsule'] },
   { key: 'special', icon: '🌀', title: '특수 크레인', kinds: ['turntable', 'gimmick'] },
@@ -240,7 +259,7 @@ function CabinetGroupPicker({
               }`}
             >
               <div className="flex items-center justify-between gap-1">
-                <span className="text-[12px] font-black text-white truncate">{g.icon} {g.title}</span>
+                <span className="text-[12px] font-black text-white truncate">{g.icon} {g.title}{g.items.some((c) => c.isNew) && <NewBadge />}</span>
                 {busy > 0 && <span className="w-2 h-2 rounded-full bg-orange-400 animate-pulse shrink-0" />}
               </div>
               <div className="text-[10px] text-slate-400 truncate">
@@ -825,7 +844,7 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
       byKey[String(idx)] = { status: off ? 'off' : player ? 'busy' : empty ? 'empty' : 'free', player, queue, watchers: [] };
     }
     byKey.medal = { status: allSuspended || medalSuspended ? 'off' : medalLock ? 'busy' : 'free', player: medalLock, queue: [], watchers: [] };
-    for (const k of ['slot', 'janken', 'pachinko', 'roulette', 'holdem', 'darts']) byKey[k] = { status: allSuspended ? 'off' : 'free', player: null, queue: [], watchers: [] };
+    for (const k of ['slot', 'janken', 'pachinko', 'roulette', 'holdem', 'darts', 'bigdoll']) byKey[k] = { status: allSuspended ? 'off' : 'free', player: null, queue: [], watchers: [] };
 
     const placed = new Map<string, LobbyAvatarState>();
     for (const [key, v] of Object.entries(byKey)) {
@@ -1109,7 +1128,7 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
                 className={`text-left px-2 py-1.5 rounded-xl border bg-slate-900/80 hover:bg-slate-800 cursor-pointer ${pickKey === c.key ? 'border-violet-400' : 'border-slate-700/80'}`}
               >
                 <div className="text-[10px] font-black text-amber-300 flex items-center justify-between gap-1">
-                  <span>{c.number}</span>
+                  <span>{c.number}{c.isNew && <NewBadge />}</span>
                   <span className={`w-2 h-2 rounded-full ${v?.status === 'busy' ? 'bg-orange-400 animate-pulse' : v?.status === 'free' ? 'bg-emerald-400' : 'bg-slate-600'}`} />
                 </div>
                 <div className="text-[11px] font-bold text-slate-200 truncate">{c.title}</div>
@@ -1248,7 +1267,7 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
             <div className="flex items-start gap-2.5">
               {cardSpec.img && <img src={cardSpec.img} alt="" className="w-12 h-12 rounded-xl object-cover bg-slate-900 border border-slate-700 shrink-0" />}
               <div className="min-w-0 flex-1">
-                <div className="text-[11px] font-black text-amber-300">{cardSpec.number}</div>
+                <div className="text-[11px] font-black text-amber-300">{cardSpec.number}{cardSpec.isNew && <NewBadge />}</div>
                 <div className="text-sm font-black text-white truncate">{cardSpec.title}</div>
                 <div className="text-[11px] text-slate-400">{cardSpec.sub}</div>
               </div>
@@ -1674,7 +1693,7 @@ export function ArcadeNavBar({ machines, reservations, viewers, suspendedMachine
                 }`}
               >
                 <div className="text-[10px] font-black text-amber-300 flex items-center justify-between gap-1">
-                  <span>{c.number}</span>
+                  <span>{c.number}{c.isNew && <NewBadge />}</span>
                   <span className={`w-2 h-2 rounded-full ${v.status === 'busy' ? 'bg-orange-400 animate-pulse' : v.status === 'free' ? 'bg-emerald-400' : 'bg-slate-600'}`} />
                 </div>
                 <div className="text-[11px] font-bold text-slate-200 truncate">{c.title}</div>

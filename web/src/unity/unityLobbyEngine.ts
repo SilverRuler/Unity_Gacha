@@ -8,7 +8,7 @@ import { ensureShared, shared } from './unityCraneEngine';
 
 export interface LobbyCabinetSpec {
   key: string;            // '0'..'16' (가챠판 인덱스) 또는 'medal' · 미니게임 'slot'|'janken'|'pachinko'|'roulette'
-  kind: 'figure' | 'plush' | 'pusher' | 'capsule' | 'turntable' | 'gimmick' | 'medal' | 'slot' | 'janken' | 'pachinko' | 'roulette' | 'holdem' | 'darts';
+  kind: 'figure' | 'plush' | 'pusher' | 'capsule' | 'turntable' | 'gimmick' | 'medal' | 'slot' | 'janken' | 'pachinko' | 'roulette' | 'holdem' | 'darts' | 'bigdoll';
   row: 0 | 1;
   slot: number;           // 열 안의 순서 (0..8)
   accent: string;
@@ -16,6 +16,7 @@ export interface LobbyCabinetSpec {
   title: string;          // 간판 이름
   sub: string;            // 간판 아래줄 (보상 등)
   img?: string;           // 간판 썸네일
+  isNew?: boolean;        // 🆕 NEW 표시 (신규 기계)
 }
 
 /** 시즌2 시스템 부스 — key 는 'booth:<kind>' (Unity 에서 기계와 같은 hover/pick/near 이벤트로 돌아온다) */
@@ -112,7 +113,7 @@ export interface RoomSpec {
   color: string;
   title?: string;
   look?: Record<string, string>;
-  items: { key: string; kind: 'stand' | 'capsule' | 'jackpot' | 'empty'; img?: string; color?: string; rarity?: string }[];
+  items: { key: string; kind: 'stand' | 'capsule' | 'jackpot' | 'bigdoll' | 'empty'; img?: string; color?: string; rarity?: string }[];
   trophies: number;
 }
 export const EMOTES: { k: string; icon: string; t: string }[] = [
@@ -527,7 +528,7 @@ export function startUnityLobbyEngine(o: LobbyEngineOptions): { control: LobbyCo
       welcome,
       // 12-05: 구역별 배치 — 자리(x/z/yaw)가 있으면 Unity 가 row/slot 대신 그걸 쓴다
       hall: LOBBY_HALL,
-      cabinets: o.cabinets.map((c, i) => ({ key: c.key, kind: c.kind, row: c.row, slot: c.slot, accent: c.accent, marquee: marquees[i], ...(cabinetPlace(c.key) || {}) })),
+      cabinets: o.cabinets.map((c, i) => ({ key: c.key, kind: c.kind, row: c.row, slot: c.slot, accent: c.accent, marquee: marquees[i], ...(c.kind === 'bigdoll' && c.img ? { img: new URL(c.img, location.href).href } : {}), ...(cabinetPlace(c.key) || {}) })),
       booths: LOBBY_BOOTHS.map((b, i) => ({ key: b.key, kind: b.kind, accent: b.accent, sign: boothSigns[i], ...(BOOTH_PLACE[b.key] || { x: b.x, z: b.z }) })),
       zones: LOBBY_ZONES.map((z, i) => ({ x: z.x, z: z.z, w: z.w, d: z.d, color: z.color, sign: zoneSigns[i] })),
       decor: LOBBY_DECOR,

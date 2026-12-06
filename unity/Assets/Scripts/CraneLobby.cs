@@ -464,6 +464,7 @@ public partial class CraneGame
         var body = Std(dark, 0.35f, 0.45f);
         var trim = Std(hex, 0.2f, 0.4f, hex, 0.9f);
         var metal = Std("#cbd5e1", 0.9f, 0.25f);
+        if (kind == "bigdoll") { BuildBigDollCabinet(t, c, cab, bc, hex); lbCabs[key] = cab; return; }
         bool crane = kind != "medal" && kind != "capsule" && kind != "slot" && kind != "janken" && kind != "pachinko" && kind != "roulette" && kind != "holdem" && kind != "darts";
 
         V(t, MeshGen.BoxSingle(1.3f, 1.0f, 1.05f), body, new Vector3(0, 0.5f, 0), name: "Body");
@@ -499,6 +500,51 @@ public partial class CraneGame
         cab.ring = V(t, MeshGen.Ring(0.34f, 0.42f, 32), cab.ringMat, new Vector3(0, 0.015f, 0.98f), Quaternion.Euler(90f, 0, 0), name: "Status Ring").GetComponent<Renderer>();
         V(t, MeshGen.Ring(0.34f, 0.42f, 32), cab.ringMat, new Vector3(0, 0.016f, 0.98f), Quaternion.Euler(-90f, 0, 0), name: "Status Ring B");
         lbCabs[key] = cab;
+    }
+
+    /// 🧸 12-06 란기쿠 인형(대형): 사람 키만 한 세로 유리장 + 안에 큰 인형(누끼 이미지) + 아래 디지털 숫자판
+    void BuildBigDollCabinet(Transform t, JObject c, LbCab cab, BoxCollider bc, string hex)
+    {
+        bc.center = new Vector3(0, 1.45f, 0); bc.size = new Vector3(1.25f, 2.9f, 1.0f);
+        var body = Std("#2e1065", 0.35f, 0.45f);
+        var neon = Std(hex, 0.1f, 0.4f, hex, 1.8f);
+        var metal = Std("#e2e8f0", 0.9f, 0.25f);
+        // 받침 + 조작부
+        V(t, MeshGen.BoxSingle(1.15f, 0.42f, 0.95f), body, new Vector3(0, 0.21f, 0), name: "Base");
+        V(t, MeshGen.BoxSingle(1.17f, 0.04f, 0.97f), neon, new Vector3(0, 0.43f, 0), name: "Base Trim");
+        V(t, MeshGen.BoxSingle(0.62f, 0.16f, 0.03f), Std("#000000", 0f, 0.6f), new Vector3(0, 0.27f, 0.48f), name: "LED Panel");
+        V(t, MeshGen.BoxSingle(0.5f, 0.09f, 0.01f), Std("#ff2a2a", 0f, 0.5f, "#ff1f1f", 2.4f), new Vector3(0, 0.27f, 0.497f), name: "LED Digits");
+        V(t, MeshGen.Cylinder(0.07f, 0.07f, 0.04f, 18), Std("#ef4444", 0.1f, 0.3f, "#ef4444", 1.2f), new Vector3(0.42f, 0.12f, 0.49f), Quaternion.Euler(90f, 0, 0), name: "Stop Button");
+        // 유리장 (높이 2.0) + 네온 기둥
+        const float y0 = 0.45f, gh = 2.0f;
+        V(t, MeshGen.BoxSingle(1.05f, gh, 0.85f), Trans("#fbcfe8", 0.12f), new Vector3(0, y0 + gh / 2f, 0), name: "Glass");
+        V(t, MeshGen.BoxSingle(1.0f, gh - 0.04f, 0.02f), Std("#3b0a3a", 0.1f, 0.8f), new Vector3(0, y0 + gh / 2f, -0.41f), name: "Back Wall");
+        V(t, MeshGen.BoxSingle(1.0f, 0.03f, 0.8f), Std("#9f1239", 0.05f, 0.9f), new Vector3(0, y0 + 0.02f, 0), name: "Velvet Floor");
+        for (int i = 0; i < 4; i++)
+            V(t, MeshGen.BoxSingle(0.05f, gh, 0.05f), i < 2 ? neon : metal, new Vector3(i % 2 == 0 ? -0.53f : 0.53f, y0 + gh / 2f, i < 2 ? 0.43f : -0.43f), name: "Post");
+        V(t, MeshGen.BoxSingle(0.02f, gh - 0.1f, 0.02f), metal, new Vector3(0, y0 + gh / 2f, 0.43f), name: "Door Seam");
+        V(t, MeshGen.BoxSingle(0.1f, 0.1f, 0.04f), Std("#fbbf24", 0.8f, 0.3f, "#f59e0b", 0.4f), new Vector3(0, y0 + gh * 0.5f, 0.45f), name: "Lock");
+        V(t, MeshGen.BoxSingle(1.15f, 0.12f, 0.95f), body, new Vector3(0, y0 + gh + 0.06f, 0), name: "Roof");
+        V(t, MeshGen.BoxSingle(1.17f, 0.04f, 0.97f), neon, new Vector3(0, y0 + gh, 0), name: "Roof Trim");
+        // 인형 (누끼 이미지 — 양면 판, 앞 = +z)
+        float dw = 0.92f, dh = dw * 943f / 600f;
+        if (dh > gh - 0.12f) { dh = gh - 0.12f; dw = dh * 600f / 943f; }
+        string img = (string)c["img"];
+        // 12-06: 납작한 그림 대신 3D 모델 (앞/뒤 부푼 면) — 천천히 돌아 입체감이 보이게
+        cab.spinner = BuildBigDollModel(t, new Vector3(0, y0 + 0.04f, -0.05f), dh, img);
+        // 안쪽 핑크 조명
+        var l = new GameObject("Doll Light").AddComponent<Light>();
+        l.transform.SetParent(t, false); l.transform.localPosition = new Vector3(0, y0 + gh - 0.2f, 0.25f);
+        l.type = LightType.Point; l.color = new Color(1f, 0.75f, 0.9f); l.intensity = 1.6f; l.range = 2.4f;
+
+        // 위 간판 + 바닥 상태 링 (다른 기계와 같은 구성)
+        var mq = UnlitMat(hex, (string)c["marquee"]);
+        cab.marqueeMat = mq;
+        V(t, MeshGen.BoxSingle(1.2f, 0.46f, 0.16f), body, new Vector3(0, y0 + gh + 0.38f, 0.1f), name: "Marquee Box");
+        cab.marquee = V(t, MeshGen.PlaneDouble(1.14f, 0.4f), mq, new Vector3(0, y0 + gh + 0.38f, 0.185f), Quaternion.Euler(0, 180f, 0), name: "Marquee").GetComponent<Renderer>();
+        cab.ringMat = Std("#34d399", 0f, 0.4f, "#34d399", 1.6f);
+        cab.ring = V(t, MeshGen.Ring(0.34f, 0.42f, 32), cab.ringMat, new Vector3(0, 0.015f, 0.98f), Quaternion.Euler(90f, 0, 0), name: "Status Ring").GetComponent<Renderer>();
+        V(t, MeshGen.Ring(0.34f, 0.42f, 32), cab.ringMat, new Vector3(0, 0.016f, 0.98f), Quaternion.Euler(-90f, 0, 0), name: "Status Ring B");
     }
 
     /// {"key":"booth:roulette","kind":"roulette|ladder|predict|fame|trade","x","z","accent","sign":blobUrl}

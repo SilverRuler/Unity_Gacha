@@ -15,7 +15,7 @@ public partial class CraneGame
     // ---- 치수 (Unity 좌표) ----
     const float MP_HALF_W = 1.0f;          // 옆벽 안쪽
     const float MP_FLOOR_HALF_W = 0.86f;   // 앞쪽 바닥 폭 (옆벽과의 틈 = 홈)
-    const float MP_FRONT_Z = -1.09f;       // 앞 낭떠러지 (12-03: 상품판 0.60→0.72→0.97→1.07, 밀판은 그대로)
+    const float MP_FRONT_Z = -0.876f;      // 앞 낭떠러지 (12-03: 상품판 0.60→0.72→0.97→1.07, 12-06: 20% 축소 1.07→0.856, 밀판은 그대로)
     const float MP_GUTTER_START_Z = 0.15f; // 이 z 보다 앞쪽에서만 옆 홈이 열려 있음
     const float MP_BACK_Z = 2.0f;
     const float MP_PUSHER_DEPTH = 1.3f, MP_PUSHER_H = 0.2f;
@@ -373,6 +373,8 @@ public partial class CraneGame
                 if (pa != null && pa.Count == 3)
                 {
                     pos = new Vector3((float)pa[0], (float)pa[1], (float)pa[2]);
+                    // 판이 줄어든 뒤 예전 자리(새 낭떠러지 밖)에 저장된 캡슐은 판 위로 당겨 놓는다
+                    if (pos.z < MP_FRONT_Z + 0.17f && pos.y > -0.02f) { pos.z = MP_FRONT_Z + 0.20f; pos.y = Mathf.Max(pos.y, 0.12f); }
                     if (qa != null && qa.Count == 4) rot = new Quaternion((float)qa[0], (float)qa[1], (float)qa[2], (float)qa[3]).normalized;
                 }
                 else

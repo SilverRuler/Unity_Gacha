@@ -224,13 +224,20 @@ public partial class CraneGame
             V(r, MeshGen.BoxSingle(0.45f, 2.3f, 0.05f), wood, new Vector3(3.25f, 1.3f, s * (cols * colW / 2f + 0.04f)), name: "Cabinet Side");
 
         if (o["items"] is JArray items)
-            for (int i = 0; i < items.Count && i < cols * 3; i++)
+        {
+            // 🧸 12-06 란기쿠 인형(대형)은 선반 대신 바닥의 실물 크기 유리 진열장 (못 얻었으면 빈 진열장)
+            int slotN = 0;
+            foreach (var tok in items)
             {
-                if (!(items[i] is JObject it)) continue;
-                int row = i / cols, col = i % cols;
+                if (!(tok is JObject it)) continue;
+                if ((string)it["key"] == "bigdoll") { BuildRoomBigDoll(r, it); continue; }
+                if (slotN >= cols * 3) continue;
+                int row = slotN / cols, col = slotN % cols;
+                slotN++;
                 var pos = new Vector3(3.22f, shelfY[2 - row], (col - (cols - 1) / 2f) * colW);
                 BuildRoomItem(r, it, pos);
             }
+        }
 
         // 트로피 테이블 (업적 개수)
         int trophies = (int?)o["trophies"] ?? 0;
@@ -286,6 +293,36 @@ public partial class CraneGame
     void lbNeonRoom(Transform r, Vector3 p, float len)
     {
         lbNeon.Add(V(r, MeshGen.BoxSingle(0.02f, 0.02f, len), Std("#f0abfc", 0f, 0.4f, "#e879f9", 1.6f), p, name: "Shelf Neon").GetComponent<Renderer>());
+    }
+
+    /// 마이룸 바닥 진열장 (오른쪽 앞 구석, 방 가운데를 바라봄)
+    void BuildRoomBigDoll(Transform r, JObject it)
+    {
+        bool owned = (string)it["kind"] == "bigdoll";
+        string img = (string)it["img"] ?? "";
+        if (!img.StartsWith("http")) img = "";
+        var g = new GameObject("Cab:room|bigdoll") { layer = L_LOBBY };
+        g.transform.SetParent(r, false);
+        g.transform.position = new Vector3(2.55f, 0, 2.6f);
+        g.transform.rotation = Quaternion.Euler(0, -135f, 0);   // 로컬 +z = 방 가운데 쪽
+        var t = g.transform;
+        var bc = g.AddComponent<BoxCollider>(); bc.isTrigger = true; bc.center = new Vector3(0, 1.0f, 0); bc.size = new Vector3(0.9f, 2.0f, 0.7f);
+        var neon = Std("#e879f9", 0.1f, 0.4f, "#e879f9", owned ? 1.6f : 0.3f);
+        V(t, MeshGen.BoxSingle(0.86f, 0.12f, 0.66f), Std("#2e1065", 0.35f, 0.45f), new Vector3(0, 0.06f, 0), name: "Case Base");
+        V(t, MeshGen.BoxSingle(0.84f, 0.02f, 0.64f), Std("#9f1239", 0.05f, 0.9f), new Vector3(0, 0.13f, 0), name: "Case Velvet");
+        V(t, MeshGen.BoxSingle(0.84f, 1.72f, 0.64f), Trans("#fbcfe8", 0.12f), new Vector3(0, 0.98f, 0), name: "Case Glass");
+        V(t, MeshGen.BoxSingle(0.86f, 0.06f, 0.66f), Std("#2e1065", 0.35f, 0.45f), new Vector3(0, 1.87f, 0), name: "Case Top");
+        for (int i = 0; i < 4; i++)
+            V(t, MeshGen.BoxSingle(0.035f, 1.72f, 0.035f), neon, new Vector3(i % 2 == 0 ? -0.42f : 0.42f, 0.98f, i < 2 ? 0.32f : -0.32f), name: "Case Post");
+        if (owned)
+        {
+            BuildBigDollModel(t, new Vector3(0, 0.15f, 0), 1.58f, img);
+            var l = new GameObject("Case Light").AddComponent<Light>();
+            l.transform.SetParent(t, false); l.transform.localPosition = new Vector3(0, 1.7f, 0.25f);
+            l.type = LightType.Point; l.color = new Color(1f, 0.78f, 0.92f); l.intensity = 1.3f; l.range = 2f;
+        }
+        else
+            V(t, MeshGen.BoxSingle(0.3f, 0.5f, 0.02f), Trans("#64748b", 0.35f), new Vector3(0, 0.45f, 0), name: "Locked");
     }
 
     void BuildRoomItem(Transform r, JObject it, Vector3 pos)

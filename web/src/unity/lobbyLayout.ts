@@ -39,6 +39,7 @@ export function cabinetPlace(key: string): LobbyPlace | null {
     case 'roulette': return { x: 10.4, z: -5.4, yaw: -90 };
     case 'pachinko': return { x: 7.6, z: 7.55, yaw: 180 };
     case 'darts': return { x: 8.4, z: -7.55, yaw: 0 };   // 12-06 뒤쪽 벽 (파친코 맞은편)
+    case 'bigdoll': return { x: -4.5, z: 7.45, yaw: 180 }; // 🧸 12-06 대형 인형 — 인형뽑기 존 왼쪽 벽
   }
   return null;
 }

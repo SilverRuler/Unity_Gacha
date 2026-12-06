@@ -560,7 +560,7 @@ public partial class CraneGame
         }
 
         // ── 🐾 펫 (도감에서 고른 것) — 12-06: 어깨 대신 바닥에서 주인을 따라다님 (LobbyPet.cs 가 매 프레임 위치를 정함)
-        string petKind = LkStr(lk, "petKind", "none", "none", "stand", "capsule", "jackpot");
+        string petKind = LkStr(lk, "petKind", "none", "none", "stand", "capsule", "jackpot", "bigdoll");
         string petImg = LkStr(lk, "petImg", "");
         if (!petImg.StartsWith("http")) petImg = ""; // 웹이 절대 주소로 보낸다
         string petCol = LkHex(lk, "petColor", "#10b981");
@@ -578,6 +578,12 @@ public partial class CraneGame
                 pm.SetFloat("_Glossiness", 0f);
                 if (!string.IsNullOrEmpty(petImg)) LoadTex(petImg, t => { if (pm) pm.mainTexture = t; });
                 V(petT, MeshGen.PlaneDouble(0.2f, 0.26f), pm, sp + new Vector3(0, 0.14f, 0), name: "PetStand");
+            }
+            else if (petKind == "bigdoll")
+            {
+                // 🧸 12-06 란기쿠 인형(대형): 다른 펫보다 키 큰 인형이 받침 위에 서서 따라다님
+                V(petT, MeshGen.Cylinder(0.08f, 0.085f, 0.018f, 18), Std("#f0abfc", 0.2f, 0.3f, "#e879f9", 0.6f), sp, name: "PetBase");
+                BuildBigDollModel(petT, sp + new Vector3(0, 0.012f, 0), 0.44f, petImg, "PetStand");
             }
             else if (petKind == "capsule")
             {

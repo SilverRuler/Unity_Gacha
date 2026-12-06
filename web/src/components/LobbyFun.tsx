@@ -158,7 +158,7 @@ export async function buildRoomSpec(owner: string, color: string, look: AvatarLo
     items: collection.map((c) => {
       if (!c.count) return { key: c.key, kind: 'empty' as const };
       const pv = petVisual(c.key);
-      return { key: c.key, kind: (pv?.kind || 'capsule') as 'stand' | 'capsule' | 'jackpot', img: pv?.img, color: pv?.color, rarity: c.rainbow ? 'rainbow' : c.gold ? 'gold' : '' };
+      return { key: c.key, kind: (pv?.kind || 'capsule') as 'stand' | 'capsule' | 'jackpot' | 'bigdoll', img: pv?.img, color: pv?.color, rarity: c.rainbow ? 'rainbow' : c.gold ? 'gold' : '' };
     }),
   };
   return { spec, collection, trophies, achievements: (d.achievements || []) as { id: string; label: string; unlocked: boolean }[] };

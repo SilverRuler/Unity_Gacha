@@ -13,7 +13,7 @@ using UnityEngine;
 public partial class CraneGame
 {
     static readonly Vector3 HP_O = new Vector3(0f, 0f, 200f);
-    const float HP_RIM_R = 0.21f, HP_BALL_R = 0.1f, HP_RIM_Y = 1.95f, HP_RIM_Z = 2.5f, HP_GAME = 30f;
+    const float HP_RIM_R = 0.3f, HP_BALL_R = 0.1f, HP_RIM_Y = 1.95f, HP_RIM_Z = 2.5f, HP_GAME = 30f;
     const float HP_IDEAL = 0.3f; // 알맞은 플릭 길이 (화면 높이의 30%)
     bool hpMode, hpOver;
     Transform hpRoot;
@@ -71,7 +71,7 @@ public partial class CraneGame
         HpBox(r, new Vector3(1.6f, 0.06f, 3.0f), new Vector3(0, 3.25f, 1.9f), Quaternion.identity, net, true, "Roof Net");
         HpBox(r, new Vector3(1.6f, 2.7f, 0.06f), new Vector3(0, 1.95f, 3.38f), Quaternion.identity, body, true, "Back Panel");
         // 백보드 + 림 + 그물
-        HpBox(r, new Vector3(1.0f, 0.72f, 0.05f), new Vector3(0, HP_RIM_Y + 0.28f, HP_RIM_Z + HP_RIM_R + 0.08f), Quaternion.identity, Std("#f8fafc", 0.1f, 0.3f), true, "Backboard", hpRimMat);
+        HpBox(r, new Vector3(1.3f, 0.85f, 0.05f), new Vector3(0, HP_RIM_Y + 0.28f, HP_RIM_Z + HP_RIM_R + 0.08f), Quaternion.identity, Std("#f8fafc", 0.1f, 0.3f), true, "Backboard", hpRimMat);
         V(r, MeshGen.BoxSingle(0.42f, 0.3f, 0.01f), Std("#ef4444", 0f, 0.5f, "#ef4444", 0.6f), new Vector3(0, HP_RIM_Y + 0.16f, HP_RIM_Z + HP_RIM_R + 0.05f), name: "Box");
         V(r, MeshGen.Torus(HP_RIM_R, 0.016f, 8, 32), Std("#f97316", 0.6f, 0.3f, "#ea580c", 0.6f), new Vector3(0, HP_RIM_Y, HP_RIM_Z), Quaternion.Euler(90f, 0, 0), name: "Rim");
         for (int i = 0; i < 16; i++)
@@ -116,9 +116,9 @@ public partial class CraneGame
         float D = to.z - from.z, H = to.y - from.y, th = 54f * Mathf.Deg2Rad, gg = -Physics.gravity.y;
         float v = Mathf.Sqrt(gg * D * D / (2f * Mathf.Cos(th) * Mathf.Cos(th) * (D * Mathf.Tan(th) - H)));
         float len = Mathf.Sqrt(dx * dx + dy * dy);
-        float pw = Mathf.Clamp(len / HP_IDEAL, 0.4f, 1.8f);
-        float speed = v * (1f + (pw - 1f) * 0.22f);
-        float yawOff = Mathf.Clamp(Mathf.Atan2(dx, dy) * Mathf.Rad2Deg * 0.45f, -25f, 25f);
+        float pw = Mathf.Clamp(len / HP_IDEAL, 0.6f, 1.5f);
+        float speed = v * (1f + (pw - 1f) * 0.09f); // 12-06 쉽게: 세기 오차 영향 줄임
+        float yawOff = Mathf.Clamp(Mathf.Atan2(dx, dy) * Mathf.Rad2Deg * 0.18f, -10f, 10f); // 12-06 쉽게: 좌우 오차 영향 줄임
         var dir = Quaternion.Euler(0, yawOff, 0) * new Vector3(0, Mathf.Sin(th), Mathf.Cos(th));
         var g = V(hpRoot, MeshGen.Sphere(HP_BALL_R, 16, 12), hpBallVis, hpRoot.InverseTransformPoint(from), name: "Ball");
         var col = g.AddComponent<SphereCollider>(); col.radius = HP_BALL_R; col.sharedMaterial = hpBallMat;
@@ -185,7 +185,7 @@ public partial class CraneGame
             if (!b.scored && b.prevY > rim.y && p.y <= rim.y && b.rb.linearVelocity.y < 0f)
             {
                 var hz = new Vector2(p.x - rim.x, p.z - rim.z);
-                if (hz.magnitude < HP_RIM_R - 0.03f)
+                if (hz.magnitude < HP_RIM_R - 0.01f)
                 {
                     b.scored = true;
                     hpMade++;
