@@ -272,12 +272,20 @@ function CabinetGroupPicker({
               }`}
             >
               <div className="flex items-center justify-between gap-1">
-                <span className="text-[12px] font-black text-white truncate">{g.icon} {g.title}{g.items.some((c) => c.isNew) && <NewBadge />}</span>
+                <span className="text-[12px] font-black text-white truncate">{g.icon} {g.title}</span>
                 {busy > 0 && <span className="w-2 h-2 rounded-full bg-orange-400 animate-pulse shrink-0" />}
               </div>
-              <div className="text-[10px] text-slate-400 truncate">
-                {g.items.length > 1 ? `${g.items.length}대 ${isOpen ? '▲' : '▼'}` : '바로 입장'}
-                {busy > 0 ? ` · 🕹️ ${busy}명 플레이 중` : ''}
+              {/* 12-06: NEW 는 제목 대신 'N대' 오른쪽에 (모바일에서 제목이 잘려 안 보이던 문제) */}
+              <div className="flex items-center gap-0.5 text-[10px] text-slate-400 min-w-0">
+                <span className="truncate">
+                  {g.items.length > 1 ? `${g.items.length}대 ${isOpen ? '▲' : '▼'}` : '바로 입장'}
+                  {busy > 0 ? ` · 🕹️ ${busy}명 플레이 중` : ''}
+                </span>
+                {g.items.some((c) => c.isNew) && (
+                  <span className="shrink-0">
+                    <NewBadge />
+                  </span>
+                )}
               </div>
             </button>
           );
@@ -1068,6 +1076,10 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
     const r = await fetch('/api/arcade/quiz', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'start', ...getAdminCreds() }) }).then((x) => x.json()).catch(() => null);
     if (!r?.success) setNotice(r?.message || '퀴즈를 시작하지 못했어요.');
   };
+  const cancelQuiz = async () => {
+    const r = await fetch('/api/arcade/quiz', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'stop', ...getAdminCreds() }) }).then((x) => x.json()).catch(() => null);
+    setNotice(r?.success ? 'OX 퀴즈 개최를 취소했어요.' : '퀴즈를 취소하지 못했어요.');
+  };
   const spotRank = (sp: string) => (sp === 'play' ? 0 : sp === 'queue' ? 1 : sp === 'watch' ? 2 : 3);
 
   const renderMessages = () => (
@@ -1328,7 +1340,7 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
             onExit={exitRoom}
           />
         )}
-        {!room && !hockey.game && !hoops.game && <QuizOverlay q={quiz.q as any} recv={quiz.recv} me={selectedMember} isAdmin={isAdminLobby} onStart={startQuiz} />}
+        {!room && !hockey.game && !hoops.game && <QuizOverlay q={quiz.q as any} recv={quiz.recv} me={selectedMember} isAdmin={isAdminLobby} onStart={startQuiz} onCancel={cancelQuiz} />}
         {treasure.toast && (
           <div className="absolute inset-x-0 top-24 z-30 flex justify-center pointer-events-none px-3">
             <div className="px-4 py-2 rounded-full bg-gradient-to-r from-red-500/95 to-amber-500/95 text-white text-xs font-black shadow-lg animate-bounce text-center">{treasure.toast}</div>

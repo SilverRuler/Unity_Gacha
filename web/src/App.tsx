@@ -162,6 +162,21 @@ export default function App() {
   const [gameView, setGameView] = useState('machine');
   // 2026-12-04: 가챠 페이지는 항상 로비로 먼저 진입 (?machine= 은 기계 미리 선택용으로만 사용)
   const [inLobby, setInLobby] = useState<boolean>(() => LOBBY_ENABLED);
+  // 12-06: 로비 → 게임으로 들어갈 때 보던 스크롤 위치를 기억했다가 [로비로 나가기] 때 그대로 돌려놓는다
+  const lobbyScrollY = useRef<number | null>(null);
+  const leaveLobby = () => {
+    lobbyScrollY.current = window.scrollY;
+    setInLobby(false);
+  };
+  const backToLobby = () => {
+    const y = lobbyScrollY.current;
+    setInLobby(true);
+    if (y === null) return;
+    // 로비(Unity) 화면이 다시 그려지며 높이가 잠깐 바뀌므로 몇 번에 걸쳐 같은 위치로 맞춘다
+    const restore = () => window.scrollTo({ top: y, behavior: 'instant' as ScrollBehavior });
+    requestAnimationFrame(() => requestAnimationFrame(restore));
+    [120, 350, 800].forEach((ms) => setTimeout(restore, ms));
+  };
   const [lobbyViewers, setLobbyViewers] = useState<LobbyViewer[]>([]);
   const [medalOpenNonce, setMedalOpenNonce] = useState(0);
   // 다음 순번 예약 대기열 (가챠판별) — /api/gacha/state 폴링으로 갱신
@@ -406,7 +421,7 @@ export default function App() {
       if (inLobby) {
         // 로비에서는 크레인 화면이 없으므로 로비를 나간 뒤 크레인 화면이 뜨면 재생 (RapierUfoMachine3D 마운트 시 처리)
         (window as any).__aialPendingReplay = replayId;
-        setInLobby(false);
+        leaveLobby();
         setTimeout(() => document.getElementById('aial-machine-stage')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 400);
         return;
       }
@@ -2381,7 +2396,7 @@ export default function App() {
                 // 관전(대기)·미니게임(777/짱켄맨/파친코/룰렛): 게임 화면으로 전환하며 해당 화면 열기
                 setNavRequest((r) => ({ kind: key, nonce: r.nonce + 1 }));
               }
-              setInLobby(false);
+              leaveLobby();
             }}
           />
         ) : (
@@ -2391,7 +2406,7 @@ export default function App() {
           hideMachineNav={LOBBY_ENABLED}
           stageOverlay={<GameChatToast member={selectedMember} mode="game" clientId={CLIENT_ID} getAdminCreds={getAdminCreds} />}
           onViewChange={setGameView}
-          onBackToLobby={LOBBY_ENABLED && !activeTurnId && !isFinishing ? () => { setInLobby(true); window.scrollTo({ top: 0, behavior: 'smooth' }); } : undefined}
+          onBackToLobby={LOBBY_ENABLED && !activeTurnId && !isFinishing ? backToLobby : undefined}
           items={machine?.items || []}
           tuning={getDefaultTuningForMachine(selectedMachineIndex)}
           isMyTurn={Boolean(activeTurnId) && !isFinishing && !pendingNextTurnKey}

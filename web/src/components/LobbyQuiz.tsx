@@ -67,26 +67,62 @@ export function useLobbyQuiz(ctrlRef: MutableRefObject<LobbyControl | null>, rea
   return { q, recv };
 }
 
-export function QuizOverlay({ q, recv, me, isAdmin, onStart }: { q: QuizView | null; recv: number; me: string; isAdmin: boolean; onStart: () => void }) {
+export function QuizOverlay({ q, recv, me, isAdmin, onStart, onCancel }: { q: QuizView | null; recv: number; me: string; isAdmin: boolean; onStart: () => void; onCancel?: () => void }) {
   const [, tick] = useState(0);
+  const [confirm, setConfirm] = useState<'start' | 'cancel' | null>(null);
+  useEffect(() => {
+    if (q && q.phase !== 'idle' && confirm === 'start') setConfirm(null);
+    if (q && q.phase !== 'join' && confirm === 'cancel') setConfirm(null);
+  }, [q, confirm]);
   useEffect(() => {
     const t = setInterval(() => tick((n) => n + 1), 250);
     return () => clearInterval(t);
   }, []);
   if (!q) return null;
+  // 12-06: 시작/취소 전에 한 번 더 묻기
+  const confirmBox = confirm && (
+    <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/45 px-4" onClick={() => setConfirm(null)}>
+      <div className="w-full max-w-[300px] rounded-2xl bg-slate-950/95 border-2 border-emerald-400/70 p-4 text-center shadow-2xl" onClick={(e) => e.stopPropagation()}>
+        <div className="text-sm font-black text-white">{confirm === 'start' ? '⭕❌ OX 퀴즈를 시작하시겠습니까?' : '⭕❌ OX 퀴즈 개최를 취소하시겠습니까?'}</div>
+        <div className="mt-1 text-[11px] text-slate-400">{confirm === 'start' ? '누르면 바로 참가 모집이 시작되고 로비 전체에 알려져요.' : '모집 중인 퀴즈가 취소되고 아무도 상금을 받지 않아요.'}</div>
+        <div className="mt-3 flex gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              const c = confirm;
+              setConfirm(null);
+              if (c === 'start') onStart();
+              else onCancel?.();
+            }}
+            className={`flex-1 py-2 rounded-xl text-sm font-black text-white cursor-pointer ${confirm === 'start' ? 'bg-emerald-600 hover:bg-emerald-500' : 'bg-rose-600 hover:bg-rose-500'}`}
+          >
+            YES
+          </button>
+          <button type="button" onClick={() => setConfirm(null)} className="flex-1 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 text-sm font-black text-slate-100 cursor-pointer">
+            NO
+          </button>
+        </div>
+      </div>
+    </div>
+  );
   if (q.phase === 'idle')
     return isAdmin ? (
-      <div className="absolute left-2 top-24 z-20">
-        <button type="button" onClick={onStart} className="px-2.5 py-1.5 rounded-xl bg-slate-900/90 border border-emerald-400/60 text-[11px] font-black text-emerald-200 cursor-pointer hover:bg-slate-800">
-          ⭕❌ OX 퀴즈 시작 (관리자)
-        </button>
-      </div>
+      <>
+        <div className="absolute left-2 top-2 z-20">
+          <button type="button" onClick={() => setConfirm('start')} className="px-2.5 py-1.5 rounded-xl bg-slate-900/90 border border-emerald-400/60 text-[11px] font-black text-emerald-200 cursor-pointer hover:bg-slate-800">
+            ⭕❌ OX 퀴즈 시작 (관리자)
+          </button>
+        </div>
+        {confirmBox}
+      </>
     ) : null;
   const left = Math.max(0, Math.ceil((q.left - (Date.now() - recv)) / 1000));
   const inGame = q.players.includes(me);
   const alive = q.alive.includes(me);
   const myPick = q.picks[me];
   return (
+    <>
+    {confirmBox}
     <div className="absolute inset-x-0 top-2 z-30 flex justify-center pointer-events-none px-2">
       <div className="max-w-[560px] w-full rounded-2xl bg-slate-950/92 border-2 border-emerald-400/70 px-3 py-2 shadow-2xl text-center">
         <div className="flex items-center justify-between text-[11px] font-black">
@@ -98,6 +134,15 @@ export function QuizOverlay({ q, recv, me, isAdmin, onStart }: { q: QuizView | n
           <div className="mt-1 text-sm font-black text-white">
             {left}초 뒤 시작! 지금 로비에 있으면 자동 참가 🎉
             <div className="text-[11px] text-slate-300 font-bold">문제가 나오면 입구 광장의 ⭕ 또는 ❌ 원 안으로 걸어가세요 · 우승 상금 가챠권</div>
+            {isAdmin && onCancel && (
+              <button
+                type="button"
+                onClick={() => setConfirm('cancel')}
+                className="pointer-events-auto mt-1.5 px-3 py-1 rounded-lg bg-rose-600/90 hover:bg-rose-500 border border-rose-300/60 text-[11px] font-black text-white cursor-pointer"
+              >
+                ✖ 개최 취소 (관리자)
+              </button>
+            )}
           </div>
         )}
         {(q.phase === 'question' || q.phase === 'reveal') && (
@@ -126,5 +171,6 @@ export function QuizOverlay({ q, recv, me, isAdmin, onStart }: { q: QuizView | n
         )}
       </div>
     </div>
+    </>
   );
 }
