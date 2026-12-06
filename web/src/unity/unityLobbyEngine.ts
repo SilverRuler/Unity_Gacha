@@ -19,7 +19,7 @@ export interface LobbyCabinetSpec {
 }
 
 /** 시즌2 시스템 부스 — key 는 'booth:<kind>' (Unity 에서 기계와 같은 hover/pick/near 이벤트로 돌아온다) */
-export type LobbyBoothKind = 'roulette' | 'ladder' | 'predict' | 'fame' | 'trade' | 'room' | 'hockey';
+export type LobbyBoothKind = 'roulette' | 'ladder' | 'predict' | 'fame' | 'trade' | 'room' | 'hockey' | 'hoops';
 export interface LobbyBoothSpec {
   key: string;
   kind: LobbyBoothKind;
@@ -38,7 +38,8 @@ export const LOBBY_BOOTHS: LobbyBoothSpec[] = [
   { key: 'booth:trade', kind: 'trade', x: 8.1, z: 3.4, accent: '#22c55e', icon: '📈', title: '모의투자', sub: '주간 수익률 대결' },
   { key: 'booth:ladder', kind: 'ladder', x: -8.5, z: 3.4, accent: '#eab308', icon: '🪜', title: '사다리타기', sub: '커피 내기 한 판?' },
   // 12-05 🏠 마이룸 (로비 전용 — 게임 화면 윗줄에는 안 나온다)
-  { key: 'booth:hockey', kind: 'hockey', x: 4.9, z: -2.6, accent: '#06b6d4', icon: '🏒', title: '에어하키', sub: '1:1 대전 · AI 연습' },
+  { key: 'booth:hockey', kind: 'hockey', x: 4.9, z: -2.6, accent: '#06b6d4', icon: '🏒', title: '에어하키', sub: '1:1 내기 대전 · AI 대전' },
+  { key: 'booth:hoops', kind: 'hoops', x: 4.9, z: 2.6, accent: '#f97316', icon: '🏀', title: '농구 슈팅', sub: '30초 · 점수만큼 가챠권' },
   { key: 'booth:room', kind: 'room', x: -5.6, z: -3.8, accent: '#f97316', icon: '🏠', title: '마이룸', sub: '피규어 전시실 · 놀러 가기' },
 ];
 export const isBoothKey = (k: string) => k.startsWith('booth:');
@@ -90,6 +91,14 @@ export interface LobbyControl {
   hockeyRemote: (o: unknown) => void;
   hockeyGoalAck: (n: number) => void;
   hockeyExit: () => void;
+  /** 12-06 🏀 농구 */
+  hoopsStart: () => void;
+  hoopsShoot: (dx: number, dy: number) => void;
+  hoopsExit: () => void;
+  /** 12-06 🎁 로비 선물상자 (null = 치움) */
+  treasure: (g: { id: string; x: number; z: number } | null) => void;
+  /** 12-06 ⭕❌ OX 퀴즈 바닥 원 */
+  quiz: (q: { on: boolean; o?: unknown; x?: unknown; reveal?: string }) => void;
 }
 
 export interface BoardPage {
@@ -201,6 +210,8 @@ export interface LobbyEngineOptions {
   onNear?: (key: string) => void;
   /** 🏒 에어하키 이벤트 (hockey_state · hockey_score · hockey_over · hockey_ready) */
   onHockey?: (type: string, data: any) => void;
+  /** 🏀 농구 이벤트 (hoops_state · hoops_goal · hoops_over) */
+  onHoops?: (type: string, data: any) => void;
 }
 
 const toBlobUrl = (c: HTMLCanvasElement) =>
@@ -569,6 +580,11 @@ export function startUnityLobbyEngine(o: LobbyEngineOptions): { control: LobbyCo
       case 'hockey_ready':
         o.onHockey?.(type, data);
         break;
+      case 'hoops_state':
+      case 'hoops_goal':
+      case 'hoops_over':
+        o.onHoops?.(type, data);
+        break;
       case 'lobby_me':
         if (data && Number.isFinite(data.x)) o.onMe?.({ x: Number(data.x), z: Number(data.z), yaw: Number(data.yaw) || 0 });
         break;
@@ -651,6 +667,21 @@ export function startUnityLobbyEngine(o: LobbyEngineOptions): { control: LobbyCo
     },
     hockeyExit: () => {
       send('JsHockeyExit');
+    },
+    hoopsStart: () => {
+      send('JsHoopsStart', '{}');
+    },
+    hoopsShoot: (dx, dy) => {
+      send('JsHoopsShoot', `${f(dx)}|${f(dy)}`);
+    },
+    hoopsExit: () => {
+      send('JsHoopsExit');
+    },
+    quiz: (q) => {
+      send('JsLobbyQuiz', JSON.stringify(q));
+    },
+    treasure: (gift) => {
+      send('JsLobbyTreasure', gift ? JSON.stringify(gift) : '{}');
     },
   };
 

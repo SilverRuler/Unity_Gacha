@@ -559,33 +559,41 @@ public partial class CraneGame
                 break;
         }
 
-        // ── 어깨 위 피규어 (도감에서 고른 것, 왼쪽 어깨) ──
+        // ── 🐾 펫 (도감에서 고른 것) — 12-06: 어깨 대신 바닥에서 주인을 따라다님 (LobbyPet.cs 가 매 프레임 위치를 정함)
         string petKind = LkStr(lk, "petKind", "none", "none", "stand", "capsule", "jackpot");
         string petImg = LkStr(lk, "petImg", "");
         if (!petImg.StartsWith("http")) petImg = ""; // 웹이 절대 주소로 보낸다
         string petCol = LkHex(lk, "petColor", "#10b981");
-        var sp = new Vector3(-0.17f, 0.76f, -0.02f);
-        if (petKind == "stand")
+        if (petKind != "none")
         {
-            V(body, MeshGen.Cylinder(0.06f, 0.065f, 0.015f, 16), Std("#e2e8f0", 0.2f, 0.2f), sp, name: "PetBase");
-            var pm = Trans("#ffffff", 1f);
-            pm.SetFloat("_Glossiness", 0f);
-            if (!string.IsNullOrEmpty(petImg)) LoadTex(petImg, t => { if (pm) pm.mainTexture = t; });
-            V(body, MeshGen.PlaneDouble(0.2f, 0.26f), pm, sp + new Vector3(0, 0.14f, 0), name: "PetStand");
-        }
-        else if (petKind == "capsule")
-        {
-            var pv = new GameObject("PetCapsule").transform;
-            pv.SetParent(body, false);
-            pv.localPosition = sp + new Vector3(0, 0.06f, 0);
-            pv.localScale = Vector3.one * 0.55f;
-            BuildCapsuleVisual(pv, petCol, string.IsNullOrEmpty(petImg) ? null : petImg);
-        }
-        else if (petKind == "jackpot")
-        {
-            V(body, MeshGen.Box(0.16f, 0.1f, 0.06f), Std("#dc2626", 0.4f, 0.3f), sp + new Vector3(0, 0.06f, 0), name: "PetSlot");
-            for (int k = 0; k < 3; k++)
-                V(body, MeshGen.Box(0.035f, 0.05f, 0.005f), Std("#fde047", 0f, 0.3f, "#facc15", 1.4f), sp + new Vector3(-0.045f + k * 0.045f, 0.065f, 0.032f), name: "Seven");
+            var petT = new GameObject("Pet").transform;
+            petT.SetParent(body, false);
+            petT.localPosition = PET_OFFSET;
+            petT.localScale = Vector3.one * 1.7f;
+            var sp = Vector3.zero;
+            if (petKind == "stand")
+            {
+                V(petT, MeshGen.Cylinder(0.06f, 0.065f, 0.015f, 16), Std("#e2e8f0", 0.2f, 0.2f), sp, name: "PetBase");
+                var pm = Trans("#ffffff", 1f);
+                pm.SetFloat("_Glossiness", 0f);
+                if (!string.IsNullOrEmpty(petImg)) LoadTex(petImg, t => { if (pm) pm.mainTexture = t; });
+                V(petT, MeshGen.PlaneDouble(0.2f, 0.26f), pm, sp + new Vector3(0, 0.14f, 0), name: "PetStand");
+            }
+            else if (petKind == "capsule")
+            {
+                var pv = new GameObject("PetCapsule").transform;
+                pv.SetParent(petT, false);
+                pv.localPosition = sp + new Vector3(0, 0.08f, 0);
+                pv.localScale = Vector3.one * 0.55f;
+                BuildCapsuleVisual(pv, petCol, string.IsNullOrEmpty(petImg) ? null : petImg);
+            }
+            else if (petKind == "jackpot")
+            {
+                V(petT, MeshGen.Box(0.16f, 0.1f, 0.06f), Std("#dc2626", 0.4f, 0.3f), sp + new Vector3(0, 0.05f, 0), name: "PetSlot");
+                for (int k = 0; k < 3; k++)
+                    V(petT, MeshGen.Box(0.035f, 0.05f, 0.005f), Std("#fde047", 0f, 0.3f, "#facc15", 1.4f), sp + new Vector3(-0.045f + k * 0.045f, 0.055f, 0.032f), name: "Seven");
+            }
+            RegisterPet(petT, body);
         }
         return extra;
     }

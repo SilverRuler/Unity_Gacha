@@ -236,3 +236,91 @@ export function RoomOverlay({
     </>
   );
 }
+
+
+// ───────────── 🎁 로비 선물상자 (12-06) ─────────────
+type Gift = { id: string; x: number; z: number; expiresAt: number };
+/**
+ * 4초마다 선물상자 상태를 받아 Unity 에 그리고, 내 캐릭터가 0.9m 안에 들어오면 줍기 요청.
+ * 누가 주우면 그 사람 위에 축하 연출 + 알림.
+ */
+export function useLobbyTreasure(
+  ctrlRef: MutableRefObject<LobbyControl | null>,
+  ready: boolean,
+  post: (body: Record<string, unknown>, url?: string) => Promise<{ ok: boolean; data: any }>,
+  me: string
+) {
+  const [toast, setToast] = useState<string | null>(null);
+  const gift = useRef<Gift | null>(null);
+  const lastAt = useRef<number | null>(null);
+  const shownId = useRef('');
+  const tryAt = useRef(0);
+  const meRef = useRef(me);
+  meRef.current = me;
+  const say = (t: string, ms = 5000) => {
+    setToast(t);
+    setTimeout(() => setToast((c) => (c === t ? null : c)), ms);
+  };
+  useEffect(() => {
+    if (!ready) return;
+    let stop = false;
+    let t: ReturnType<typeof setTimeout>;
+    const load = async () => {
+      try {
+        const d = await fetch(`/api/arcade/treasure?_t=${Date.now()}`, { cache: 'no-store' }).then((r) => r.json());
+        if (stop || !d?.success) return;
+        const g: Gift | null = d.gift;
+        if ((g?.id || '') !== (gift.current?.id || '')) {
+          ctrlRef.current?.treasure(g ? { id: g.id, x: g.x, z: g.z } : null);
+          if (g && shownId.current !== g.id) {
+            shownId.current = g.id;
+            say('🎁 로비 어딘가에 선물상자가 나타났어요! 빛기둥을 찾아 먼저 주우세요!', 7000);
+          }
+        }
+        gift.current = g;
+        const la = d.last?.at || 0;
+        if (lastAt.current !== null && la > lastAt.current && d.last) {
+          ctrlRef.current?.celebrate(d.last.member, 2);
+          say(`🎁 ${d.last.member}님이 선물상자를 주워 가챠권 +${d.last.reward}장! 🎉`, 6000);
+        }
+        lastAt.current = la;
+      } catch {
+        /* 다음에 */
+      } finally {
+        if (!stop) t = setTimeout(load, document.hidden ? 15_000 : 4000);
+      }
+    };
+    load();
+    return () => {
+      stop = true;
+      clearTimeout(t);
+    };
+  }, [ready, ctrlRef]);
+
+  /** 내 위치가 바뀔 때마다 부르기 */
+  const onMyPos = (p: { x: number; z: number }) => {
+    const g = gift.current;
+    if (!g || !meRef.current) return;
+    if (Math.hypot(p.x - g.x, p.z - g.z) > 0.9) return;
+    const now = Date.now();
+    if (now - tryAt.current < 800) return;
+    tryAt.current = now;
+    // 서버가 내 최신 위치를 받도록 살짝 기다렸다가 줍기
+    setTimeout(async () => {
+      if (gift.current?.id !== g.id) return;
+      const { ok, data } = await post({ action: 'pickup', id: g.id }, '/api/arcade/treasure').catch(() => ({ ok: false, data: null as any }));
+      if (ok && data?.success) {
+        gift.current = null;
+        ctrlRef.current?.treasure(null);
+        ctrlRef.current?.celebrate(meRef.current, 2);
+        lastAt.current = data.last?.at ?? lastAt.current;
+        say(`🎉 선물상자 획득! 가챠권 +${data.reward}장`, 6000);
+      } else if (data && !data.far && data.message) {
+        gift.current = null;
+        ctrlRef.current?.treasure(null);
+        say(data.message, 3000);
+      }
+    }, 350);
+  };
+  return { toast, onMyPos };
+}

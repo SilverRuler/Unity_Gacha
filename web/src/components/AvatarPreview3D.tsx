@@ -377,11 +377,15 @@ function buildAvatar(root: THREE.Group, baseCol: string, lk: AvatarLook) {
     V(Cyl(0, 0.32, 0.12, 12), Std(hatCol, 0.05, 0.5), add(hp, [0, 0.7, 0]));
   }
 
-  // 어깨 위 피규어 (왼쪽 어깨)
+  // 🐾 펫 (12-06: 어깨 대신 발밑 옆에 서 있음 — 로비에서는 주인을 따라다님)
   const pv = petVisual(lk.pet);
-  const sp: V3 = [-0.17, 0.76, -0.02];
+  const sp: V3 = [0, 0, 0];
+  const P = new THREE.Group();
+  P.position.set(-0.45, 0, -0.35);
+  P.scale.setScalar(1.7);
+  root.add(P);
   if (pv?.kind === 'stand') {
-    V(Cyl(0.06, 0.065, 0.015, 16), Std('#e2e8f0', 0.2, 0.2), sp);
+    V(Cyl(0.06, 0.065, 0.015, 16), Std('#e2e8f0', 0.2, 0.2), sp, undefined, undefined, P);
     const pm = new THREE.MeshBasicMaterial({ transparent: true, side: THREE.DoubleSide, alphaTest: 0.05 });
     if (pv.img)
       new THREE.TextureLoader().load(pv.img, (t) => {
@@ -390,19 +394,19 @@ function buildAvatar(root: THREE.Group, baseCol: string, lk: AvatarLook) {
         pm.needsUpdate = true;
       });
     // 뒤집힌 그룹 안이라 그림이 좌우 반전되지 않게 x 를 한 번 더 뒤집는다
-    V(new THREE.PlaneGeometry(0.2, 0.26), pm, add(sp, [0, 0.14, 0]), undefined, [-1, 1, 1]);
+    V(new THREE.PlaneGeometry(0.2, 0.26), pm, add(sp, [0, 0.14, 0]), undefined, [-1, 1, 1], P);
   } else if (pv?.kind === 'capsule') {
     const c = new THREE.Group();
-    c.position.set(...add(sp, [0, 0.06, 0]));
+    c.position.set(...add(sp, [0, 0.08, 0]));
     c.scale.setScalar(0.55);
-    root.add(c);
+    P.add(c);
     const r = 0.12, h = 0.26;
     V(Cyl(r, r * 0.88, h * 0.46, 22), Std(pv.color || '#10b981', 0.12, 0.26), [0, -h * 0.25, 0], undefined, undefined, c);
     V(Cyl(r * 0.9, r, h * 0.44, 22), Std('#f8fafc', 0.08, 0.22), [0, h * 0.24, 0], undefined, undefined, c);
     V(Cyl(r * 1.025, r * 1.025, h * 0.11, 22), Std('#1e293b', 0.3, 0.35), [0, 0, 0], undefined, undefined, c);
   } else if (pv?.kind === 'jackpot') {
-    V(Box(0.16, 0.1, 0.06), Std('#dc2626', 0.4, 0.3), add(sp, [0, 0.06, 0]));
-    for (let k = 0; k < 3; k++) V(Box(0.035, 0.05, 0.005), Std('#fde047', 0, 0.3, '#facc15', 1.4), add(sp, [-0.045 + k * 0.045, 0.065, 0.032]));
+    V(Box(0.16, 0.1, 0.06), Std('#dc2626', 0.4, 0.3), add(sp, [0, 0.05, 0]), undefined, undefined, P);
+    for (let k = 0; k < 3; k++) V(Box(0.035, 0.05, 0.005), Std('#fde047', 0, 0.3, '#facc15', 1.4), add(sp, [-0.045 + k * 0.045, 0.055, 0.032]), undefined, undefined, P);
   }
 }
 

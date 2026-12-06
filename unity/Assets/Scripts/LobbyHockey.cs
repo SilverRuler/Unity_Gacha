@@ -274,7 +274,7 @@ public partial class CraneGame
             hkMeV = (hkMe - prev) / h;
             // 상대 말렛
             var op = hkOpp;
-            if (hkAi) hkOpp = Vector2.MoveTowards(hkOpp, hkAiAim, 1.45f * h);
+            if (hkAi) hkOpp = Vector2.MoveTowards(hkOpp, hkAiAim, 0.95f * h);
             else hkOpp = Vector2.Lerp(hkOpp, hkOppTarget, 1f - Mathf.Exp(-h * 20f));
             hkOppV = (hkOpp - op) / h;
             if (hkOver) continue;
@@ -292,7 +292,7 @@ public partial class CraneGame
         {
             // 12-06 AI 쉽게: 0.22초마다만 판단을 바꾸고(반응 지연), 목표에 오차를 섞는다
             hkAiThink -= dt;
-            if (hkAiThink <= 0f) { hkAiThink = 0.22f; var aim = HkAiTarget() + Random.insideUnitCircle * 0.06f; hkAiAim = new Vector2(Mathf.Clamp(aim.x, -HK_W + HK_MR, HK_W - HK_MR), Mathf.Clamp(aim.y, HK_MR, HK_L - HK_MR)); }
+            if (hkAiThink <= 0f) { hkAiThink = 0.3f; var aim = HkAiTarget() + Random.insideUnitCircle * 0.09f; hkAiAim = new Vector2(Mathf.Clamp(aim.x, -HK_W + HK_MR, HK_W - HK_MR), Mathf.Clamp(aim.y, HK_MR, HK_L - HK_MR)); }
         }
         if (!hkAi) { hkEmitT -= dt; if (hkEmitT <= 0f) HockeyEmit(false); }
         // 그리기
@@ -311,9 +311,9 @@ public partial class CraneGame
     Vector2 HkAiTarget()
     {
         // AI = 2P (+z 진영). 퍽이 자기 진영에 있으면 퍽 뒤쪽에서 들이받고, 아니면 골대 앞을 지킨다
-        Vector2 home = new Vector2(Mathf.Clamp(hkPuck.x * 0.55f, -HK_GOAL, HK_GOAL), HK_L - 0.2f);
+        Vector2 home = new Vector2(Mathf.Clamp(hkPuck.x * 0.35f, -HK_GOAL * 0.7f, HK_GOAL * 0.7f), HK_L - 0.2f);
         Vector2 tgt = home;
-        if (hkPuck.y > 0.12f && hkPuckV.magnitude < 1.4f)
+        if (hkPuck.y > 0.12f && hkPuckV.magnitude < 1.0f)
             tgt = hkPuck + new Vector2(-hkPuck.x * 0.15f, 0.07f);
         float x = Mathf.Clamp(tgt.x, -HK_W + HK_MR, HK_W - HK_MR);
         float z = Mathf.Clamp(tgt.y, HK_MR, HK_L - HK_MR);

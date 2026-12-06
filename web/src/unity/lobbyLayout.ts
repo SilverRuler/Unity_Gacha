@@ -52,6 +52,7 @@ export const BOOTH_PLACE: Record<string, LobbyPlace> = {
   'booth:trade': { x: -7.4, z: -3.8, yaw: 0 },
   'booth:room': { x: -5.6, z: -3.8, yaw: 0 },
   'booth:hockey': { x: 4.9, z: -2.6, yaw: 0 },
+  'booth:hoops': { x: 4.9, z: 2.6, yaw: 180 },
 };
 
 /** 바닥 구역 + 천장에 매다는 간판 */

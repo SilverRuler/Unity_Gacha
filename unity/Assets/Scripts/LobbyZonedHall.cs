@@ -11,6 +11,7 @@ public partial class CraneGame
     void BuildZonedHall(JObject o)
     {
         float xMin = lbXMin, xMax = lbXMax, zH = lbZH, len = xMax - xMin, cx = (xMin + xMax) / 2f, wid = zH * 2f;
+        lbSeats.Clear(); lbMeSeat = -1; lbSitOrig.Clear(); lbSitParts.Clear();
         // 바닥 카펫
         var floorMat = Std("#1e1b4b", 0f, 0.85f);
         V(lobbyRoot, MeshGen.BoxSingle(len, 0.1f, wid), floorMat, new Vector3(cx, -0.05f, 0), name: "Floor");
@@ -81,6 +82,9 @@ public partial class CraneGame
         key.transform.SetParent(lobbyRoot, false);
         key.type = LightType.Directional; key.intensity = 0.6f; key.color = Hex("#fde68a");
         key.transform.rotation = Quaternion.Euler(58f, 70f, 0f);
+        lbKeyLight = key;
+        BuildXmas();          // 🎄 12월 장식 (12-06)
+        ApplyTimeOfDay(true); // 🌗 한국 시간 조명
 
         if (o["decor"] is JArray decor)
             foreach (var dt in decor) if (dt is JObject dd) BuildLobbyDecor(dd);
@@ -125,6 +129,7 @@ public partial class CraneGame
                 foreach (float s in new[] { -0.55f, 0.55f })
                     V(t, MeshGen.BoxSingle(0.08f, 0.4f, 0.36f), Std("#cbd5e1", 0.8f, 0.3f), new Vector3(s, 0.2f, 0), name: "Leg");
                 Obst(-0.4f, 0, 0.3f); Obst(0.4f, 0, 0.3f);
+                AddSeat(t, -0.35f, 0.02f, 0.62f, 0.47f); AddSeat(t, 0.35f, 0.02f, 0.62f, 0.47f);
                 break;
             }
             case "vending":
@@ -150,6 +155,7 @@ public partial class CraneGame
                     V(t, MeshGen.BoxSingle(0.18f, 0.32f, 0.78f), m, new Vector3(s * 0.84f, 0.5f, 0), name: "Arm");
                 V(t, MeshGen.BoxSingle(1.4f, 0.08f, 0.55f), Std("#fbcfe8", 0f, 0.8f), new Vector3(0, 0.46f, 0.08f), name: "Cushion");
                 Obst(-0.55f, 0, 0.42f); Obst(0, 0, 0.42f); Obst(0.55f, 0, 0.42f);
+                AddSeat(t, -0.5f, 0.06f, 0.82f, 0.5f); AddSeat(t, 0f, 0.06f, 0.82f, 0.5f); AddSeat(t, 0.5f, 0.06f, 0.82f, 0.5f);
                 break;
             }
         }

@@ -3,12 +3,13 @@ import type { LobbyControl } from '../unity/unityLobbyEngine';
 
 /**
  * 🏒 로비 에어하키 (2026-12-05)
- *  - 🤖 AI 연습: Unity 안에서 혼자 (서버 없음)
+ *  - 🤖 AI 대전: 하루 5판, 3선승으로 이기면 가챠권 3장 (서버가 판 수·보상 관리)
  *  - ⚔️ 1:1 대전: /api/arcade/hockey 로 신청·수락 → Unity 가 15회/초 내 말렛·퍽 상태를 내보내면 서버에 sync 하고
  *    상대 말렛·퍽·점수를 Unity 로 돌려준다. 퍽은 퍽이 있는 진영의 주인이 계산 (치는 순간 지연 없음).
- *  3점 먼저 내면 승리. 재화는 오가지 않고 전적만 남는다.
+ *  3점 먼저 내면 승리. 사람끼리는 가챠권 1~5장을 같은 장수로 걸고, 이긴 사람이 판돈을 모두 가져간다.
  */
-type MatchPub = { id: string; p1: string; p2: string; status: 'invite' | 'playing' | 'done'; score: [number, number]; winner: string | null; reason: string | null };
+type MatchPub = { id: string; p1: string; p2: string; status: 'invite' | 'playing' | 'done'; score: [number, number]; winner: string | null; reason: string | null; stake?: number };
+export type AiInfo = { used: number; limit: number; reward: number };
 export type HockeyGame = {
   mode: 'ai' | 'pvp';
   id?: string;
@@ -18,6 +19,10 @@ export type HockeyGame = {
   status: 'playing' | 'done';
   winner?: string | null;
   reason?: string | null;
+  /** 대전: 각자 건 가챠권 · AI: 받은 보상 */
+  stake?: number;
+  aiId?: string;
+  reward?: number;
 };
 
 export function useHockey({
@@ -40,6 +45,7 @@ export function useHockey({
   gameRef.current = game;
   const [invites, setInvites] = useState<MatchPub[]>([]);
   const [pending, setPending] = useState<MatchPub | null>(null);
+  const [ai, setAi] = useState<AiInfo | null>(null);
   const startedIds = useRef(new Set<string>());
   const meRef = useRef(me);
   meRef.current = me;
@@ -64,7 +70,7 @@ export function useHockey({
       const opp = side === 1 ? m.p2 : m.p1;
       startedIds.current.add(m.id);
       setPending(null);
-      setGame({ mode: 'pvp', id: m.id, side, opp, score: [0, 0], status: 'playing' });
+      setGame({ mode: 'pvp', id: m.id, side, opp, score: [0, 0], status: 'playing', stake: m.stake || 0 });
       ctrlRef.current?.hockeyStart({ mode: 'pvp', side, meColor: colorOf(meRef.current), oppColor: colorOf(opp) });
     },
     [ctrlRef, colorOf]
@@ -81,9 +87,10 @@ export function useHockey({
     let t: ReturnType<typeof setTimeout>;
     const load = async () => {
       try {
-        const r = await fetch(`/api/arcade/hockey?member=${encodeURIComponent(me)}&_t=${Date.now()}`, { cache: 'no-store' });
+        const r = await fetch(`/api/arcade/hockey?member=${encodeURIComponent(me)}&ai=1&_t=${Date.now()}`, { cache: 'no-store' });
         const d = await r.json();
         if (stop || !d?.success) return;
+        if (d.ai) setAi(d.ai);
         setInvites((d.invites || []).filter((m: MatchPub) => !startedIds.current.has(m.id)));
         const mine: MatchPub | null = d.mine;
         if (mine?.status === 'invite' && mine.p1 === me) setPending(mine);
@@ -144,23 +151,36 @@ export function useHockey({
       } else if (type === 'hockey_over' && g.mode === 'ai') {
         const sc = data.score as [number, number];
         setGame((cur) => (cur ? { ...cur, score: sc, status: 'done', winner: sc[0] > sc[1] ? meRef.current : 'AI', reason: 'score' } : cur));
+        // 서버에 결과 보고 → 이기면 가챠권 3장
+        post({ action: 'ai_finish', aiId: g.aiId, score: sc })
+          .then(({ data: d }) => {
+            if (d?.success) {
+              setGame((cur) => (cur && cur.aiId === g.aiId ? { ...cur, reward: d.reward || 0 } : cur));
+              if (d.reward) notify(`🏒 AI를 이겼어요! 가챠권 +${d.reward}장`);
+            }
+          })
+          .catch(() => {});
       }
     },
-    [pump]
+    [pump, post, notify]
   );
 
-  const startAi = useCallback(() => {
-    setGame({ mode: 'ai', side: 1, opp: '🤖 AI', score: [0, 0], status: 'playing' });
+  const startAi = useCallback(async () => {
+    if (!meRef.current) return notify('위에서 멤버를 먼저 선택해 주세요.');
+    const { ok, data } = await post({ action: 'ai_start' });
+    if (!ok || !data?.success) return notify(data?.message || 'AI 대전을 시작하지 못했어요.');
+    if (data.ai) setAi(data.ai);
+    setGame({ mode: 'ai', side: 1, opp: '🤖 AI', score: [0, 0], status: 'playing', aiId: data.aiId });
     ctrlRef.current?.hockeyStart({ mode: 'ai', side: 1, meColor: colorOf(meRef.current || ''), oppColor: '#94a3b8' });
-  }, [ctrlRef, colorOf]);
+  }, [ctrlRef, colorOf, post, notify]);
 
   const challenge = useCallback(
-    async (to: string) => {
-      const { ok, data } = await post({ action: 'challenge', to });
+    async (to: string, stake: number) => {
+      const { ok, data } = await post({ action: 'challenge', to, stake });
       if (!ok || !data?.success) notify(data?.message || '신청하지 못했어요.');
       else {
         setPending(data.match);
-        notify(`🏒 ${to}님에게 대결을 신청했어요. 수락을 기다리는 중…`);
+        notify(`🏒 ${to}님에게 가챠권 ${stake}장을 걸고 대결을 신청했어요. 수락을 기다리는 중…`);
       }
     },
     [post, notify]
@@ -199,7 +219,7 @@ export function useHockey({
     setGame(null);
   }, [post, ctrlRef]);
 
-  return { game, invites, pending, onHockeyEvent, startAi, challenge, cancel, accept, decline, leave };
+  return { game, invites, pending, ai, onHockeyEvent, startAi, challenge, cancel, accept, decline, leave };
 }
 
 // ───────────── 화면 ─────────────
@@ -216,7 +236,7 @@ export function HockeyOverlay({ game, me, onLeave }: { game: HockeyGame; me: str
           <span className="text-slate-500 font-black">:</span>
           <span className="text-2xl font-black text-rose-300 tabular-nums">{theirs}</span>
           <span className="text-xs font-black text-white truncate max-w-[80px]">{game.opp}</span>
-          <span className="text-[10px] text-slate-400 font-bold">3점 승</span>
+          <span className="text-[10px] text-slate-400 font-bold">3점 승{game.mode === 'pvp' && game.stake ? ` · 🎟️${game.stake * 2}` : ''}</span>
           <button type="button" onClick={onLeave} className="ml-1 px-2 py-1 rounded-lg bg-slate-700 text-white text-[11px] font-black cursor-pointer">
             {game.status === 'done' ? '로비로' : game.mode === 'pvp' ? '기권' : '그만하기'}
           </button>
@@ -233,8 +253,14 @@ export function HockeyOverlay({ game, me, onLeave }: { game: HockeyGame; me: str
             <div className="text-3xl mb-1">{won ? '🏆' : '😵'}</div>
             <div className="text-lg font-black text-white">{won ? '승리!' : game.reason === 'gone' ? '경기가 끝났어요' : '패배…'}</div>
             <div className="text-sm text-slate-300 font-bold mt-1">
-              {mine} : {theirs} {game.reason === 'leave' ? '(상대 연결 끊김)' : game.reason === 'forfeit' ? (won ? '(상대 기권)' : '(기권)') : ''}
+              {mine} : {theirs} {game.reason === 'leave' ? '(연결 끊김)' : game.reason === 'forfeit' ? (won ? '(상대 기권)' : '(기권)') : ''}
             </div>
+            {game.mode === 'pvp' && !!game.stake && (
+              <div className={`text-sm font-black mt-1 ${won ? 'text-amber-300' : 'text-rose-300'}`}>{won ? `🎟️ 판돈 가챠권 +${game.stake * 2}장 획득!` : `🎟️ 건 가챠권 ${game.stake}장을 잃었어요`}</div>
+            )}
+            {game.mode === 'ai' && (
+              <div className={`text-sm font-black mt-1 ${won ? 'text-amber-300' : 'text-slate-400'}`}>{won ? (game.reward ? `🎟️ 가챠권 +${game.reward}장!` : '보상 확인 중…') : '이기면 가챠권 3장!'}</div>
+            )}
             <button type="button" onClick={onLeave} className="mt-3 px-4 py-2 rounded-xl bg-cyan-500 text-slate-950 text-sm font-black cursor-pointer">
               로비로 돌아가기
             </button>
@@ -251,14 +277,14 @@ export function HockeyInviteBar({ invites, pending, onAccept, onDecline, onCance
     <div className="absolute inset-x-0 top-24 z-30 flex flex-col items-center gap-1.5 pointer-events-none px-3">
       {invites.slice(0, 2).map((m) => (
         <div key={m.id} className="pointer-events-auto flex items-center gap-2 rounded-xl bg-slate-950/95 border border-cyan-400/70 px-3 py-2 shadow-xl">
-          <span className="text-xs font-black text-white">🏒 {m.p1}님이 에어하키 대결을 신청했어요!</span>
+          <span className="text-xs font-black text-white">🏒 {m.p1}님이 가챠권 {m.stake || 0}장을 걸고 에어하키 대결 신청! <span className="text-amber-300">(수락하면 나도 {m.stake || 0}장)</span></span>
           <button type="button" onClick={() => onAccept(m)} className="px-2 py-1 rounded-lg bg-cyan-500 text-slate-950 text-[11px] font-black cursor-pointer">수락</button>
           <button type="button" onClick={() => onDecline(m)} className="px-2 py-1 rounded-lg bg-slate-700 text-white text-[11px] font-black cursor-pointer">거절</button>
         </div>
       ))}
       {pending && (
         <div className="pointer-events-auto flex items-center gap-2 rounded-xl bg-slate-950/95 border border-slate-600 px-3 py-2">
-          <span className="text-xs font-bold text-slate-200">🏒 {pending.p2}님의 수락을 기다리는 중…</span>
+          <span className="text-xs font-bold text-slate-200">🏒 {pending.p2}님의 수락을 기다리는 중… (가챠권 {pending.stake || 0}장씩)</span>
           <button type="button" onClick={onCancel} className="px-2 py-1 rounded-lg bg-slate-700 text-white text-[11px] font-black cursor-pointer">취소</button>
         </div>
       )}
@@ -266,7 +292,8 @@ export function HockeyInviteBar({ invites, pending, onAccept, onDecline, onCance
   );
 }
 
-export function HockeyPanel({ me, online, onAi, onChallenge, onClose }: { me: string; online: string[]; onAi: () => void; onChallenge: (to: string) => void; onClose: () => void }) {
+export function HockeyPanel({ me, online, ai, onAi, onChallenge, onClose }: { me: string; online: string[]; ai: AiInfo | null; onAi: () => void; onChallenge: (to: string, stake: number) => void; onClose: () => void }) {
+  const [target, setTarget] = useState('');
   const [rank, setRank] = useState<{ ranking: { member: string; w: number; l: number }[]; recent: any[] } | null>(null);
   useEffect(() => {
     fetch(`/api/arcade/hockey?ranking=1&_t=${Date.now()}`, { cache: 'no-store' })
@@ -283,23 +310,50 @@ export function HockeyPanel({ me, online, onAi, onChallenge, onClose }: { me: st
           <div className="text-base font-black text-white">🏒 에어하키</div>
           <button type="button" onClick={onClose} className="w-8 h-8 rounded-lg bg-slate-800 text-slate-300 font-black cursor-pointer">✕</button>
         </div>
-        <div className="text-[11px] text-slate-400 mb-3">3점 먼저 내면 승리! 마우스·손가락으로 말렛을 움직여 퍽을 쳐요. (재화는 오가지 않고 전적만 남아요)</div>
-        <button type="button" onClick={onAi} className="w-full py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-sky-500 text-slate-950 text-sm font-black cursor-pointer mb-3">
-          🤖 AI와 연습하기
+        <div className="text-[11px] text-slate-400 mb-3">3점 먼저 내면 승리! 마우스·손가락으로 말렛을 움직여 퍽을 쳐요.</div>
+        <button
+          type="button"
+          onClick={onAi}
+          disabled={!me || (!!ai && ai.used >= ai.limit)}
+          className="w-full py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-sky-500 text-slate-950 text-sm font-black cursor-pointer mb-1 disabled:opacity-40 disabled:cursor-not-allowed"
+        >
+          🤖 AI와 대전하기 · 이기면 가챠권 {ai?.reward ?? 3}장
         </button>
+        <div className="text-[10px] text-slate-400 text-center mb-3">{ai ? `오늘 ${ai.used}/${ai.limit}판 (하루 ${ai.limit}판)` : '하루 5판'}</div>
         <div className="text-xs font-black text-slate-300 mb-1.5">⚔️ 로비에 있는 사람에게 대결 신청</div>
         {!me ? (
           <div className="text-[11px] text-amber-200 mb-3">위에서 멤버를 선택하면 대결을 신청할 수 있어요.</div>
         ) : others.length ? (
-          <div className="grid grid-cols-3 gap-1.5 mb-3">
-            {others.map((n) => (
-              <button key={n} type="button" onClick={() => onChallenge(n)} className="px-2 py-2 rounded-xl bg-slate-800 border border-slate-600 text-xs font-black text-white cursor-pointer hover:border-cyan-300">
-                {n}
-              </button>
-            ))}
-          </div>
+          <>
+            <div className="grid grid-cols-3 gap-1.5 mb-3">
+              {others.map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  onClick={() => setTarget(target === n ? '' : n)}
+                  className={`px-2 py-2 rounded-xl border text-xs font-black text-white cursor-pointer hover:border-cyan-300 ${target === n ? 'bg-cyan-700/50 border-cyan-300' : 'bg-slate-800 border-slate-600'}`}
+                >
+                  {n}
+                </button>
+              ))}
+            </div>
+            {target && others.includes(target) && (
+              <div className="rounded-xl border border-amber-400/50 bg-amber-950/30 p-2.5 mb-3">
+                <div className="text-xs font-black text-amber-100 mb-1.5">
+                  🎟️ 가챠권 몇 장을 걸겠습니까? <span className="text-[10px] text-amber-200/70">({target}님도 같은 장수를 걸어요 · 이긴 사람이 모두 가져감)</span>
+                </div>
+                <div className="grid grid-cols-5 gap-1.5">
+                  {[1, 2, 3, 4, 5].map((k) => (
+                    <button key={k} type="button" onClick={() => onChallenge(target, k)} className="py-2 rounded-lg bg-amber-400 text-slate-950 text-sm font-black cursor-pointer hover:brightness-110">
+                      {k}장
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </>
         ) : (
-          <div className="text-[11px] text-slate-500 mb-3">지금 로비에 다른 사람이 없어요. AI와 연습해 보세요!</div>
+          <div className="text-[11px] text-slate-500 mb-3">지금 로비에 다른 사람이 없어요. AI와 대전해 보세요!</div>
         )}
         <div className="text-xs font-black text-slate-300 mb-1.5">🏆 최근 30일 전적</div>
         {rank?.ranking?.length ? (

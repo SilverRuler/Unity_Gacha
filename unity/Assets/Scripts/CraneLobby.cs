@@ -150,7 +150,7 @@ public partial class CraneGame
 
     void LobbyTeardown()
     {
-        LobbyExtrasTeardown(); HockeyTeardown();
+        LobbyExtrasTeardown(); HockeyTeardown(); HoopsTeardown();
         if (lobbyRoot) Destroy(lobbyRoot.gameObject);
         lobbyRoot = null;
         lbCabs.Clear(); lbAvatars.Clear(); lbNeon.Clear(); lbBooths.Clear();
@@ -534,6 +534,31 @@ public partial class CraneGame
             foreach (float sx in new[] { -0.6f, 0.6f })
                 V(t, MeshGen.Cylinder(0.01f, 0.01f, 1.4f, 4), Std("#94a3b8", 0.8f, 0.3f), new Vector3(sx, 3.5f, 0), name: "Sign Chain");
             foreach (float lx in new[] { -0.75f, 0f, 0.75f }) { var w = t.TransformPoint(new Vector3(lx, 0, 0)); lbObst.Add(new Vector3(w.x, 0.52f, w.z)); }
+        }
+        else if (kind == "hoops")
+        {
+            // 🏀 12-06 농구 슈팅 머신 (로컬 +z = 통로 쪽, 골대는 안쪽)
+            bc.size = new Vector3(1.2f, 2.6f, 1.9f); bc.center = new Vector3(0, 1.3f, -0.35f);
+            var net = Trans("#e0f2fe", 0.14f);
+            V(t, MeshGen.BoxSingle(1.1f, 0.75f, 0.45f), body, new Vector3(0, 0.375f, 0.45f), name: "Front Base");
+            V(t, MeshGen.BoxSingle(1.12f, 0.05f, 0.47f), trim, new Vector3(0, 0.77f, 0.45f), name: "Front Trim");
+            V(t, MeshGen.BoxSingle(1.0f, 0.05f, 1.6f), Std("#16a34a", 0f, 0.7f), new Vector3(0, 0.78f, -0.35f), Quaternion.Euler(4f, 0, 0), name: "Ramp");
+            foreach (float sx in new[] { -0.54f, 0.54f })
+            {
+                V(t, MeshGen.BoxSingle(0.04f, 1.8f, 1.6f), net, new Vector3(sx, 1.7f, -0.35f), name: "Side Net");
+                V(t, MeshGen.BoxSingle(0.06f, 2.3f, 0.06f), trim, new Vector3(sx, 1.15f, 0.22f), name: "Post");
+            }
+            V(t, MeshGen.BoxSingle(1.1f, 2.4f, 0.08f), body, new Vector3(0, 1.2f, -1.15f), name: "Back Panel");
+            V(t, MeshGen.BoxSingle(0.7f, 0.5f, 0.04f), Std("#f8fafc", 0.1f, 0.3f), new Vector3(0, 2.05f, -1.08f), name: "Backboard");
+            V(t, MeshGen.BoxSingle(0.3f, 0.22f, 0.01f), Std("#ef4444", 0f, 0.5f, "#ef4444", 0.6f), new Vector3(0, 1.95f, -1.055f), name: "Board Box");
+            V(t, MeshGen.Torus(0.15f, 0.012f, 8, 24), Std("#f97316", 0.6f, 0.3f, "#ea580c", 0.8f), new Vector3(0, 1.82f, -0.9f), Quaternion.Euler(90f, 0, 0), name: "Rim");
+            V(t, MeshGen.Cylinder(0.15f, 0.1f, 0.22f, 12), Trans("#f8fafc", 0.35f), new Vector3(0, 1.71f, -0.9f), name: "Net");
+            var ballM = Std("#ea580c", 0.05f, 0.6f);
+            for (int i = 0; i < 4; i++) V(t, MeshGen.Sphere(0.09f, 12, 8), ballM, new Vector3(-0.3f + i * 0.2f, 0.9f, 0.05f - (i % 2) * 0.1f), name: "Ball");
+            V(t, MeshGen.BoxSingle(1.1f, 0.42f, 0.08f), body, new Vector3(0, 2.7f, -1.1f), name: "Sign Box");
+            V(t, MeshGen.PlaneDouble(1.0f, 0.36f), UnlitMat(hex, (string)b["sign"]), new Vector3(0, 2.7f, -1.055f), Quaternion.Euler(0, 180f, 0), name: "Sign");
+            foreach (float lz in new[] { 0.35f, -0.35f, -0.95f }) { var w = t.TransformPoint(new Vector3(0, 0, lz)); lbObst.Add(new Vector3(w.x, 0.6f, w.z)); }
+            bo.front = t.position + t.forward * 1.1f;
         }
         else {
         // 카운터
@@ -938,6 +963,7 @@ public partial class CraneGame
             if (av.mode == "me" && av.name == lbMeName)
             {
                 bool moving = lbMoveIn.sqrMagnitude > 0.01f;
+                LbMeSit(av, moving, dt);
                 if (moving && cam)
                 {
                     var fwd = cam.transform.forward; fwd.y = 0; fwd = fwd.sqrMagnitude < 1e-4f ? Vector3.forward : fwd.normalized;
@@ -957,6 +983,7 @@ public partial class CraneGame
                 if (lbNearT <= 0f) { lbNearT = 0.12f; UpdateNear(av.root.position); }
                 av.phase += dt * (moving ? (lbRun ? 17f : 11f) : 2.2f);
                 if (av.body) av.body.localPosition = new Vector3(0, moving ? Mathf.Abs(Mathf.Sin(av.phase)) * (lbRun ? 0.09f : 0.06f) : Mathf.Sin(av.phase) * 0.012f, 0);
+                LbSitApply(av);
                 if (av.tag && cam) av.tag.rotation = Quaternion.LookRotation(av.tag.position - cam.transform.position);
                 continue;
             }
@@ -993,10 +1020,11 @@ public partial class CraneGame
             bool playing = av.mode == "play";
             float bob = walking ? Mathf.Abs(Mathf.Sin(av.phase)) * 0.06f : playing ? Mathf.Abs(Mathf.Sin(av.phase * 2.6f)) * 0.03f : Mathf.Sin(av.phase) * 0.012f;
             if (av.body) av.body.localPosition = new Vector3(0, bob, 0);
+            LbSitApply(av);
             if (av.tag && cam) av.tag.rotation = Quaternion.LookRotation(av.tag.position - cam.transform.position);
         }
         foreach (var n in dead) { StopEmote(n); if (lbAvatars.TryGetValue(n, out var a) && a.root) Destroy(a.root.gameObject); lbAvatars.Remove(n); }
-        RoomTick(dt); EmoteTick(dt); CelebrateTick(dt); HockeyTick(dt);
+        RoomTick(dt); EmoteTick(dt); CelebrateTick(dt); HockeyTick(dt); PetTick(dt); XmasTick(dt); LobbyEventsTick(dt); HoopsTick(dt);
     }
 
     /// 내 캐릭터 근처(앞쪽 1.15m)의 기계·부스 → "lobby_near" (바뀔 때만)

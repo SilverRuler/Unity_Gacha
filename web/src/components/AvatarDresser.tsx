@@ -3,7 +3,7 @@ import AvatarPreview3D from './AvatarPreview3D';
 
 /**
  * 👗 치장실 (2026-12-05) — 로비 캐릭터 꾸미기
- *  머리부터 신발까지 + 손에 든 것 + 등 + 어깨 위 피규어(도감에서 얻은 것).
+ *  머리부터 신발까지 + 손에 든 것 + 등 + 따라다니는 펫(도감에서 얻은 것).
  *  저장: POST /api/arcade/look (그 멤버로 인증된 화면 또는 관리자). 로비 3D 캐릭터에 바로 반영된다.
  *  미리보기는 로비와 같은 도형으로 그린 3D — 드래그로 360° 돌려 볼 수 있다.
  */
@@ -36,7 +36,7 @@ const itemLabel = (item: string) => {
 const SKINS = ['#fde3c4', '#f8d5b0', '#eac093', '#d6a274', '#b07a50', '#8d5a3b', '#5c3a24', '#ffe4e6'];
 const PALETTE = ['#0f172a', '#f8fafc', '#94a3b8', '#ef4444', '#f97316', '#facc15', '#84cc16', '#22c55e', '#14b8a6', '#06b6d4', '#3b82f6', '#6366f1', '#8b5cf6', '#d946ef', '#ec4899', '#78350f', '#a16207', '#fda4af'];
 
-/** 도감 칸 → 어깨 위 피규어 모양 */
+/** 도감 칸 → 펫 모양 */
 const FIG_IMG: Record<string, string> = {
   m0: 'fern.png', m1: 'kitagawa_marine_plush.png', m2: 'rem.png', m3: 'frieren.png', m4: 'tayama_plush.png', m5: 'vanica.png', m6: 'lucy.png',
   m7: 'miku_plush.png', m8: 'nezuko.png', m9: 'reze.png', m10: 'sandrone_plush.png', m11: 'sinobu.png', m12: 'makima_plush.png',
@@ -68,7 +68,7 @@ const TABS: { k: string; t: string }[] = [
   { k: 'hand', t: '🧤 손' },
   { k: 'bottom', t: '👖 하의·신발' },
   { k: 'back', t: '🎒 등' },
-  { k: 'pet', t: '🧸 어깨' },
+  { k: 'pet', t: '🐾 펫' },
   { k: 'shop', t: '✨ 특별·상점' },
 ];
 
@@ -380,7 +380,7 @@ export default function AvatarDresser({
                   </>
                 )}
                 {tab === 'pet' && (
-                  <Row label="어깨 위 피규어 — 도감에서 1번 이상 얻은 것만">
+                  <Row label="🐾 따라다니는 펫 — 도감에서 1번 이상 얻은 것만">
                     {owned === null ? (
                       <div className="text-xs text-slate-500">불러오는 중…</div>
                     ) : (
