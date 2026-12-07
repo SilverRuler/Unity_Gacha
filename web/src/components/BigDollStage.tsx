@@ -6,23 +6,24 @@ import { BigDoll3D } from './BigDoll3D';
  * 🧸 란기쿠 인형(대형) — 10.00초 맞추기 (2026-12-06)
  *  - 사람 키만 한 기계 안에 120cm 대형 인형. 가챠권 5장을 넣으면 아래 디지털 숫자가 5.00 → 15.00 → 5.00 으로 계속 오간다.
  *    (12-06 변경: 계기판 눈금은 0~20 그대로, 숫자는 플레이 편의를 위해 5~15 만 오감. 속도는 실제 시간의 2배: 5초에 5→15)
- *  - STOP 을 눌렀을 때 숫자가 정확히 10.00 이면 유리문이 열리고 인형(0.008 SOL)을 가져간다.
+ *  - STOP 을 눌렀을 때 숫자가 9.95 ~ 10.05 면 (12-07 확대: 원래 10.00 만) 유리문이 열리고 인형(0.008 SOL)을 가져간다.
  *  - 실전: /api/gacha/bigdoll 이 시작 시각을 정하고 누른 시각으로 판정 (화면과 같은 식 centsAt).
  *  - 연습실(sandbox): 브라우저에서만 (가챠권 영향 없음).
  */
 const API = '/api/gacha/bigdoll';
-export const BIGDOLL_COST = 5;
+export const BIGDOLL_COST = 1; // 12-06: 5장 → 1장
 export const BIGDOLL_REWARD = 0.008;
 const HALF_MS = 5_000; // 기본값 (기계별 halfMs 는 BIG_DOLLS)
 
 /** 대형 피규어 기계 목록 (12-06: 란기쿠 → 레제 수영복 추가). halfMs = 5.00→15.00 까지 걸리는 시간. 서버 route 의 DOLLS 와 같아야 한다. */
 export type BigDollKey = 'bigdoll' | 'bigreze';
 export const BIG_DOLLS: Record<BigDollKey, { doll: 'rangiku' | 'reze'; name: string; short: string; base: string; halfMs: number; speed: string; channel: number }> = {
-  bigdoll: { doll: 'rangiku', name: '란기쿠 인형(대형)', short: '란기쿠', base: 'rangiku_bigdoll', halfMs: 6_250, speed: '실제 시간의 1.6배 빠르기 · 6.25초에 5→15', channel: 25 },
-  bigreze: { doll: 'reze', name: '레제 수영복 피규어(대형)', short: '레제', base: 'reze_bigdoll', halfMs: 5_000, speed: '실제 시간의 2배 빠르기 · 5초에 5→15', channel: 26 },
+  bigdoll: { doll: 'rangiku', name: '란기쿠 인형(도어락)', short: '란기쿠', base: 'rangiku_bigdoll', halfMs: 6_250, speed: '실제 시간의 1.6배 빠르기 · 6.25초에 5→15', channel: 25 },
+  bigreze: { doll: 'reze', name: '레제 수영복 인형(도어락)', short: '레제', base: 'reze_bigdoll', halfMs: 5_000, speed: '실제 시간의 2배 빠르기 · 5초에 5→15', channel: 26 },
 };
 const LO = 500, SPAN = 1000; // 표시 5.00 ~ 15.00 (0.01 단위)
 const MAX_MS = 60_000;
+const WIN_LO = 995, WIN_HI = 1005; // 12-07: 9.95 ~ 10.05 면 성공 (서버 bigdoll/route.ts 와 같아야 한다)
 
 /** 시작 후 t(ms) 의 표시값(0.01 단위 정수) — 서버와 같은 식 */
 export function centsAt(t: number, halfMs = HALF_MS): number {
@@ -215,7 +216,7 @@ export function BigDollStage({ selectedMember, selectedMemberTickets, sandboxMod
       setPhase('running');
       tone(880, 0.12, 'triangle', 0.05);
       if (d.ticketsByMember)
-        onPlayedRef.current?.({ won: false, winRecord: null, ticketsByMember: d.ticketsByMember, message: d.resumed ? '🧸 진행 중이던 판을 이어서 합니다.' : `🧸 ${D.name} 시작! (가챠권 ${BIGDOLL_COST}장) 정확히 10.00 에서 STOP!` });
+        onPlayedRef.current?.({ won: false, winRecord: null, ticketsByMember: d.ticketsByMember, message: d.resumed ? '🧸 진행 중이던 판을 이어서 합니다.' : `🧸 ${D.name} 시작! (가챠권 ${BIGDOLL_COST}장) 10.00 ± 0.05 에서 STOP!` });
     } catch {
       setPhase('idle');
       setMsg('네트워크 오류');
@@ -250,7 +251,7 @@ export function BigDollStage({ selectedMember, selectedMemberTickets, sandboxMod
     frozen.current = Math.max(0, local);
     tone(1000, 0.05, 'square', 0.05);
     if (sandboxMode) {
-      finish(Math.max(0, local), local === 1000);
+      finish(Math.max(0, local), local >= WIN_LO && local <= WIN_HI);
       return;
     }
     const id = roundRef.current;
@@ -271,7 +272,7 @@ export function BigDollStage({ selectedMember, selectedMemberTickets, sandboxMod
         won: !!d.won,
         winRecord: d.winRecord || null,
         ticketsByMember: d.ticketsByMember || {},
-        message: d.won ? `🧸 정확히 10.00초! 문이 열렸어요 (+${d.rewardAmount} SOL)` : `🧸 ${shown}초 — ${cents >= 0 ? `10.00 까지 ${(Math.abs(cents - 1000) / 100).toFixed(2)}초 차이` : '60초 안에 STOP 을 눌러야 해요'}`,
+        message: d.won ? `🧸 ${shown}초 성공! 문이 열렸어요 (+${d.rewardAmount} SOL)` : `🧸 ${shown}초 — ${cents >= 0 ? `10.00 까지 ${(Math.abs(cents - 1000) / 100).toFixed(2)}초 차이` : '60초 안에 STOP 을 눌러야 해요'}`,
       });
       loadRecent();
     } catch {
@@ -323,7 +324,7 @@ export function BigDollStage({ selectedMember, selectedMemberTickets, sandboxMod
               ))}
             </div>
             <div className="relative text-[11px] sm:text-sm font-black text-white tracking-wider drop-shadow">🧸 BIG DOLL · {D.short}</div>
-            <div className="relative text-[9px] sm:text-[10px] font-bold text-pink-100">정확히 10.00 에서 멈추면 문이 열려요!</div>
+            <div className="relative text-[9px] sm:text-[10px] font-bold text-pink-100">10.00 ± 0.05 에서 멈추면 문이 열려요!</div>
           </div>
           {/* 유리 진열장 */}
           <div className="relative flex-1 mx-3 mt-2 rounded-lg overflow-hidden border-[3px] border-slate-300/60 bg-gradient-to-b from-[#2a1440] to-[#3d0f2e]" style={{ perspective: '900px' }}>
@@ -405,7 +406,7 @@ export function BigDollStage({ selectedMember, selectedMemberTickets, sandboxMod
         <div className="flex flex-col justify-center gap-2 w-[38%] max-w-[260px] min-w-[130px]">
           <div className="rounded-xl bg-slate-900/85 border border-fuchsia-500/40 p-2 text-[10px] sm:text-[11px] text-slate-200 leading-snug">
             <div className="font-black text-fuchsia-200 text-[11px] sm:text-xs mb-0.5">🧸 {D.name}</div>
-            가챠권 <b className="text-amber-300">{BIGDOLL_COST}장</b> · 정확히 <b className="text-rose-300">10.00</b> 이면 <b className="text-emerald-300">{BIGDOLL_REWARD} SOL</b>
+            가챠권 <b className="text-amber-300">{BIGDOLL_COST}장</b> · <b className="text-rose-300">9.95 ~ 10.05</b> 면 <b className="text-emerald-300">{BIGDOLL_REWARD} SOL</b>
             {!sandboxMode && <div className="text-slate-400 mt-0.5">내 가챠권 {selectedMemberTickets}장</div>}
             {sandboxMode && <div className="text-cyan-300 mt-0.5">연습실 (가챠권 사용 안 함)</div>}
           </div>
@@ -437,7 +438,7 @@ export function BigDollStage({ selectedMember, selectedMemberTickets, sandboxMod
             <div className={`rounded-xl border p-2 text-center ${won ? 'bg-amber-400/15 border-amber-300 text-amber-100' : 'bg-slate-900/85 border-slate-600 text-slate-200'}`}>
               {won ? (
                 <>
-                  <div className="text-sm sm:text-base font-black">🎉 정확히 10.00!</div>
+                  <div className="text-sm sm:text-base font-black">🎉 {fmt(result.cents)}초 성공!</div>
                   <div className="text-[11px]">문이 열렸어요 · +{BIGDOLL_REWARD} SOL</div>
                 </>
               ) : (
@@ -456,7 +457,7 @@ export function BigDollStage({ selectedMember, selectedMemberTickets, sandboxMod
               {recent.slice(0, 8).map((r, i) => (
                 <div key={i} className="flex justify-between gap-1 text-[10px] leading-4">
                   <span className="truncate text-slate-300">{r.member}</span>
-                  <span className={`font-mono shrink-0 ${r.won ? 'text-amber-300 font-black' : 'text-slate-500'}`}>{r.won ? '🎉10.00' : r.cents === null || r.cents < 0 ? '시간초과' : fmt(r.cents)}</span>
+                  <span className={`font-mono shrink-0 ${r.won ? 'text-amber-300 font-black' : 'text-slate-500'}`}>{r.won ? `🎉${r.cents !== null && r.cents >= 0 ? fmt(r.cents) : '10.00'}` : r.cents === null || r.cents < 0 ? '시간초과' : fmt(r.cents)}</span>
                 </div>
               ))}
             </div>
@@ -475,7 +476,7 @@ export function BigDollRules({ doll = 'bigdoll' }: { doll?: BigDollKey }) {
         <strong className="text-fuchsia-300">🧸 {D.name} 규칙</strong> · 사람 키만 한 기계 안의 120cm 대형 인형! 가챠권 <strong className="text-amber-300">{BIGDOLL_COST}장</strong>을 넣으면 아래 디지털 숫자가 <strong className="text-white">5.00 → 15.00 → 5.00</strong> 으로 계속 오갑니다 ({D.speed}).
       </p>
       <p>
-        <strong className="text-white">[STOP]</strong>(또는 스페이스바)을 눌렀을 때 숫자가 <strong className="text-rose-300">정확히 10.00</strong> 이면 유리문이 열리고 인형을 가져갑니다 → <strong className="text-emerald-300">{BIGDOLL_REWARD} SOL</strong>. 9.99 나 10.01 은 실패예요. 60초 안에 눌러야 합니다.
+        <strong className="text-white">[STOP]</strong>(또는 스페이스바)을 눌렀을 때 숫자가 <strong className="text-rose-300">9.95 ~ 10.05</strong> 사이면 유리문이 열리고 인형을 가져갑니다 → <strong className="text-emerald-300">{BIGDOLL_REWARD} SOL</strong>. 9.94 나 10.06 은 실패예요. 60초 안에 눌러야 합니다.
       </p>
     </div>
   );

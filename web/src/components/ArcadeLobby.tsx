@@ -22,6 +22,7 @@ import {
   getBoxRewardAmount,
   getMachineCategory,
   isGimmickSlot,
+  isBigCraneSlot,
   isTurntableSlot,
 } from '../constants/gacha';
 import { PRIZE_SPECS } from '../constants/prizes';
@@ -33,6 +34,8 @@ export interface LobbyViewer {
   machineIndex: number | null;
   playing: boolean;
   lobby: boolean;
+  /** 12-07 지금 보고 있는 게임 화면 ('machine' | 'bigdoll' | 'slot' | 'medal' …) */
+  view?: string | null;
 }
 
 interface MachineLite {
@@ -53,6 +56,9 @@ interface Props {
   clientId: string;
   getAdminCreds: () => { adminId: string; adminPw: string };
   onEnter: (key: string) => void;
+  /** 12-07 게임 화면 윗줄에서 마이룸·에어하키·농구슈팅을 눌러 로비로 돌아온 경우: 들어오자마자 그 부스를 연다 */
+  initialBooth?: string | null;
+  onInitialBoothDone?: () => void;
 }
 
 interface LobbyPos { member: string; x: number; z: number; yaw: number; at: number }
@@ -102,7 +108,9 @@ function buildCabinets(): LobbyCabinetSpec[] {
       : (cat as LobbyCabinetSpec['kind']);
     const spec = PRIZE_SPECS[idx];
     const label = GACHA_SLOT_LABELS[idx] || `${idx + 1}번`;
+    const big = isBigCraneSlot(idx); // 12-06 #18 보아 핸콕 · #19 알베도 (대형 뽑기 섹션)
     list.push({
+      ...(big ? { isNew: true } : {}),
       key: String(idx),
       kind,
       row: idx < 9 ? 0 : 1,
@@ -184,8 +192,8 @@ function buildCabinets(): LobbyCabinetSpec[] {
     slot: 9,
     accent: KIND_ACCENT.bigdoll,
     number: 'BIG',
-    title: '란기쿠 인형(대형)',
-    sub: '정확히 10.00초면 0.008 SOL',
+    title: '란기쿠 인형(도어락)',
+    sub: '9.95~10.05초면 0.008 SOL',
     img: '/assets/rangiku_bigdoll.png',
     isNew: true,
   });
@@ -197,8 +205,8 @@ function buildCabinets(): LobbyCabinetSpec[] {
     slot: 10,
     accent: '#818cf8',
     number: 'BIG',
-    title: '레제 수영복 피규어(대형)',
-    sub: '정확히 10.00초면 0.008 SOL',
+    title: '레제 수영복 인형(도어락)',
+    sub: '9.95~10.05초면 0.008 SOL',
     img: '/assets/reze_bigdoll.png',
     isNew: true,
   });
@@ -217,19 +225,54 @@ function buildCabinets(): LobbyCabinetSpec[] {
 }
 
 /** 🆕 신규 기계 표시 */
+const MY_POS_KEY = (m: string) => `aial_lobby_pos:${m}`;
+function loadMyLobbyPos(member: string): { member: string; x: number; z: number; yaw: number } | null {
+  if (!member) return null;
+  try {
+    const v = JSON.parse(localStorage.getItem(MY_POS_KEY(member)) || 'null');
+    if (v && Number.isFinite(v.x) && Number.isFinite(v.z)) return { member, x: v.x, z: v.z, yaw: Number(v.yaw) || 0 };
+  } catch {
+    /* 없음 */
+  }
+  return null;
+}
+let posSaveTimer: ReturnType<typeof setTimeout> | null = null;
+let posSavePending: { member: string; x: number; z: number; yaw: number } | null = null;
+function writeMyLobbyPos() {
+  posSaveTimer = null;
+  const v = posSavePending;
+  posSavePending = null;
+  if (!v) return;
+  try {
+    localStorage.setItem(MY_POS_KEY(v.member), JSON.stringify({ x: Math.round(v.x * 100) / 100, z: Math.round(v.z * 100) / 100, yaw: Math.round(v.yaw) }));
+  } catch {
+    /* 저장 불가 */
+  }
+}
+/** 0.3초에 한 번 · 마지막 값은 반드시 저장 (멈춘 자리) */
+function saveMyLobbyPos(member: string, p: { x: number; z: number; yaw: number }) {
+  posSavePending = { member, x: p.x, z: p.z, yaw: p.yaw };
+  if (!posSaveTimer) posSaveTimer = setTimeout(writeMyLobbyPos, 300);
+}
+if (typeof window !== 'undefined') window.addEventListener('pagehide', writeMyLobbyPos);
+
 function NewBadge() {
   return <span className="ml-1 inline-block align-middle px-1 rounded bg-rose-500 text-white text-[8px] font-black leading-[13px] animate-pulse">NEW</span>;
 }
 
 // 🗂️ 게임판 카테고리 (12-05): 18칸을 한 번에 늘어놓지 않고 종류 6개 → 누르면 그 종류의 기계 목록
-const CAB_GROUPS: { key: string; icon: string; title: string; kinds: LobbyCabinetSpec['kind'][] }[] = [
+const BIG_CRANE_KEYS = ['17', '18']; // 12-06 #18 보아 핸콕 · #19 알베도
+const CAB_GROUPS: { key: string; icon: string; title: string; kinds: LobbyCabinetSpec['kind'][]; keys?: string[]; exclude?: string[] }[] = [
   { key: 'figure', icon: '🗿', title: '피규어 뽑기', kinds: ['figure'] },
-  { key: 'plush', icon: '🧸', title: '인형 뽑기', kinds: ['plush', 'bigdoll'] },
+  { key: 'plush', icon: '🧸', title: '인형 뽑기', kinds: ['plush'], exclude: BIG_CRANE_KEYS },
+  // 12-06: 대형 뽑기 = 도어락 2대(란기쿠 · 레제) + 대형 인형 크레인 2대(#18 보아 핸콕 · #19 알베도)
+  { key: 'big', icon: '🎁', title: '대형 뽑기', kinds: ['bigdoll'], keys: BIG_CRANE_KEYS },
   { key: 'pusher', icon: '🪝', title: '밀판 뽑기', kinds: ['pusher'] },
   { key: 'capsule', icon: '💊', title: '캡슐토이 가챠', kinds: ['capsule'] },
   { key: 'special', icon: '🌀', title: '특수 크레인', kinds: ['turntable', 'gimmick'] },
-  { key: 'medal', icon: '🪙', title: '메달 푸셔', kinds: ['medal'] },
+  // 12-06: 메달 푸셔는 🎰 미니게임 안으로 (NAV_MINIGAMES)
 ];
+const inGroup = (g: (typeof CAB_GROUPS)[number], c: LobbyCabinetSpec) => (g.kinds.includes(c.kind) || !!g.keys?.includes(c.key)) && !g.exclude?.includes(c.key);
 
 function CabinetGroupPicker({
   cabinets,
@@ -253,7 +296,7 @@ function CabinetGroupPicker({
   const [open, setOpen] = useState<string | null>(null);
   const miniOpen = open === 'minigame';
   const miniActive = !!activeKey && NAV_MINIGAMES.some((g) => g.key === activeKey);
-  const groups = CAB_GROUPS.map((g) => ({ ...g, items: cabinets.filter((c) => g.kinds.includes(c.kind)) })).filter((g) => g.items.length);
+  const groups = CAB_GROUPS.map((g) => ({ ...g, items: cabinets.filter((c) => inGroup(g, c)) })).filter((g) => g.items.length);
   const cur = groups.find((g) => g.key === open);
   return (
     <div className="space-y-2">
@@ -337,7 +380,7 @@ function CabinetGroupPicker({
 // 사용자가 직접 펼치기 전까지는 접힌 채로 두고, 새로고침(새 접속)하면 다시 접힘.
 let mobileGridOpenShared = false;
 
-export default function ArcadeLobby({ machines, reservations, viewers, suspendedMachines, allSuspended, medalSuspended = false, serverClockOffset, selectedMember, clientId, getAdminCreds, onEnter }: Props) {
+export default function ArcadeLobby({ machines, reservations, viewers, suspendedMachines, allSuspended, medalSuspended = false, serverClockOffset, selectedMember, clientId, getAdminCreds, onEnter, initialBooth = null, onInitialBoothDone }: Props) {
   const [showOnline, setShowOnline] = useState(false);
   const mountRef = useRef<HTMLDivElement | null>(null);
   const ctrlRef = useRef<LobbyControl | null>(null);
@@ -394,6 +437,9 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
   const looks = useLobbyLooks();
   const [dressOpen, setDressOpen] = useState(false);
   // 🏠 12-05 마이룸
+  // 12-06: 이 기기에 저장된 내 로비 위치 (처음 스폰할 때 한 번만 사용 — 서버 위치는 30초면 사라지고, 로비를 다시 열 때 늦게 도착함)
+  const savedMyPos = useRef<{ member: string; x: number; z: number; yaw: number } | null>(null);
+  if (savedMyPos.current?.member !== selectedMember) savedMyPos.current = loadMyLobbyPos(selectedMember);
   const [room, setRoom] = useState<{ owner: string; collection: RoomCollection; trophies: number } | null>(null);
   const roomRef = useRef(room);
   roomRef.current = room;
@@ -443,6 +489,21 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
     }
     setPanel(b.kind);
   }, []);
+  // 12-07: 게임 화면에서 마이룸·에어하키·농구슈팅 버튼으로 돌아온 경우 — 로비(Unity)가 준비되면 바로 연다
+  const initialBoothDoneRef = useRef(onInitialBoothDone);
+  initialBoothDoneRef.current = onInitialBoothDone;
+  useEffect(() => {
+    if (!initialBooth) return;
+    let tries = 0;
+    const t = setInterval(() => {
+      tries += 1;
+      if (!ctrlRef.current && tries < 40) return;
+      clearInterval(t);
+      openBooth(initialBooth);
+      initialBoothDoneRef.current?.();
+    }, 150);
+    return () => clearInterval(t);
+  }, [initialBooth, openBooth]);
   const interact = useCallback(() => {
     const k = nearRef.current;
     if (roomRef.current || hockeyActiveRef.current || hoopsActiveRef.current) return;
@@ -515,7 +576,11 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
     movePending.current = p;
     flushMove();
     treasureRef.current(p);
+    // 12-06: 내 마지막 로비 위치를 이 기기에 저장 — 게임에서 [로비로 나가기]·다시 접속했을 때 그 자리에서 시작
+    //  (마이룸·하키·농구 중엔 다른 공간이라 저장하지 않음)
+    if (meRef.current && !inOtherSpaceRef.current) saveMyLobbyPos(meRef.current, p);
   };
+  const inOtherSpaceRef = useRef(false);
   const enterRef = useRef<(key: string) => void>(() => {});
   const enteredRef = useRef(false);
   const fallbackRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -851,6 +916,7 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
   }, []);
 
   // ── 기계 상태 / 아바타 배치 계산 ──
+  const lastPlayRef = useRef(new Map<string, { key: string; at: number }>());
   const now = Date.now() + serverClockOffset;
   const info = useMemo(() => {
     const susp = new Set(suspendedMachines);
@@ -871,6 +937,25 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
     for (const [key, v] of Object.entries(byKey)) {
       if (v.player && !placed.has(v.player)) placed.set(v.player, { name: v.player, color: memberColor(v.player), spot: 'play', key });
     }
+    // 12-07: 미니게임(란기쿠·777·메달 등)을 하고 있는 사람은 그 게임 앞에 가만히 서 있게 (예전엔 마지막에 고른 기계의 관전 자리를 오갔다)
+    const sortedViewers = [...viewers].filter((v) => v.member).sort((a, b) => a.member.localeCompare(b.member, 'ko'));
+    for (const vw of sortedViewers) {
+      if (vw.lobby || placed.has(vw.member) || !vw.view || vw.view === 'machine') continue;
+      const v = byKey[vw.view];
+      if (!v) continue;
+      if (!v.player) v.player = vw.member;
+      placed.set(vw.member, { name: vw.member, color: memberColor(vw.member), spot: v.player === vw.member ? 'play' : 'watch', key: vw.view, n: v.player === vw.member ? undefined : v.watchers.push(vw.member) - 1 });
+    }
+    // 연속 가챠 사이 잠깐 잠금이 풀리는 순간에도 기계 앞 자리를 유지 (10초)
+    for (const [name, st] of lastPlayRef.current) {
+      if (now - st.at > 10_000) { lastPlayRef.current.delete(name); continue; }
+      const vw = sortedViewers.find((x) => x.member === name);
+      if (placed.has(name) || !vw || vw.lobby || String(vw.machineIndex) !== st.key) continue;
+      const v = byKey[st.key];
+      if (!v || (v.player && v.player !== name)) continue;
+      placed.set(name, { name, color: memberColor(name), spot: 'play', key: st.key });
+    }
+    for (const a of placed.values()) if (a.spot === 'play' && a.key && /^\d+$/.test(a.key)) lastPlayRef.current.set(a.name, { key: a.key, at: now });
     for (const [key, v] of Object.entries(byKey)) {
       v.queue.forEach((name, n) => {
         if (!placed.has(name)) placed.set(name, { name, color: memberColor(name), spot: 'queue', key, n });
@@ -880,14 +965,14 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
     const posBy = new Map(positions.map((p) => [p.member, p]));
     const inMachine = new Set(viewers.filter((v) => !v.lobby && v.machineIndex !== null && v.machineIndex >= 0).map((v) => v.member));
     if (selectedMember && !placed.has(selectedMember)) {
-      const p = posBy.get(selectedMember);
+      const p = savedMyPos.current?.member === selectedMember ? savedMyPos.current : posBy.get(selectedMember);
       placed.set(selectedMember, { name: selectedMember, color: memberColor(selectedMember), spot: 'me', x: p?.x, z: p?.z, yaw: p?.yaw });
     }
     for (const p of positions) {
       if (placed.has(p.member) || inMachine.has(p.member)) continue;
       placed.set(p.member, { name: p.member, color: memberColor(p.member), spot: 'free', x: p.x, z: p.z, yaw: p.yaw });
     }
-    for (const vw of viewers) {
+    for (const vw of sortedViewers) {
       if (!vw.member || placed.has(vw.member)) continue;
       if (vw.lobby || vw.machineIndex === null || vw.machineIndex < 0 || vw.machineIndex >= GACHA_MACHINE_COUNT) {
         placed.set(vw.member, { name: vw.member, color: memberColor(vw.member), spot: 'plaza' });
@@ -1055,6 +1140,7 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
   hockeyEvtRef.current = hockey.onHockeyEvent;
   hockeyActiveRef.current = Boolean(hockey.game);
   const hoops = useHoops({ ctrlRef, me: selectedMember, clientId, getAdminCreds, notify: setNotice });
+  inOtherSpaceRef.current = !!room || !!hockey.game || !!hoops.game;
   hoopsEvtRef.current = hoops.onEvent;
   hoopsActiveRef.current = Boolean(hoops.game);
   // 대전 수락으로 경기가 시작되면 마이룸은 닫힌다 (Unity 가 방을 치움)
@@ -1639,6 +1725,8 @@ interface NavBarProps {
   /** 플레이 중이라 이동 불가 */
   locked: boolean;
   onPick: (key: ArcadeNavKey) => void;
+  /** 12-07 마이룸·에어하키·농구슈팅 (로비 안에서만 열리는 부스): 로비로 돌아가서 연다 */
+  onLobbyBooth?: (boothKey: string) => void;
 }
 const NAV_MINIGAMES: { key: string; icon: string; title: string; accent: string }[] = [
   { key: 'slot', icon: '🎰', title: '777', accent: '#ef4444' },
@@ -1647,8 +1735,9 @@ const NAV_MINIGAMES: { key: string; icon: string; title: string; accent: string 
   { key: 'roulette', icon: '🎡', title: '룰렛', accent: '#f43f5e' },
   { key: 'holdem', icon: '🃏', title: '얼티밋 홀덤', accent: '#16a34a' },
   { key: 'darts', icon: '🎯', title: '다트', accent: '#f59e0b' },
+  { key: 'medal', icon: '🪙', title: '메달 푸셔', accent: '#eab308' }, // 12-06: 메달 푸셔 → 미니게임 안으로
 ];
-export function ArcadeNavBar({ machines, reservations, viewers, suspendedMachines, allSuspended, medalSuspended = false, serverClockOffset, selectedMember, clientId, getAdminCreds, activeKey, locked, onPick }: NavBarProps) {
+export function ArcadeNavBar({ machines, reservations, viewers, suspendedMachines, allSuspended, medalSuspended = false, serverClockOffset, selectedMember, clientId, getAdminCreds, activeKey, locked, onPick, onLobbyBooth }: NavBarProps) {
   const cabinets = useMemo(buildCabinets, []);
   const [panel, setPanel] = useState<LobbyBoothKind | null>(null);
   const [dressOpen, setDressOpen] = useState(false);
@@ -1743,17 +1832,24 @@ export function ArcadeNavBar({ machines, reservations, viewers, suspendedMachine
           </button>
         ))}
         <DressButton onClick={() => setDressOpen(true)} />
-        {LOBBY_BOOTHS.filter((b) => b.kind !== 'room' && b.kind !== 'hockey' && b.kind !== 'hoops').map((b) => (
-          <button
-            key={b.key}
-            type="button"
-            onClick={() => setPanel(b.kind)}
-            className="shrink-0 px-3 py-1.5 rounded-full border text-[11px] font-black cursor-pointer hover:brightness-125"
-            style={{ borderColor: `${b.accent}99`, background: `${b.accent}22`, color: '#fff' }}
-          >
-            {b.icon} {b.title}
-          </button>
-        ))}
+        {/* 12-07: 로비와 같은 순서 — 마이룸은 치장실 오른쪽, 에어하키·농구슈팅은 맨 끝. 이 셋은 로비 안에서 열리므로 로비로 돌아가서 연다 */}
+        {[...LOBBY_BOOTHS.filter((b) => b.kind === 'room'), ...LOBBY_BOOTHS.filter((b) => b.kind !== 'room')].map((b) => {
+          const inLobbyOnly = b.kind === 'room' || b.kind === 'hockey' || b.kind === 'hoops';
+          if (inLobbyOnly && !onLobbyBooth) return null;
+          return (
+            <button
+              key={b.key}
+              type="button"
+              disabled={inLobbyOnly && locked}
+              title={inLobbyOnly ? '로비로 돌아가서 열어요' : undefined}
+              onClick={() => (inLobbyOnly ? onLobbyBooth?.(b.key) : setPanel(b.kind))}
+              className="shrink-0 px-3 py-1.5 rounded-full border text-[11px] font-black cursor-pointer hover:brightness-125 disabled:opacity-40 disabled:cursor-not-allowed"
+              style={{ borderColor: `${b.accent}99`, background: `${b.accent}22`, color: '#fff' }}
+            >
+              {b.icon} {b.title}
+            </button>
+          );
+        })}
       </div>
       {panel && (
         <ArcadePanel

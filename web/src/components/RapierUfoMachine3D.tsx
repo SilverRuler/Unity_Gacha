@@ -74,6 +74,8 @@ import { isPrizeSpanningRedAndBlueBar } from '@/lib/gachaEffects';
 import { PachinkoBoard, PachinkoBoardHandle, type PachinkoFrame } from '@/components/PachinkoBoard';
 import AdminQuotaReset from './AdminQuotaReset';
 import { MedalPusherStage } from '@/components/MedalPusherStage';
+/** 응원 채널: 기계 0~16 은 번호 그대로, 17~26 은 메달 푸셔·미니게임이 쓰고 있어 12-06 신규 크레인 #18·#19 는 27·28 */
+const machineCheerChannel = (idx: number) => (idx >= 17 ? idx + 10 : idx);
 import { BigDollStage, BigDollRules, BIG_DOLLS, type BigDollKey } from '@/components/BigDollStage';
 import { HoldemRules } from '@/components/HoldemStage';
 import { HoldemHub } from '@/components/HoldemHub';
@@ -123,6 +125,9 @@ interface RapierUfoMachine3DProps {
   onViewChange?: (view: string) => void;
   /** 로비 모드: 점검 안내 화면에 [로비로 돌아가기] */
   onBackToLobby?: () => void;
+  /** 12-07 관리자 [상품 리필] — 리필 + 원위치 정렬 */
+  onAdminRestock?: (target: 'machine' | 'medal') => void;
+  isRestocking?: boolean;
   items: GachaBoxItem[];
   isMyTurn: boolean;
   lockedByOther: string | null;
@@ -889,6 +894,8 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
   stageOverlay,
   onViewChange,
   onBackToLobby,
+  onAdminRestock,
+  isRestocking = false,
   items,
   isMyTurn,
   lockedByOther,
@@ -2124,6 +2131,8 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
   const redBarHalfZRef = useRef<number>(targetRedBarHalfZ);
   const itemsRef = useRef<GachaBoxItem[]>(items);
   const onTurnFinishRef = useRef(onTurnFinish);
+  const sessionProgressRef = useRef(sessionProgress);
+  sessionProgressRef.current = sessionProgress;
   const isMyTurnRef = useRef(isMyTurn);
   const lockedByOtherRef = useRef<string | null>(lockedByOther);
   const machineIndexRef = useRef(machineIndex);
@@ -2437,6 +2446,8 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
     resetClawToHome: () => void;
     prepareTurnStart: (nextItems: GachaBoxItem[]) => void;
     startDescending: () => void;
+    cut?: () => void;
+    setCutHp?: (hp: number) => void;
     stopDescending?: () => void;
     playWinFx?: (rarity: string) => void;
     loadReplayItems?: (list: GachaBoxItem[]) => void;
@@ -2444,6 +2455,65 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
     rebuildPrizesForTuning: () => void;
     updateRedBarSpacing: (halfZ: number) => void;
   } | null>(null);
+
+  // 🔪 12-07 대형 뽑기 줄 끊기: CUT 버튼 하나로 조작 (천장 칼날 바가 자동 왕복)
+  const isCutMachine = Boolean(getMachineProfile(machineIndex).cut);
+  const isCutMachineRef = useRef(isCutMachine);
+  isCutMachineRef.current = isCutMachine;
+  const [cutInfo, setCutInfo] = useState<{ hp: number; max: number; stage: number; left: number; total: number; grade: string; snapped: boolean; inZone: boolean; seq: number } | null>(null);
+  useEffect(() => {
+    const on = (e: Event) => {
+      const d = (e as CustomEvent).detail || {};
+      setCutInfo((cur) => ({
+        hp: Number(d.hp) || 0,
+        max: Number(d.max) || 6,
+        stage: Number(d.stage) || 0,
+        left: Number(d.left) || 0,
+        total: Number(d.total) || 6,
+        grade: String(d.grade || ''),
+        snapped: Boolean(d.snapped),
+        inZone: Boolean(d.inZone),
+        seq: (cur?.seq || 0) + 1,
+      }));
+    };
+    window.addEventListener('aial-crane-cut', on);
+    return () => window.removeEventListener('aial-crane-cut', on);
+  }, []);
+  useEffect(() => setCutInfo(null), [turnKey, machineIndex]);
+  // 🧵 서버 줄 체력 (판이 바뀌어도 이어짐 · 1시간마다 1단계 회복) — 구경 중에도 항상 기계 위에 표시
+  const [rope, setRope] = useState<{ hp: number; stage: number; nextHealAt: number | null } | null>(null);
+  useEffect(() => {
+    setRope(null);
+    if (!isCutMachine) return;
+    let alive = true;
+    const load = () =>
+      fetch('/api/gacha/cutrope', { cache: 'no-store' })
+        .then((r) => r.json())
+        .then((d) => {
+          const v = d?.ropes?.[machineIndex];
+          if (alive && v) setRope({ hp: Number(v.hp) || 0, stage: Number(v.stage) || 0, nextHealAt: v.nextHealAt ?? null });
+        })
+        .catch(() => {});
+    load();
+    const t = setInterval(load, 10_000);
+    const onCut = (e: Event) => {
+      if ((e as CustomEvent).detail?.grade) setTimeout(load, 1500);
+    };
+    window.addEventListener('aial-crane-cut', onCut);
+    return () => {
+      alive = false;
+      clearInterval(t);
+      window.removeEventListener('aial-crane-cut', onCut);
+    };
+  }, [isCutMachine, machineIndex]);
+  useEffect(() => {
+    if (!engineReady || !isCutMachine || sandboxMode || !rope) return;
+    simControlRef.current?.setCutHp?.(rope.hp);
+  }, [engineReady, isCutMachine, sandboxMode, rope]);
+  const handleCut = useCallback(() => {
+    if (phaseRef.current !== 'free_move' || !isCutMachineRef.current) return;
+    simControlRef.current?.cut?.();
+  }, []);
 
   const handlePlushGrab = useCallback(() => {
     if (phaseRef.current !== 'free_move') return;
@@ -2472,7 +2542,9 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
       simControlRef.current?.prepareTurnStart(curItems);
       const isFreeMode = isPlushSlot(machineIndex) || isPusherSlot(machineIndex);
       setCranePhase(isFreeMode ? 'free_move' : 'ready_right');
-      triggerStartPopup(isInitialPoseOnly || isFreeMode);
+      // 12-07 줄 끊기: 연속 가챠는 첫 판에만 start.mp3 (칼날 바도 멈추지 않고 계속 왕복)
+      const cutContinue = isCutMachineRef.current && (sessionProgressRef.current?.current ?? 1) > 1;
+      triggerStartPopup((isInitialPoseOnly || isFreeMode) && !cutContinue);
     } else if (!isMyTurn && phaseRef.current !== 'idle') {
       clearFreeMove();
       setCranePhase('idle');
@@ -3347,7 +3419,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
               // 우측 캡슐 보관 구역 바닥 (X ∈ [-0.39, +1.77])
               { cx: 0.69, cy: PLUSH_FLOOR_Y - 0.06, cz: 0, w: 2.16, h: 0.12, d: 3.76, friction: 0.55 },
               // 좌후방 밀판 하단 고정 선반 (X ∈ [-1.76, -0.44], Z ∈ [-1.88, +0.50], 앞쪽은 WIN 배출구로 개방!)
-              { cx: -1.10, cy: PUSHER_DECK_Y - 0.06, cz: -0.452, w: 1.32, h: 0.12, d: 2.856, friction: 0.22 },
+              { cx: -1.10, cy: PUSHER_DECK_Y - 0.06, cz: -0.7375, w: 1.32, h: 0.12, d: 2.285, friction: 0.22 }, // 12-06 밑판 -20% (뒤 끝 -1.88, 앞 끝 0.405)
             ]
           : [];
         const pusherBarricadeGuards = isPusherMachine
@@ -5433,6 +5505,13 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
         handleStopDescend();
         return;
       }
+      if (phaseRef.current === 'free_move' && isCutMachineRef.current) {
+        if (e.key === ' ' || e.key === 'Enter') {
+          e.preventDefault();
+          handleCut();
+        }
+        return;
+      }
       if (phaseRef.current === 'free_move') {
         if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') {
           e.preventDefault();
@@ -5513,7 +5592,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', clearFreeMove);
     };
-  }, [playTone, setCranePhase, setFreeDir, clearFreeMove, handlePlushGrab, handleStopDescend]);
+  }, [playTone, setCranePhase, setFreeDir, clearFreeMove, handlePlushGrab, handleStopDescend, handleCut]);
 
   const phaseBannerText = (() => {
     if (engineError) return `❌ ${isUnityMachine(machineIndex) ? 'Unity' : 'Rapier3D'} 초기화 오류: ${engineError}`;
@@ -5523,10 +5602,12 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
     const isPlushCur = isPlushSlot(machineIndex);
     switch (phase) {
       case 'idle':
+        if (isCutMachine) return '하단 [가챠 시작]을 누르면 천장 칼날 바가 좌우로 움직여요. 줄을 지나갈 때 CUT!';
         return isPusherCur
           ? '하단 [가챠 시작]을 눌러 포켓몬 캡슐을 집어 밀판 위로 올리세요!'
           : `하단 [가챠 시작]을 눌러 ${isUnityMachine(machineIndex) ? 'Unity' : 'Rapier3D'} UFO 브릿지 크레인을 조작하세요!`;
       case 'free_move':
+        if (isCutMachine) return '🔪 칼날 바가 줄을 지나가는 순간 [CUT] (또는 Space)! 줄이 빨강이 된 뒤 한 번 더 맞히면 끊어져요!';
         return isPusherCur
           ? '🕹️ 상하좌우(↑↓←→)로 우측 캡슐을 조준한 뒤 [가챠] 버튼(또는 Space)으로 밀판 위에 올리세요!'
           : '🕹️ 상하좌우(↑↓←→)로 원하는 인형 위를 조준한 뒤 [가챠] 버튼(또는 Space)을 누르세요!';
@@ -5593,7 +5674,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
           <div className="flex items-center gap-2 min-w-0">
             {showBigDoll ? (
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-fuchsia-500/15 border border-fuchsia-400/50 text-fuchsia-100 text-[11px] font-black shrink-0">
-                🧸 {BIG_DOLLS[bigDollKey].name} <span className="text-slate-300 font-bold hidden sm:inline">· 정확히 10.00초에 STOP</span>
+                🧸 {BIG_DOLLS[bigDollKey].name} <span className="text-slate-300 font-bold hidden sm:inline">· 10.00±0.05초에 STOP</span>
               </span>
             ) : showDarts ? (
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/50 text-amber-100 text-[11px] font-black shrink-0">
@@ -6138,6 +6219,17 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
           />
           {/* 2026-12-04: 메달 푸셔에도 응원 · 로비로 나가기 — 아래쪽 [메달 구매] 버튼을 가리지 않게 그 위로 */}
           <div className="absolute inset-x-0 top-0 bottom-[66px] pointer-events-none z-30 [&_button]:pointer-events-auto">
+        {onAdminRestock && !sandboxMode && (
+            <button
+              type="button"
+              disabled={isRestocking}
+              onClick={() => onAdminRestock('medal')}
+              className="absolute bottom-[96px] right-2.5 z-30 inline-flex items-center gap-1 h-9 px-2.5 rounded-2xl bg-emerald-600/90 hover:bg-emerald-500 border border-emerald-300/60 text-white text-[11px] font-black shadow-lg cursor-pointer disabled:opacity-50"
+              title="관리자: 모자라면 리필, 가득 차 있으면 원위치 정렬"
+            >
+              📦 상품 리필
+            </button>
+          )}
                     {!suspendedMinigames.includes('medal' as any) && <CheerLayer machineIndex={17} member={selectedMember} sandbox={sandboxMode} />}
           {onBackToLobby && (
             <button
@@ -6329,8 +6421,19 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
             overlay={<>
             </>}
           />
+        {onAdminRestock && !sandboxMode && (
+            <button
+              type="button"
+              disabled={isRestocking}
+              onClick={() => onAdminRestock('machine')}
+              className="absolute bottom-[96px] right-2.5 z-30 inline-flex items-center gap-1 h-9 px-2.5 rounded-2xl bg-emerald-600/90 hover:bg-emerald-500 border border-emerald-300/60 text-white text-[11px] font-black shadow-lg cursor-pointer disabled:opacity-50"
+              title="관리자: 모자라면 리필, 가득 차 있으면 원위치 정렬"
+            >
+              📦 상품 리필
+            </button>
+          )}
           {/* 2026-12-04: 캡슐토이에도 응원 · 로비로 나가기 (오른쪽 아래) */}
-          {!isMachineSuspended && <CheerLayer machineIndex={machineIndex} member={selectedMember} sandbox={sandboxMode} />}
+          {!isMachineSuspended && <CheerLayer machineIndex={machineCheerChannel(machineIndex)} member={selectedMember} sandbox={sandboxMode} />}
           {onBackToLobby && (
             <button
               type="button"
@@ -6347,7 +6450,18 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
         <div ref={mountRef} className="w-full h-full" />
 
         {isUnityMachine(machineIndex) && !isMachineSuspended && (
-          <CheerLayer machineIndex={machineIndex} member={selectedMember} sandbox={sandboxMode} />
+          <CheerLayer machineIndex={machineCheerChannel(machineIndex)} member={selectedMember} sandbox={sandboxMode} />
+        )}
+        {onAdminRestock && !sandboxMode && (
+          <button
+            type="button"
+            disabled={isRestocking}
+            onClick={() => onAdminRestock('machine')}
+            className="absolute bottom-[96px] right-2.5 z-30 inline-flex items-center gap-1 h-9 px-2.5 rounded-2xl bg-emerald-600/90 hover:bg-emerald-500 border border-emerald-300/60 text-white text-[11px] font-black shadow-lg cursor-pointer disabled:opacity-50"
+            title="관리자: 모자라면 리필, 가득 차 있으면 원위치 정렬"
+          >
+            📦 상품 리필
+          </button>
         )}
         {/* 로비로 나가기 — 응원 버튼 바로 위 (2026-12-04). 플레이 중에는 onBackToLobby 가 없어 숨김 */}
         {onBackToLobby && (
@@ -6428,6 +6542,28 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
               : '우측뷰 · 정면복귀'}
           </span>
         </button>
+        {isCutMachine && (() => {
+          // 🧵 줄 체력 게이지 (기계 위, 항상 표시) — 내 판 중엔 방금 친 결과를 바로 반영
+          const ROPE = ['#ffffff', '#9ca3af', '#92400e', '#f97316', '#ef4444'];
+          const NAME = ['흰색', '회색', '갈색', '주황', '빨강'];
+          const hp = cutInfo && cutInfo.grade ? (cutInfo.snapped ? 6 : cutInfo.hp) : rope?.hp ?? 0;
+          const stage = Math.max(0, Math.min(4, Math.floor(hp / 1.2)));
+          const mins = rope?.nextHealAt && !(cutInfo && cutInfo.grade) ? Math.max(1, Math.ceil((rope.nextHealAt - Date.now()) / 60_000)) : null;
+          return (
+            <div className="absolute top-11 left-2.5 z-20 w-[min(260px,60%)] rounded-xl bg-slate-950/80 border border-slate-600/80 px-2.5 py-1.5 backdrop-blur-sm pointer-events-none">
+              <div className="flex items-center justify-between text-[10px] sm:text-[11px] font-black">
+                <span className="text-slate-200">🧵 줄 상태</span>
+                <span style={{ color: ROPE[stage] }}>{hp >= 6 ? '끊김!' : NAME[stage]}{stage === 4 && hp < 6 ? ' · 한 번만 더!' : ''}</span>
+              </div>
+              <div className="mt-1 grid grid-cols-5 gap-0.5">
+                {ROPE.map((c, i) => (
+                  <div key={i} className="h-2 rounded-sm border border-slate-700" style={{ background: i <= stage ? c : '#1e293b' }} />
+                ))}
+              </div>
+              {mins !== null && <div className="mt-0.5 text-[9px] sm:text-[10px] text-slate-400">⏳ {mins}분 뒤 1단계 회복</div>}
+            </div>
+          );
+        })()}
 
         <div className="absolute top-2 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5">
           {!isCraneLockedToFront && (
@@ -7195,6 +7331,68 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
               )}
             </div>
           )}
+          </div>
+        ) : isCutMachine ? (
+          <div className="flex flex-col items-center justify-center gap-2 max-w-xl mx-auto select-none">
+            {/* 줄 체력: 흰 → 회색 → 갈색 → 주황 → 빨강 */}
+            {(() => {
+              const ROPE = ['#ffffff', '#9ca3af', '#92400e', '#f97316', '#ef4444'];
+              const ROPE_NAME = ['흰색', '회색', '갈색', '주황', '빨강'];
+              const ci = cutInfo;
+              const stage = ci ? ci.stage : 0;
+              const ratio = ci ? Math.min(1, ci.hp / (ci.max || 6)) : 0;
+              const grade = ci?.grade;
+              return (
+                <div className="w-full max-w-sm">
+                  <div className="flex items-center justify-between text-[11px] font-black mb-1">
+                    <span className="text-slate-300">
+                      🧵 줄 상태 <span style={{ color: ROPE[stage] }}>● {ci?.snapped ? '끊김!' : ROPE_NAME[stage]}</span>
+                    </span>
+                    <span className="text-amber-300">🔪 남은 CUT {ci ? ci.left : '-'} / {ci ? ci.total : '-'}</span>
+                  </div>
+                  <div className="h-3 rounded-full bg-slate-800 border border-slate-600 overflow-hidden">
+                    <div className="h-full transition-all duration-200" style={{ width: `${ratio * 100}%`, background: ROPE[stage] }} />
+                  </div>
+                  <div key={ci?.seq || 0} className="h-6 mt-1 text-center text-sm font-black animate-[pulse_0.6s_ease-out_1]">
+                    {ci?.snapped ? (
+                      ci.inZone ? (
+                        <span className="text-emerald-300">✂️ 줄이 끊어졌다! WIN 구역으로 떨어진다!</span>
+                      ) : (
+                        <span className="text-rose-300">✂️ 끊었지만 WIN 구역 밖… 새 줄로 다시 매달려요</span>
+                      )
+                    ) : grade === 'perfect' ? (
+                      <span className="text-yellow-300">✨ PERFECT!</span>
+                    ) : grade === 'good' ? (
+                      <span className="text-emerald-300">👍 GOOD</span>
+                    ) : grade === 'miss' ? (
+                      <span className="text-slate-400">💨 MISS</span>
+                    ) : null}
+                  </div>
+                </div>
+              );
+            })()}
+            <button
+              type="button"
+              data-testid="cut-btn"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                handleCut();
+              }}
+              onContextMenu={(e) => e.preventDefault()}
+              disabled={phase !== 'free_move' || (cutInfo ? cutInfo.left <= 0 || cutInfo.snapped : false)}
+              style={{ touchAction: 'none' }}
+              className={`w-[252px] h-20 rounded-2xl font-black text-2xl flex items-center justify-center gap-2 border-2 transition-all ${
+                phase === 'free_move' && !(cutInfo && (cutInfo.left <= 0 || cutInfo.snapped))
+                  ? 'bg-gradient-to-b from-rose-500 via-red-600 to-red-700 text-white border-rose-200 shadow-xl shadow-red-500/40 hover:brightness-110 active:scale-95 cursor-pointer'
+                  : 'bg-slate-900 text-slate-500 border-slate-800 cursor-not-allowed'
+              }`}
+              title="칼날 바가 줄을 지나가는 순간 CUT (Space)"
+            >
+              🔪 CUT
+            </button>
+            <div className="text-[11px] font-bold text-slate-400">
+              {phase === 'free_move' ? '노란 표식이 줄에 닿는 순간 CUT! (Space) · 한 판에 1번 · 마지막 컷은 레이저가 초록(WIN 구역)일 때!' : '대기 중...'}
+            </div>
           </div>
         ) : isPlushSlot(machineIndex) || isPusherSlot(machineIndex) ? (
           <div className="flex flex-col items-center justify-center gap-1.5 max-w-xl mx-auto">

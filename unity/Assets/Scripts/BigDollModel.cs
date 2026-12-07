@@ -76,6 +76,7 @@ public partial class CraneGame
                 {
                     var m = MeshGen.FromArrays(p["positions"].ToObject<float[]>(), p["uvs"].ToObject<float[]>(), p["indices"].ToObject<int[]>());
                     m.RecalculateNormals();
+                    MeshGen.SanitizeNormals(m);
                     m.RecalculateBounds();
                     return m;
                 }

@@ -211,8 +211,10 @@ function RoulettePanel({ ctx }: { ctx: ArcadeApiCtx }) {
         <div className="rounded-xl bg-slate-950/60 border border-slate-800 p-2.5">
           <div className="font-black text-slate-300 mb-1">최근 당첨</div>
           {(st?.recent || []).slice(0, 4).map((r, i) => (
-            <div key={i} className="truncate">
-              {r.member} · {r.label}
+            <div key={i} className="flex items-baseline justify-between gap-1.5">
+              <span className="truncate">{r.member} · {r.label}</span>
+              {/* 12-07: 당첨 날짜·시간 (KST) */}
+              <span className="shrink-0 text-[10px] font-mono text-slate-500">{fmtKstMdHm((r as any).createdAt)}</span>
             </div>
           ))}
           {!st?.recent?.length && <div className="text-slate-500">아직 없어요</div>}
@@ -220,6 +222,14 @@ function RoulettePanel({ ctx }: { ctx: ArcadeApiCtx }) {
       </div>
     </div>
   );
+}
+
+/** 12-07: 12/07 01:23 (KST) */
+function fmtKstMdHm(ts?: number): string {
+  if (!ts) return '';
+  const k = new Date(ts + 9 * 3600 * 1000);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${p(k.getUTCMonth() + 1)}/${p(k.getUTCDate())} ${p(k.getUTCHours())}:${p(k.getUTCMinutes())}`;
 }
 
 // ───────────────────────────── 🪜 사다리타기 ─────────────────────────────

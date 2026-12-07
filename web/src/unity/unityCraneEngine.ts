@@ -47,6 +47,10 @@ export interface UnitySimControl {
   resetClawToHome: () => void;
   prepareTurnStart: (nextItems: GachaBoxItem[]) => void;
   startDescending: () => void;
+  /** 12-07 대형 뽑기 줄 끊기: CUT 버튼 */
+  cut?: () => void;
+  /** 12-07 서버 줄 체력 → Unity (줄 색) */
+  setCutHp?: (hp: number) => void;
   playWinFx: (rarity: string) => void;
   stopDescending: () => void;
   applyLiveTuning: (t: PhysicsTuning) => void;
@@ -774,6 +778,10 @@ export function startUnityCraneEngine(o: UnityEngineOptions): { control: UnitySi
         else if (name === 'limit_up') window.dispatchEvent(new Event('aial-crane-limit-up'));
         break;
       }
+      case 'cut':
+        // 12-07 줄 끊기: 판정·줄 체력 → 화면 HUD (CUT 버튼 위)
+        window.dispatchEvent(new CustomEvent('aial-crane-cut', { detail: data }));
+        break;
       case 'dropped':
         o.setDroppedThisTurn(Number(data?.count) || 1);
         o.triggerFinishWin(typeof data?.rarity === 'string' ? data.rarity : '');
@@ -904,6 +912,8 @@ export function startUnityCraneEngine(o: UnityEngineOptions): { control: UnitySi
       send('JsPrepareTurn', items(nextItems));
     },
     startDescending: () => send('JsStartDescending'),
+    cut: () => send('JsCut', ''),
+    setCutHp: (hp: number) => send('JsCutHp', String(hp)),
     playWinFx: (rarity: string) => send('JsWinFx', rarity || ''),
     loadReplayItems: (list) => {
       lastSpectateFrame = null;

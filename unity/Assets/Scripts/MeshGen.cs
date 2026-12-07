@@ -27,8 +27,23 @@ public static class MeshGen
         m.SetUVs(0, uv);
         m.SetTriangles(tri, 0);
         m.RecalculateNormals();
+        SanitizeNormals(m);
         m.RecalculateBounds();
         return m;
+    }
+
+    /// 12-06: 앞/뒤 면이 맞붙는 가장자리 정점은 법선 합이 0 → 셰이더 normalize 에서 NaN.
+    /// NaN 픽셀이 반사 프로브에 찍히면 캐비닛 전체가 검게 됨 (#18·#19 사고). 0/NaN 법선은 위(+y)로 대체.
+    public static void SanitizeNormals(Mesh m)
+    {
+        var n = m.normals;
+        bool bad = false;
+        for (int i = 0; i < n.Length; i++)
+        {
+            var v = n[i];
+            if (float.IsNaN(v.x) || float.IsNaN(v.y) || float.IsNaN(v.z) || v.sqrMagnitude < 1e-8f) { n[i] = Vector3.up; bad = true; }
+        }
+        if (bad) m.normals = n;
     }
 
     // ---- BoxGeometry (그룹 6개: px, nx, py, ny, pz, nz) ----

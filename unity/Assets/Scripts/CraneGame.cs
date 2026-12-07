@@ -67,6 +67,17 @@ public partial class CraneGame : MonoBehaviour
     bool FourProng => kind != Kind.Figure;
     bool IsPlush => kind == Kind.Plush;
     bool IsPusher => kind == Kind.Pusher;
+    // 12-07 인형 기계별 배출구 (conf "chute": {inX, backZ, wallH}) — 없으면 기본 (안쪽 x -0.56, 뒤 z 0.40, 가드 1.55)
+    bool chuteCustom; float chInX = -0.56f, chBackZ = 0.40f, chWallH = PLUSH_CHUTE_WALL_HEIGHT;
+    float ChuteInX => chInX;
+    float ChuteBackZ => chBackZ;
+    float ChuteWallH => chWallH;
+    float PlushChuteHomeX => chuteCustom ? (-1.78f + chInX) / 2f + 0.02f : PLUSH_CHUTE_HOME_X;
+    float PlushChuteHomeZ => chuteCustom ? (chBackZ + 1.88f) / 2f - 0.08f : PLUSH_CHUTE_HOME_Z;
+    // 12-07 집게 발 수 (4 기본 · 3 삼발이 · 2 양갈래) / 파워 집게 확률
+    int prongs = 4; float strongChance = 0.22f, plushLoose = 0.48f;   // plushLoose: 운반 중 보통 판의 집게 풀림 (rad)
+    // 12-07 경사 피규어(렘·레제): 들어 올린 뒤 앞으로 운반하다가 놓는다. 운반 중 집게가 풀리는 정도
+    float slopeCarryRelax = 0.10f, slopeHold = 0.3f; bool slopeHoldTurn;   // slopeHold: 운반 끝까지 꽉 쥐는 판 확률 (나머지는 운반 시작과 함께 풀림)
     bool pusherPendingDrop;
 
     // 파생값 (Rapier 좌표)
@@ -186,6 +197,16 @@ public partial class CraneGame : MonoBehaviour
         massScale = F(o["massScale"], 1.5f);
         useComOffset = (bool?)o["useComOffset"] ?? true;
         figScripted = (bool?)o["figScripted"] ?? false;
+        chuteCustom = o["chute"] is JObject;
+        chInX = chuteCustom ? F(o["chute"]["inX"], -0.56f) : -0.56f;
+        chBackZ = chuteCustom ? F(o["chute"]["backZ"], 0.40f) : 0.40f;
+        chWallH = chuteCustom ? F(o["chute"]["wallH"], PLUSH_CHUTE_WALL_HEIGHT) : PLUSH_CHUTE_WALL_HEIGHT;
+        prongs = Mathf.Clamp((int?)o["prongs"] ?? 4, 2, 4);
+        strongChance = Mathf.Clamp01(F(o["strongChance"], 0.22f));
+        plushLoose = F(o["plushLoose"], 0.48f);
+        slopeCarryRelax = F(o["slopeCarryRelax"], 0.10f);
+        slopeHold = Mathf.Clamp01(F(o["slopeHold"], 0.3f));
+        ConfigureCut(o);
         figGripRelax = F(o["figGripRelax"], 0.20f);
         figTopBump = F(o["figTopBump"], 1.2f);
         winSignUrl = (string)o["winSign"];
@@ -374,9 +395,9 @@ public partial class CraneGame : MonoBehaviour
             ? (float)Math.Round(PLUSH_FLOOR_Y + armBottomReach + (IsPusher ? 0.03f : 0.045f), 3)
             : (float)Math.Round(CLAW_DROP_Y + (armLengthScale - 1f) * 0.86f, 3);
         effectiveLiftY = FourProng ? 3.36f : CLAW_LIFT_Y;
-        homeX = IsPusher ? PUSHER_DROP_HOME_X : IsPlush ? PLUSH_CHUTE_HOME_X : CLAW_HOME_X;
+        homeX = IsPusher ? PUSHER_DROP_HOME_X : IsPlush ? PlushChuteHomeX : CLAW_HOME_X;
         homeY = FourProng ? effectiveLiftY : CLAW_HOME_Y;
-        homeZ = IsPusher ? PUSHER_DROP_HOME_Z : IsPlush ? PLUSH_CHUTE_HOME_Z : CLAW_HOME_Z;
+        homeZ = IsPusher ? PUSHER_DROP_HOME_Z : IsPlush ? PlushChuteHomeZ : CLAW_HOME_Z;
 
         BuildCabinet();
         BuildCrane();
@@ -536,6 +557,8 @@ public partial class CraneGame : MonoBehaviour
             float lookY = 0.98f;
             float baseY = 3.55f * (1f + (scale - 1f) * 0.62f);
             float baseZ = 5.25f * scale;
+            // 12-07 줄 끊기: 천장 칼날 바와 줄이 보이도록 낮고 멀리서, 위쪽을 본다
+            if (CutMode) { lookY = 1.6f; baseY = 2.75f * (1f + (scale - 1f) * 0.62f); baseZ = 6.3f * scale; }
             float tip = Mathf.Clamp(tiptoeDeg, 0f, 45f);
             float dy = baseY - lookY;
             float radius = Mathf.Sqrt(dy * dy + baseZ * baseZ);
@@ -628,11 +651,15 @@ public partial class CraneGame : MonoBehaviour
 
     void BuildPlushStage(Transform phys)
     {
-        var slabs = new[] { (cx: 0.61f, cy: PLUSH_FLOOR_Y - 0.06f, cz: 0f, w: 2.34f, h: 0.12f, d: 3.76f), (cx: -1.17f, cy: PLUSH_FLOOR_Y - 0.06f, cz: -0.74f, w: 1.22f, h: 0.12f, d: 2.28f) };
+        if (CutMode) { BuildCutStage(phys); return; }
+        // 바닥: 오른쪽 큰 판 (배출구 안쪽 x ~ 1.78, 앞뒤 전체) + 왼쪽 뒤 판 (배출구 뒤). 배출구 = x -1.78 ~ ChuteInX, z ChuteBackZ ~ 1.88
+        float ix = ChuteInX, bz = ChuteBackZ, wh = ChuteWallH;
+        float rw = 1.78f - ix + 0.0f, lw = ix + 1.78f, ld = bz + 1.88f;
+        var slabs = new[] { (cx: (ix + 1.78f) / 2f + 0.0f, cy: PLUSH_FLOOR_Y - 0.06f, cz: 0f, w: rw + 0.0f, h: 0.12f, d: 3.76f), (cx: (-1.78f + ix) / 2f, cy: PLUSH_FLOOR_Y - 0.06f, cz: (-1.88f + bz) / 2f, w: lw, h: 0.12f, d: ld) };
         var guards = new[]
         {
-            (cx: -0.56f, cy: PLUSH_FLOOR_Y + PLUSH_CHUTE_WALL_HEIGHT / 2, cz: 1.14f, w: 0.06f, h: PLUSH_CHUTE_WALL_HEIGHT, d: 1.48f),
-            (cx: -1.17f, cy: PLUSH_FLOOR_Y + PLUSH_CHUTE_WALL_HEIGHT / 2, cz: 0.40f, w: 1.22f, h: PLUSH_CHUTE_WALL_HEIGHT, d: 0.06f),
+            (cx: ix, cy: PLUSH_FLOOR_Y + wh / 2, cz: (bz + 1.88f) / 2f, w: 0.06f, h: wh, d: 1.88f - bz),
+            (cx: (-1.78f + ix) / 2f, cy: PLUSH_FLOOR_Y + wh / 2, cz: bz, w: lw, h: wh, d: 0.06f),
         };
         var deck = Std("#1e293b", 0.25f, 0.55f);
         foreach (var s in slabs)
@@ -645,10 +672,10 @@ public partial class CraneGame : MonoBehaviour
         foreach (var g in guards)
         {
             V(stageVis, MeshGen.BoxSingle(g.w, g.h, g.d), glass, new Vector3(g.cx, g.cy, g.cz), name: "Chute Guard");
-            V(stageVis, MeshGen.BoxSingle(g.w + 0.015f, 0.03f, g.d + 0.015f), rim, new Vector3(g.cx, PLUSH_FLOOR_Y + PLUSH_CHUTE_WALL_HEIGHT + 0.005f, g.cz), name: "Rim");
+            V(stageVis, MeshGen.BoxSingle(g.w + 0.015f, 0.03f, g.d + 0.015f), rim, new Vector3(g.cx, PLUSH_FLOOR_Y + wh + 0.005f, g.cz), name: "Rim");
             BoxCol(phys, new Vector3(g.cx, g.cy, g.cz), new Vector3(g.w / 2, g.h / 2, g.d / 2), null, 0.22f, 0, L_STAGE, "Chute Guard");
         }
-        Sign(winSignUrl, new Vector3(PLUSH_CHUTE_HOME_X, -1.42f, PLUSH_CHUTE_HOME_Z), "#064e3b");
+        Sign(winSignUrl, new Vector3(PlushChuteHomeX, -1.42f, PlushChuteHomeZ), "#064e3b");
         BuildTurntable();
     }
 
@@ -673,7 +700,7 @@ public partial class CraneGame : MonoBehaviour
         var slabs = new[]
         {
             (cx: 0.69f, cy: PLUSH_FLOOR_Y - 0.06f, cz: 0f, w: 2.16f, h: 0.12f, d: 3.76f, f: 0.55f),
-            (cx: -1.10f, cy: PUSHER_DECK_Y - 0.06f, cz: -0.452f, w: 1.32f, h: 0.12f, d: 2.856f, f: 0.22f),   // 2026-12-04: 밑판 길이 +20% (뒤 끝 -1.88 고정, 앞 끝 0.50→0.976)
+            (cx: -1.10f, cy: PUSHER_DECK_Y - 0.06f, cz: -0.7375f, w: 1.32f, h: 0.12f, d: 2.285f, f: 0.22f),   // 2026-12-06: 밑판 길이 -20% (뒤 끝 -1.88 고정, 길이 2.856→2.285, 앞 끝 0.976→0.405)
         };
         var pit = Std("#1e293b", 0.22f, 0.58f);
         var deckMat = Std("#0f172a", 0.45f, 0.24f, "#0c4a6e", 0.18f);
@@ -778,9 +805,18 @@ public partial class CraneGame : MonoBehaviour
         Hinge(headRb, gimbalRb, new Vector3(0, 0.18f, 0), Vector3.zero, Vector3.forward, 24f, 6.5f, 0f, -0.34f * Mathf.Rad2Deg, 0.34f * Mathf.Rad2Deg);
         BuildHeadVisual();
 
-        CreateArm(-1, false);
-        CreateArm(1, false);
-        if (FourProng) { CreateArm(-1, true); CreateArm(1, true); }
+        if (CutMode) BuildCutHead();
+        else if (FourProng && prongs == 3)
+        {
+            // 삼발이: 120° 간격 (앞쪽 하나 + 뒤 양옆 둘)
+            foreach (var yaw in new[] { 90f, 210f, 330f }) CreateArm(1, false, yaw);
+        }
+        else
+        {
+            CreateArm(-1, false);
+            CreateArm(1, false);
+            if (FourProng && prongs >= 4) { CreateArm(-1, true); CreateArm(1, true); }
+        }
         clawBuiltAt = Time.time;
     }
 
@@ -791,14 +827,14 @@ public partial class CraneGame : MonoBehaviour
         BuildRealHead(vis);
     }
 
-    void CreateArm(int side, bool zAxis)
+    void CreateArm(int side, bool zAxis, float extraYaw = 0f)
     {
         // Rapier 좌표의 팔 위치 / 앵커
         Vector3 posR = zAxis ? new Vector3(homeX, homeY - 0.02f, homeZ + side * armPivotX) : new Vector3(homeX + side * armPivotX, homeY - 0.02f, homeZ);
         Vector3 anchorR = zAxis ? new Vector3(0, -0.02f, side * armPivotX) : new Vector3(side * armPivotX, -0.02f, 0);
         float mass = 0f;
         foreach (var s in segs) mass += s.mass;
-        var yq = ArmYaw;
+        var yq = ArmYaw * Quaternion.Euler(0f, extraYaw, 0f);
         Vector3 homeU = R(new Vector3(homeX, homeY, homeZ));
         Vector3 posU = homeU + yq * (R(posR) - homeU);
         var rb = Body(zAxis ? (side < 0 ? "Arm Back" : "Arm Front") : (side < 0 ? "Arm L" : "Arm R"), posU, mass, 0.25f, 0.45f, L_ARM);
@@ -921,6 +957,7 @@ public partial class CraneGame : MonoBehaviour
         effectTriggeredThisTurn = false; nearNearTriggeredThisTurn = false;
         descendStallTimer = liftTopHoldTimer = carryStopHoldTimer = releaseClearTimer = 0;
         plushStrongGripTurn = false; liftTopBumpApplied = false; carryTraveled = 0; carryAxisStage = "x"; carryAxisPauseTimer = 0;
+        CutResetTurn();
         SetCraneKinematic(false);
         Place(gantryRb, R(homeX, homeY, homeZ));
         Place(carrierRb, R(homeX, homeY + 0.18f, homeZ));
@@ -1172,6 +1209,7 @@ public partial class CraneGame : MonoBehaviour
     void ApplyFreeze()
     {
         if (spectating) return;
+        if (CutMode) { CutApplyFreeze(); return; }
         bool aiming = AimPhases.Contains(phase);
         bool freeze = aiming || (phase == "idle" && kind != Kind.Pusher);
         foreach (var p in prizes.Values)
@@ -1199,6 +1237,9 @@ public partial class CraneGame : MonoBehaviour
     void SetPhase(string p)
     {
         phase = p;
+#if UNITY_EDITOR
+        if (simMode && p.Length > 0) phaseLast += p[0];
+#endif
         if (embedded) Emit("phase", p);
         ApplyFreeze();
     }
@@ -1221,7 +1262,8 @@ public partial class CraneGame : MonoBehaviour
         ResetFreeMove();
         phaseTimer = 0; descendStallTimer = 0;
         lastHeadYForStall = HeadR.y;
-        plushStrongGripTurn = IsPlush && UnityEngine.Random.value < 0.22f;
+        if (CutMode) { CutStartSnip(); return; }
+        plushStrongGripTurn = IsPlush && UnityEngine.Random.value < strongChance;
         liftTopBumpApplied = false; carryTraveled = 0; carryAxisStage = "x"; carryAxisPauseTimer = 0;
         if (plushStrongGripTurn) Effect("strong_grip");
         SetArmTargets(CLAW_OPEN_ANGLE);
@@ -1247,7 +1289,9 @@ public partial class CraneGame : MonoBehaviour
 
         if (spectating || !headRb) return;
         VerifyArmSigns();
+        if (CutMode) CutFixed(dt);
 
+        if (!(CutMode && CutPhase(dt)))
         switch (phase)
         {
             case "free_move":
@@ -1461,6 +1505,14 @@ public partial class CraneGame : MonoBehaviour
                 SetArmTargets(IsPusher ? -0.02f : plushStrongGripTurn ? -0.02f : 0.04f);
                 SetPhase("carrying");
             }
+            else if (IsSlope && Mathf.Abs(homeZ - gantryZ) > 0.05f)
+            {
+                // 12-07 렘·레제(경사): 그 자리에서 놓지 않고, 집은 채로 처음 줄(앞)까지 되돌아온 뒤 놓는다 (x 는 그대로)
+                carryStopHoldTimer = 0; carryTraveled = 0; carryAxisPauseTimer = 0;
+                carryHoldX = gantryX; carryAxisStage = "z";
+                slopeHoldTurn = UnityEngine.Random.value < slopeHold;
+                SetPhase("carrying");
+            }
             else
             {
                 releaseClearTimer = 0;
@@ -1469,13 +1521,17 @@ public partial class CraneGame : MonoBehaviour
         }
     }
 
+    float carryHoldX;
+    float CarryX => !FourProng ? carryHoldX : homeX;
+
     void Carrying(float dt)
     {
         phaseTimer += dt;
         float dRatio = Mathf.Min(1f, carryTraveled / 1.05f);
-        float relaxed = IsPusher ? -0.02f : plushStrongGripTurn ? -0.02f + dRatio * 0.04f : 0.04f + dRatio * 0.48f;
+        float relaxed = !FourProng ? (slopeHoldTurn ? CLAW_CLOSE_TARGET + dRatio * slopeCarryRelax : CLAW_CLOSE_TARGET + Mathf.Min(1f, phaseTimer / 0.35f) * 0.55f)
+            : IsPusher ? -0.02f : plushStrongGripTurn ? -0.02f + dRatio * 0.04f : 0.04f + dRatio * plushLoose;
         bool moving = carryAxisStage == "x" || carryAxisStage == "z";
-        float ripple = moving ? Mathf.Sin(phaseTimer * 28f) * (IsPusher ? 0.005f : plushStrongGripTurn ? 0.008f : 0.052f) : 0f;
+        float ripple = moving ? Mathf.Sin(phaseTimer * 28f) * (!FourProng ? 0.018f : IsPusher ? 0.005f : plushStrongGripTurn ? 0.008f : 0.052f) : 0f;
         targetHeadY = effectiveLiftY + ripple;
         SetArmTargets(relaxed);
 
@@ -1523,7 +1579,7 @@ public partial class CraneGame : MonoBehaviour
         }
         else
         {
-            gantryX = homeX; gantryZ = homeZ; carryStopHoldTimer += dt;
+            gantryX = CarryX; gantryZ = homeZ; carryStopHoldTimer += dt;
         }
 
         if (carryStopHoldTimer >= 0.22f || phaseTimer >= 6.0f)
@@ -1591,7 +1647,10 @@ public partial class CraneGame : MonoBehaviour
         {
             if (!p.rb || wonSet.Contains(p.id)) continue;
             var pp = R(p.rb.position);
-            if (pp.y < DROP_Y_THRESHOLD)
+            // 12-06 대형 인형: 길어서 배출구에 비스듬히 걸칠 수 있음 → 몸 가운데가 바닥 아래로 들어가면 GET
+            bool bigIn = chuteCustom && pp.y < PLUSH_FLOOR_Y - 0.10f && pp.x < ChuteInX && pp.z > ChuteBackZ;
+            // 줄 끊기 기계는 WIN 구역 판정(CutWon)만 — 앞쪽 바닥에 떨어진 건 당첨 아님
+            if ((!CutMode && (pp.y < DROP_Y_THRESHOLD || bigIn)) || CutWon(p, pp))
             {
                 wonSet.Add(p.id);
                 simLastDrop = pp;
@@ -1661,6 +1720,7 @@ public partial class CraneGame : MonoBehaviour
 
         if (spectating && spectateFrame != null) ApplySpectateFrame();
         UpdateDressing();
+        UpdateCut();
 
         // Three 좌표로 비주얼 갱신
         float gx = spectating ? specGX : R(gantryRb.transform.position).x;
@@ -1680,7 +1740,7 @@ public partial class CraneGame : MonoBehaviour
         }
 
         string showPhase = spectating && spectateFrame != null ? ((string)spectateFrame["phase"] ?? "") : phase;
-        bool showAim = AimPhases.Contains(showPhase);
+        bool showAim = AimPhases.Contains(showPhase) && !CutMode;
         if (aimRing) aimRing.gameObject.SetActive(showAim);
         if (aimBeam) aimBeam.gameObject.SetActive(showAim);
         if (showAim) UpdateAimLaser(hp);
@@ -1709,7 +1769,7 @@ public partial class CraneGame : MonoBehaviour
             { baseY = rh.point.y + 0.015f; hit = true; }
             else if (IsPusher)
                 baseY = hpR.x < PUSHER_BARRICADE_X && hpR.z > PUSHER_DECK_FRONT_Z ? -1.38f : hpR.x < PUSHER_BARRICADE_X ? PUSHER_DECK_Y + 0.025f : PLUSH_FLOOR_Y + 0.025f;
-            else baseY = hpR.x < -0.56f && hpR.z > 0.40f ? -1.38f : PLUSH_FLOOR_Y + 0.025f;
+            else baseY = hpR.x < ChuteInX && hpR.z > ChuteBackZ ? -1.38f : PLUSH_FLOOR_Y + 0.025f;
         }
         var c = Hex(hit ? "#facc15" : "#34d399");
         if (aimRingMat) { aimRingMat.color = c; aimRingMat.SetColor("_EmissionColor", c * 2.4f); }
@@ -1742,6 +1802,7 @@ public partial class CraneGame : MonoBehaviour
             o[names[i] + "Pos"] = SV3(arms[i].rb.position);
             o[names[i] + "Quat"] = SQ4(arms[i].rb.rotation);
         }
+        CutLiveFrame(o);
         Emit("live", o);
     }
 

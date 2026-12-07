@@ -32,7 +32,7 @@ public partial class CraneGame
         public Transform root; public Vector3 front, faceDir;   // front: 통로 쪽 앞 지점 (월드), faceDir: 기계가 바라보는 방향
         public Renderer ring, marquee; public Material ringMat, marqueeMat;
         public Transform spinner;
-        public float hover;
+        public float hover, baseScale = 1f;   // 12-06 baseScale: 대형 크레인 1.35
     }
     readonly Dictionary<string, LbCab> lbCabs = new Dictionary<string, LbCab>();
     readonly List<Renderer> lbNeon = new List<Renderer>();
@@ -451,9 +451,11 @@ public partial class CraneGame
         g.transform.SetParent(lobbyRoot, false);
         g.transform.position = new Vector3(x, 0, z);
         g.transform.rotation = Quaternion.Euler(0, placed ? F(c["yaw"], 0f) : row == 0 ? 180f : 0f, 0);   // 로컬 +z = 통로 쪽
-        var cab = new LbCab { key = key, kind = kind, root = g.transform };
+        float sc = Mathf.Clamp(F(c["scale"], 1f), 0.5f, 2f);
+        g.transform.localScale = Vector3.one * sc;
+        var cab = new LbCab { key = key, kind = kind, root = g.transform, baseScale = sc };
         cab.faceDir = g.transform.forward;
-        cab.front = g.transform.position + cab.faceDir * 0.95f;
+        cab.front = g.transform.position + cab.faceDir * 0.95f * sc;
 
         var bc = g.AddComponent<BoxCollider>();
         bc.center = new Vector3(0, 1.35f, 0); bc.size = new Vector3(1.35f, 2.7f, 1.15f); bc.isTrigger = true;
@@ -974,7 +976,7 @@ public partial class CraneGame
                 c.ringMat.color = col;
                 c.ringMat.SetColor("_EmissionColor", col * (pulse + c.hover * 1.5f));
             }
-            if (c.root) c.root.localScale = Vector3.one * (1f + c.hover * 0.035f);
+            if (c.root) c.root.localScale = Vector3.one * c.baseScale * (1f + c.hover * 0.035f);
             if (c.marqueeMat && c.marqueeMat.HasProperty("_EmissionColor") && c.marqueeMat.GetTexture("_EmissionMap"))
                 c.marqueeMat.SetColor("_EmissionColor", Color.white * (c.status == "off" ? 0.35f : 0.9f + c.hover * 0.5f + Mathf.Sin(tm * 2.2f + c.root.position.x) * 0.08f));
             if (c.spinner) c.spinner.localRotation = Quaternion.Euler(0, tm * 25f, 0);

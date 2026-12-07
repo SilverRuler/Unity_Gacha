@@ -5,7 +5,7 @@
  */
 export const LOBBY_HALL = { xMin: -11, xMax: 11, zHalf: 8.2 };
 
-export interface LobbyPlace { x: number; z: number; yaw: number }
+export interface LobbyPlace { x: number; z: number; yaw: number; scale?: number }
 
 const FIGURE_IDX = [0, 2, 3, 5, 6, 8, 9, 11];
 const PLUSH_IDX = [1, 4, 7, 10, 12];
@@ -41,6 +41,10 @@ export function cabinetPlace(key: string): LobbyPlace | null {
     case 'darts': return { x: 8.4, z: -7.55, yaw: 0 };   // 12-06 뒤쪽 벽 (파친코 맞은편)
     case 'bigdoll': return { x: -4.5, z: 7.45, yaw: 180 }; // 🧸 12-06 대형 인형 — 인형뽑기 존 왼쪽 벽
     case 'bigreze': return { x: -5.85, z: 7.45, yaw: 180 }; // 🩱 12-06 레제 수영복(대형) — 란기쿠 바로 옆
+    // 🎁 12-06 대형 인형 크레인 — 인형뽑기 존 오른쪽 뒷벽 (가운데 화분 x 4.5 를 사이에 두고)
+    // 12-06: 대형 기계라 1.35배 크게 (벽에서 조금 앞으로)
+    case '17': return { x: 3.2, z: 7.2, yaw: 180, scale: 1.35 }; // 보아 핸콕(크레인)
+    case '18': return { x: 5.8, z: 7.2, yaw: 180, scale: 1.35 }; // 알베도(크레인)
   }
   return null;
 }

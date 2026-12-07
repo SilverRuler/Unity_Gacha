@@ -13,6 +13,7 @@ using static GachaConfig;
 public partial class CraneGame
 {
     System.Random simRng;
+    string phaseLast = "";
     float SimU(float a, float b) => a + (float)simRng.NextDouble() * (b - a);
     float SimN(float sd) { double u1 = 1 - simRng.NextDouble(), u2 = simRng.NextDouble(); return (float)(System.Math.Sqrt(-2 * System.Math.Log(u1)) * System.Math.Cos(2 * System.Math.PI * u2)) * sd; }
 
@@ -27,15 +28,17 @@ public partial class CraneGame
         simRng = new System.Random(seed);
         UnityEngine.Random.InitState(seed);
         JsConfigure(conf.ToString());
-        var rest = new Vector3(0, (float)item["position"][1], 0);
-        Vector3 pos = rest; Quaternion q = Quaternion.identity;
+        var rest = new Vector3((float)item["position"][0], (float)item["position"][1], (float)item["position"][2]);
+        var restQ = item["quaternion"] is JArray qa && qa.Count == 4 ? new Quaternion((float)qa[0], (float)qa[1], (float)qa[2], (float)qa[3]) : Quaternion.identity;
+        Vector3 pos = rest; Quaternion q = restQ;
         int wins = 0, sinceWin = 0, resets = 0;
         var winAt = new List<int>();
         var dropLog = new List<string>();
+        var turnLog = new List<string>();
         float w = (float)item["w"], d = (float)item["d"];
         for (int t = 0; t < turns; t++)
         {
-            bool initial = Vector3.Distance(pos, rest) < 0.05f && Mathf.Abs(q.w) > 0.9985f;
+            bool initial = Vector3.Distance(pos, rest) < 0.05f && Mathf.Abs(Quaternion.Dot(q, restQ)) > 0.9985f;
             item["position"] = new JArray(pos.x, pos.y, pos.z);
             item["quaternion"] = new JArray(q.x, q.y, q.z, q.w);
             item["isInitial"] = initial;
@@ -63,21 +66,92 @@ public partial class CraneGame
             ResetFreeMove();
             SimStep(70);
             StartDescending();
-            for (int k = 0; k < 120 * 30 && phase != "idle"; k++) SimStep(1);
-
             Prize pr = null; foreach (var p in prizes.Values) pr = p;
+            float maxY = -9f, maxYx = 0f, maxYz = 0f;
+            for (int k = 0; k < 120 * 30 && phase != "idle"; k++)
+            {
+                SimStep(1);
+                if (pr != null && pr.rb && pr.rb.position.y > maxY) { maxY = pr.rb.position.y; maxYx = gantryX; maxYz = gantryZ; }
+            }
+            turnLog.Add($"{maxY:F2}@{phaseLast}");
+            phaseLast = "";
+
+            pr = null; foreach (var p in prizes.Values) pr = p;
             sinceWin++;
             bool won = wonSet.Count > 0;
-            if (won) { dropLog.Add($"{simLastDrop.x:F2},{simLastDrop.z:F2}|{pos.x:F2},{pos.z:F2}"); wins++; winAt.Add(sinceWin); sinceWin = 0; pos = rest; q = Quaternion.identity; }
+            if (won) { dropLog.Add($"{simLastDrop.x:F2},{simLastDrop.z:F2}|{pos.x:F2},{pos.z:F2}"); wins++; winAt.Add(sinceWin); sinceWin = 0; pos = rest; q = restQ; }
             else if (pr != null && pr.rb)
             {
                 var sp = ToServerPos(pr.rb.position); var sq = ToServerQuat(pr.rb.rotation.normalized);
                 pos = new Vector3(sp[0], sp[1], sp[2]); q = new Quaternion(sq[0], sq[1], sq[2], sq[3]);
-                if (resetEvery > 0 && sinceWin >= resetEvery) { resets++; sinceWin = 0; pos = rest; q = Quaternion.identity; }
+                if (resetEvery > 0 && sinceWin >= resetEvery) { resets++; sinceWin = 0; pos = rest; q = restQ; }
             }
         }
         var wa = new JArray(); foreach (var x in winAt) wa.Add(x);
-        return new JObject { ["turns"] = turns, ["wins"] = wins, ["resets"] = resets, ["playsPerWin"] = wins > 0 ? (float)turns / wins : -1f, ["winAt"] = wa, ["drops"] = new JArray(dropLog.ToArray()) };
+        return new JObject { ["turns"] = turns, ["wins"] = wins, ["resets"] = resets, ["playsPerWin"] = wins > 0 ? (float)turns / wins : -1f, ["winAt"] = wa, ["drops"] = new JArray(dropLog.ToArray()), ["turnLog"] = new JArray(turnLog.ToArray()) };
+    }
+
+    /// 에디터 전용: 기계를 세우고 정면 카메라 화면을 PNG 로 (텍스처·인형 메시는 파일에서 바로 읽음)
+    public static void SimShot(string cfgJson)
+    {
+        var cfg = JObject.Parse(cfgJson);
+        Physics.simulationMode = SimulationMode.Script;
+        var go = new GameObject("Game");
+        var g = go.AddComponent<CraneGame>();
+        g.Awake();
+        g.simMode = true; g.embedded = false;
+        g.JsConfigure(cfg["conf"].ToString());
+        g.JsSetItems(cfg["items"].ToString());
+        string tex = (string)cfg["texFile"], geo = (string)cfg["geoFile"];
+        Mesh mesh = null;
+        if (!string.IsNullOrEmpty(geo))
+        {
+            var o = JObject.Parse(System.IO.File.ReadAllText(geo));
+            mesh = MeshGen.FromArrays(o["positions"].ToObject<float[]>(), o["uvs"].ToObject<float[]>(), o["indices"].ToObject<int[]>());
+        }
+        Texture2D t2 = null;
+        if (!string.IsNullOrEmpty(tex)) { t2 = new Texture2D(2, 2); t2.LoadImage(System.IO.File.ReadAllBytes(tex)); }
+        foreach (var p in g.prizes.Values)
+        {
+            if (!p.plushFilter) continue;
+            if (mesh) p.plushFilter.sharedMesh = mesh;
+            var r = p.plushFilter.GetComponent<MeshRenderer>();
+            if (t2 && r) r.sharedMaterial.mainTexture = t2;
+        }
+        g.SimStep((int?)cfg["steps"] ?? 90);
+        if ((bool?)cfg["cutTest"] ?? false)
+        {
+            // 컷 바 테스트: 바와 줄의 거리가 offset 이하가 되는 순간마다 CUT (cutCuts 번)
+            float off = (float?)cfg["cutOffset"] ?? 0f;
+            string zoneWant = (string)cfg["cutZone"] ?? "";
+            g.cutHpServer = (float?)cfg["startHp"] ?? 0f; g.CutResetTurn();
+            g.phase = "free_move";
+            for (int i = 0; i < 120 * 45 && g.phase == "free_move"; i++)
+            {
+                g.SimStep(1);
+                float dx = Mathf.Abs(g.cutBarX - g.CutRopeXZ(g.cutClock).x);
+                bool zoneOk = true;
+                if (zoneWant != "") { foreach (var pz in g.prizes.Values) if (pz.rb) { var cz = R(pz.rb.position); bool inz = cz.z < CUT_ZONE_Z; zoneOk = zoneWant == "in" ? inz : !inz; } }
+                if (zoneOk && dx <= off + 0.005f && dx >= off - 0.03f) g.JsCut("");
+            }
+            for (int i = 0; i < 120 * 6 && g.phase != "idle"; i++) g.SimStep(1);
+            float y = 0; foreach (var p in g.prizes.Values) if (p.rb) y = p.rb.position.y;
+            Debug.Log($"[CUTTEST] zone={zoneWant} inZone={g.cutInZone} off={off} cutDone={g.cutDone} won={g.wonSet.Count} dollY={y:F2} phase={g.phase}");
+        }
+        foreach (var view in new[] { "front", "top" })
+        {
+            g.camView = view;
+            g.ApplyCamera(true);
+            var rt = new RenderTexture(1280, 720, 24);
+            g.cam.targetTexture = rt; g.cam.aspect = 1280f / 720f;
+            g.cam.Render();
+            RenderTexture.active = rt;
+            var img = new Texture2D(1280, 720, TextureFormat.RGB24, false);
+            img.ReadPixels(new Rect(0, 0, 1280, 720), 0, 0); img.Apply();
+            System.IO.File.WriteAllBytes(((string)cfg["out"]).Replace(".png", "_" + view + ".png"), img.EncodeToPNG());
+            RenderTexture.active = null; g.cam.targetTexture = null;
+        }
+        Object.DestroyImmediate(go);
     }
 
     public static string SimRunAll(string cfgJson)

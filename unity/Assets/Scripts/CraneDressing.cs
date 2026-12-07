@@ -173,8 +173,8 @@ public partial class CraneGame
         probeFrames = 3;
     }
 
-    float IsFigureChuteX() => IsPusher ? PUSHER_CHUTE_CENTER_X : IsPlush ? PLUSH_CHUTE_HOME_X : 0f;
-    float IsFigureChuteZ() => IsPusher ? PUSHER_CHUTE_CENTER_Z : IsPlush ? PLUSH_CHUTE_HOME_Z : 0f;
+    float IsFigureChuteX() => IsPusher ? PUSHER_CHUTE_CENTER_X : CutMode ? 0f : IsPlush ? PlushChuteHomeX : 0f;
+    float IsFigureChuteZ() => IsPusher ? PUSHER_CHUTE_CENTER_Z : CutMode ? cutRz : IsPlush ? PlushChuteHomeZ : 0f;
 
     Light AddPointLight(Vector3 posU, float intensity, float range)
     {

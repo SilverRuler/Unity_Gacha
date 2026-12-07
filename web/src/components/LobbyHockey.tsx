@@ -157,9 +157,12 @@ export function useHockey({
             if (d?.success) {
               setGame((cur) => (cur && cur.aiId === g.aiId ? { ...cur, reward: d.reward || 0 } : cur));
               if (d.reward) notify(`🏒 AI를 이겼어요! 가챠권 +${d.reward}장`);
+            } else if (sc[0] > sc[1]) {
+              // 12-07: 결과 보고 실패를 조용히 넘기지 않는다 (보상 누락 신고 근거)
+              notify(`⚠️ 결과 저장에 실패했어요${d?.message ? ` (${d.message})` : ''}. 관리자에게 알려주세요.`);
             }
           })
-          .catch(() => {});
+          .catch(() => sc[0] > sc[1] && notify('⚠️ 결과 저장에 실패했어요 (연결 오류). 관리자에게 알려주세요.'));
       }
     },
     [pump, post, notify]

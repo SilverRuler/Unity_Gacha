@@ -144,6 +144,13 @@ export function MedalPusherStage({ selectedMember, selectedMemberTickets, sandbo
     }
   }, [sandboxMode]);
 
+  // 📦 12-07 관리자가 상품 캡슐을 리필·원위치하면 필드를 다시 그린다
+  useEffect(() => {
+    const on = () => void loadState(true);
+    window.addEventListener('aial-medal-admin-refill', on);
+    return () => window.removeEventListener('aial-medal-admin-refill', on);
+  }, [loadState]);
+
   // 🛠️ 관리자가 이 멤버의 하루 제한을 초기화하면 구매 한도 표시를 바로 갱신
   useEffect(() => {
     const onReset = (e: Event) => {

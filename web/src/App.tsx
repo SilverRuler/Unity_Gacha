@@ -45,6 +45,7 @@ import { getDefaultTuningForMachine } from '@/constants/prizes';
 import { GachaMachineState, GachaReservationView, GachaTicketBalance, GachaWinRecord } from '@/types/gacha';
 import { MemberWinStats } from '@/types/meal';
 import { RapierUfoMachine3D, TurnFinishPayload } from '@/components/RapierUfoMachine3D';
+import PersonalLogPanel from '@/components/PersonalLogPanel';
 import ArcadeLobby, { ArcadeNavBar, type LobbyViewer } from '@/components/ArcadeLobby';
 import AllPlaysFeed from '@/components/AllPlaysFeed';
 
@@ -179,6 +180,8 @@ export default function App() {
   };
   const [lobbyViewers, setLobbyViewers] = useState<LobbyViewer[]>([]);
   const [medalOpenNonce, setMedalOpenNonce] = useState(0);
+  const [isLogsOpen, setIsLogsOpen] = useState(false); // 12-07 로그 보기 (기본 접힘)
+  const [pendingLobbyBooth, setPendingLobbyBooth] = useState<string | null>(null); // 12-07 게임 화면 → 로비 부스 바로 열기
   // 다음 순번 예약 대기열 (가챠판별) — /api/gacha/state 폴링으로 갱신
   const [reservations, setReservations] = useState<Record<number, GachaReservationView>>({});
   const [isReserving, setIsReserving] = useState(false);
@@ -246,6 +249,23 @@ export default function App() {
   const activeTurnIdRef = useRef(activeTurnId);
   activeTurnIdRef.current = activeTurnId;
   const [activeTurnKey, setActiveTurnKey] = useState<string | null>(null);
+  // 🧵 12-07 대형 뽑기 줄 끊기: CUT 결과를 서버 줄 체력에 반영 (턴당 1번, 서버가 잠금으로 검증)
+  const cutPostRef = useRef({ member: '', machine: 0 });
+  cutPostRef.current = { member: selectedMember, machine: selectedMachineIndex };
+  useEffect(() => {
+    const on = (e: Event) => {
+      const d = (e as CustomEvent).detail || {};
+      const turnId = activeTurnIdRef.current;
+      if (!d.grade || !turnId) return;
+      fetch('/api/gacha/cutrope', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ machineIndex: cutPostRef.current.machine, turnId, member: cutPostRef.current.member, cid: CLIENT_ID, grade: d.grade }),
+      }).catch(() => {});
+    };
+    window.addEventListener('aial-crane-cut', on);
+    return () => window.removeEventListener('aial-crane-cut', on);
+  }, []);
   const [pendingNextTurnKey, setPendingNextTurnKey] = useState<string | null>(null);
   const [sessionProgress, setSessionProgress] = useState<{
     current: number;
@@ -386,6 +406,7 @@ export default function App() {
     machineIndex: selectedMachineIndex,
     playing: false,
     lobby: inLobby,
+    view: 'machine',
   });
   useEffect(() => {
     presenceMetaRef.current = {
@@ -393,8 +414,9 @@ export default function App() {
       machineIndex: selectedMachineIndex,
       playing: Boolean(activeTurnId),
       lobby: inLobby,
+      view: gameView, // 12-07: 지금 보고 있는 게임 (로비에서 내 캐릭을 그 게임 앞에 세움)
     };
-  }, [selectedMember, selectedMachineIndex, activeTurnId, inLobby]);
+  }, [selectedMember, selectedMachineIndex, activeTurnId, inLobby, gameView]);
 
   useEffect(() => {
     if (!showAllRecentWins) {
@@ -442,6 +464,7 @@ export default function App() {
         machine: String(meta.machineIndex),
         member: meta.member || '',
         playing: meta.playing ? '1' : '0',
+        view: meta.lobby ? '' : meta.view || 'machine',
         cid: CLIENT_ID,
         lite: '1', // 당첨 기록은 최근 몇 건만 (전체는 /api/gacha/wins 페이지 조회)
       });
@@ -1404,6 +1427,50 @@ export default function App() {
     }
   };
 
+  // 📦 12-07 관리자 [상품 리필] (게임 화면, 로비로 나가기 위): 모자라면 리필(새 상품이 처음 자리에), 가득 차 있으면 원위치 정렬
+  const [isRestocking, setIsRestocking] = useState(false);
+  const handleAdminRestock = async (target: 'machine' | 'medal') => {
+    if (isRestocking) return;
+    const { adminId, adminPw } = getAdminCreds();
+    const headers = { 'Content-Type': 'application/json', 'x-admin-id': adminId, 'x-admin-pw': adminPw };
+    try {
+      setIsRestocking(true);
+      if (target === 'medal') {
+        if (!confirm('메달 푸셔 상품 캡슐 3개를 리필하고 원위치할까요? (메달 더미는 그대로)')) return;
+        const d = await (await fetch('/api/gacha/medal', { method: 'POST', headers, body: JSON.stringify({ action: 'admin_refill', adminId, adminPw }) })).json();
+        setStatusMessage(d.message || (d.success ? '📦 리필 완료' : '리필 실패'));
+        if (d.success) window.dispatchEvent(new Event('aial-medal-admin-refill'));
+        alert(d.message || (d.success ? '리필 완료' : '리필 실패'));
+        return;
+      }
+      const idx = selectedMachineIndex;
+      const label = getMachineLabel(idx);
+      const cur = machine?.items?.length ?? 0;
+      const full = getMachineFullItemCount(idx);
+      const lockMember = machine?.lock?.active ? machine.lock.member : null;
+      const needRefill = cur < full;
+      const what = needRefill ? `리필 (${cur}/${full}개 → ${full}개, 처음 자리에 새로 배치)` : `원위치 정렬 (${cur}/${full}개 가득 참)`;
+      if (!confirm(`[${idx + 1}번] ${label}
+${what} 할까요?${lockMember ? `
+
+⚠️ 지금 ${lockMember}님이 플레이 중이에요. 진행하면 그 판이 끝납니다.` : ''}`)) return;
+      const d = await (
+        await fetch(needRefill ? '/api/gacha/refill' : '/api/gacha/reset', { method: 'POST', headers, body: JSON.stringify({ adminId, adminPw, machineIndex: idx }) })
+      ).json();
+      if (d.success) {
+        if (Array.isArray(d.machines)) setMachines(d.machines);
+        else if (d.machine) updateMachineAt(idx, d.machine);
+        if (!needRefill) setActiveTurnId(null);
+      }
+      setStatusMessage(d.message || (d.success ? '📦 완료' : '실패'));
+      alert(d.message || (d.success ? '완료' : '실패'));
+    } catch {
+      alert('요청 실패 — 잠시 후 다시 시도해 주세요.');
+    } finally {
+      setIsRestocking(false);
+    }
+  };
+
   const handleAdminReset = async () => {
     const currentCount = machine?.items?.length || 0;
     if (currentCount === 0) {
@@ -2007,345 +2074,370 @@ export default function App() {
           </div>
         </section>
 
-        {/* 전체 가챠판 통합 최근 상황 로그 (평소 접기 1건 · 펼치기 시 10건/페이지 페이지네이션) */}
-        {(() => {
-          const LOGS_PAGE_SIZE = 10;
-          const latestAllLog = allRecentLogs[0] || null;
-          const collapsedMessage = latestAllLog?.message || '';
-          const collapsedTs = latestAllLog?.createdAt || null;
+        {/* 📜 12-07 로그 보기 (기본 접힘) — 펼치면 전체 최근 상황 · 기기별 최근 상황 · 개인 상황 */}
+        <div className="rounded-xl bg-slate-900/90 border border-slate-800 overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setIsLogsOpen((v) => !v)}
+            className="w-full px-3 sm:px-4 py-2.5 flex items-center justify-between gap-2 text-xs text-slate-300 hover:bg-slate-800/60 cursor-pointer transition-colors"
+          >
+            <span className="min-w-0 truncate whitespace-nowrap text-left">
+              📜 <strong className="text-amber-200">로그 보기</strong>
+              {/* 모바일에서도 한 줄 (12-07) */}
+              <span className="ml-1.5 text-[9.5px] sm:text-[10px] tracking-tight text-slate-500">전체 최근 상황 · 기기별 최근 상황 · 개인 상황</span>
+            </span>
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-800 border border-slate-700 text-amber-200 text-[10px] font-bold whitespace-nowrap">
+              {isLogsOpen ? '접기' : '펼치기'}
+              {isLogsOpen ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+            </span>
+          </button>
+          {isLogsOpen && (
+            <div className="p-2 sm:p-2.5 pt-0 sm:pt-0 space-y-2">
+          {/* 전체 가챠판 통합 최근 상황 로그 (평소 접기 1건 · 펼치기 시 10건/페이지 페이지네이션) */}
+          {(() => {
+            const LOGS_PAGE_SIZE = 10;
+            const latestAllLog = allRecentLogs[0] || null;
+            const collapsedMessage = latestAllLog?.message || '';
+            const collapsedTs = latestAllLog?.createdAt || null;
 
-          if (!collapsedMessage && allRecentLogs.length === 0) return null;
+            if (!collapsedMessage && allRecentLogs.length === 0) return null;
 
-          const effectiveTotal = Math.max(allTotalLogCount, allRecentLogs.length);
-          const totalPages = Math.max(1, Math.ceil(effectiveTotal / LOGS_PAGE_SIZE));
-          const safePage = Math.min(Math.max(1, allLogsPage), totalPages);
-          const displayed = safePage === 1 ? allRecentLogs.slice(0, LOGS_PAGE_SIZE) : pagedAllLogs;
-          const startIdx = (safePage - 1) * LOGS_PAGE_SIZE;
+            const effectiveTotal = Math.max(allTotalLogCount, allRecentLogs.length);
+            const totalPages = Math.max(1, Math.ceil(effectiveTotal / LOGS_PAGE_SIZE));
+            const safePage = Math.min(Math.max(1, allLogsPage), totalPages);
+            const displayed = safePage === 1 ? allRecentLogs.slice(0, LOGS_PAGE_SIZE) : pagedAllLogs;
+            const startIdx = (safePage - 1) * LOGS_PAGE_SIZE;
 
-          const getPages = (): Array<number | 'ellipsis'> => {
-            if (totalPages <= 5) return Array.from({ length: totalPages }, (_, i) => i + 1);
-            const pages: Array<number | 'ellipsis'> = [1];
-            const ws = Math.max(2, safePage - 1);
-            const we = Math.min(totalPages - 1, safePage + 1);
-            if (ws > 2) pages.push('ellipsis');
-            for (let p = ws; p <= we; p++) pages.push(p);
-            if (we < totalPages - 1) pages.push('ellipsis');
-            pages.push(totalPages);
-            return pages;
-          };
+            const getPages = (): Array<number | 'ellipsis'> => {
+              if (totalPages <= 5) return Array.from({ length: totalPages }, (_, i) => i + 1);
+              const pages: Array<number | 'ellipsis'> = [1];
+              const ws = Math.max(2, safePage - 1);
+              const we = Math.min(totalPages - 1, safePage + 1);
+              if (ws > 2) pages.push('ellipsis');
+              for (let p = ws; p <= we; p++) pages.push(p);
+              if (we < totalPages - 1) pages.push('ellipsis');
+              pages.push(totalPages);
+              return pages;
+            };
 
-          const collapsedTimeText = formatKstShortDateTime(collapsedTs);
+            const collapsedTimeText = formatKstShortDateTime(collapsedTs);
 
-          return (
-            <div className="rounded-xl bg-slate-900/90 border border-amber-500/30 text-xs text-slate-300 overflow-hidden">
-              {!isAllLogsExpanded ? (
-                <div className="px-3 sm:px-4 py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-3">
-                  <div className="min-w-0 w-full sm:flex-1 leading-relaxed break-words">
-                    🌐 <strong className="text-amber-300 whitespace-nowrap">전체 최근 상황:</strong>{' '}
-                    <span>{collapsedMessage}</span>
+            return (
+              <div className="rounded-xl bg-slate-900/90 border border-amber-500/30 text-xs text-slate-300 overflow-hidden">
+                {!isAllLogsExpanded ? (
+                  <div className="px-3 sm:px-4 py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-3">
+                    <div className="min-w-0 w-full sm:flex-1 leading-relaxed break-words">
+                      🌐 <strong className="text-amber-300 whitespace-nowrap">전체 최근 상황:</strong>{' '}
+                      <span>{collapsedMessage}</span>
+                    </div>
+                    <div className="flex items-center justify-end gap-2 shrink-0">
+                      {collapsedTimeText ? (
+                        <span className="text-[10px] text-slate-400 font-mono whitespace-nowrap">
+                          {collapsedTimeText}
+                        </span>
+                      ) : null}
+                      {effectiveTotal > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsAllLogsExpanded(true);
+                            setAllLogsPage(1);
+                          }}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-amber-500/40 text-amber-300 hover:text-amber-200 text-[10px] font-bold cursor-pointer transition-colors whitespace-nowrap"
+                        >
+                          <span>펼치기 ({effectiveTotal})</span>
+                          <ChevronDown className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  <div className="flex items-center justify-end gap-2 shrink-0">
-                    {collapsedTimeText ? (
-                      <span className="text-[10px] text-slate-400 font-mono whitespace-nowrap">
-                        {collapsedTimeText}
-                      </span>
-                    ) : null}
-                    {effectiveTotal > 1 && (
+                ) : (
+                  <div className="p-3 sm:p-3.5 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <div className="flex items-center gap-2">
+                        <span className="font-black text-amber-300">🌐 전체 가챠판 최근 상황 로그</span>
+                        <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-200 text-[10px] font-mono font-bold">
+                          총 {effectiveTotal}건
+                        </span>
+                      </div>
                       <button
                         type="button"
                         onClick={() => {
-                          setIsAllLogsExpanded(true);
+                          setIsAllLogsExpanded(false);
                           setAllLogsPage(1);
                         }}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-amber-500/40 text-amber-300 hover:text-amber-200 text-[10px] font-bold cursor-pointer transition-colors whitespace-nowrap"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white text-[11px] font-bold cursor-pointer transition-colors"
                       >
-                        <span>펼치기 ({effectiveTotal})</span>
-                        <ChevronDown className="w-3 h-3" />
+                        <ChevronUp className="w-3.5 h-3.5" />
+                        <span>접기</span>
                       </button>
-                    )}
-                  </div>
-                </div>
-              ) : (
-                <div className="p-3 sm:p-3.5 space-y-2.5">
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <div className="flex items-center gap-2">
-                      <span className="font-black text-amber-300">🌐 전체 가챠판 최근 상황 로그</span>
-                      <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-200 text-[10px] font-mono font-bold">
-                        총 {effectiveTotal}건
-                      </span>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsAllLogsExpanded(false);
-                        setAllLogsPage(1);
-                      }}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white text-[11px] font-bold cursor-pointer transition-colors"
-                    >
-                      <ChevronUp className="w-3.5 h-3.5" />
-                      <span>접기</span>
-                    </button>
-                  </div>
 
-                  {isLoadingAllLogs ? (
-                    <div className="py-6 flex items-center justify-center gap-2 text-slate-400">
-                      <Loader2 className="w-4 h-4 animate-spin text-amber-400" />
-                      <span>전체 로그를 불러오는 중...</span>
-                    </div>
-                  ) : displayed.length === 0 ? (
-                    <p className="py-3 text-center text-slate-500">기록된 로그가 없습니다.</p>
-                  ) : (
-                    <div className="divide-y divide-slate-800/80 rounded-lg bg-slate-950/70 border border-slate-800/80">
-                      {displayed.map((log, idx) => {
-                        const rowTime = formatKstShortDateTime(log.createdAt);
-                        return (
-                          <div
-                            key={log.id || `all-${safePage}-${idx}`}
-                            className="px-3 py-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 sm:gap-3"
-                          >
-                            <span className="min-w-0 w-full sm:flex-1 text-slate-200 leading-snug break-words">
-                              {log.message}
-                            </span>
-                            {rowTime ? (
-                              <span className="text-[10px] text-slate-400 font-mono whitespace-nowrap shrink-0 self-end sm:self-center">
-                                {rowTime}
-                              </span>
-                            ) : null}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-
-                  <div className="pt-1 flex flex-col sm:flex-row items-center justify-between gap-2">
-                    <span className="text-[10px] text-slate-400 font-mono">
-                      {effectiveTotal > 0
-                        ? `${startIdx + 1}–${Math.min(startIdx + LOGS_PAGE_SIZE, effectiveTotal)} / 총 ${effectiveTotal}건 (${safePage}/${totalPages} 페이지)`
-                        : '0건'}
-                    </span>
-                    {totalPages > 1 && (
-                      <div className="flex items-center gap-1 flex-wrap justify-center">
-                        <button
-                          type="button"
-                          disabled={safePage <= 1 || isLoadingAllLogs}
-                          onClick={() => setAllLogsPage(Math.max(1, safePage - 1))}
-                          className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white disabled:opacity-35 cursor-pointer"
-                        >
-                          <ChevronLeft className="w-3.5 h-3.5" />
-                        </button>
-                        {getPages().map((item, idx) =>
-                          item === 'ellipsis' ? (
-                            <span key={`all-log-ellipsis-${idx}`} className="px-1 text-xs text-slate-500">
-                              …
-                            </span>
-                          ) : (
-                            <button
-                              key={`all-log-page-${item}`}
-                              type="button"
-                              disabled={isLoadingAllLogs}
-                              onClick={() => setAllLogsPage(item)}
-                              className={`min-w-[28px] h-7 px-1.5 rounded-lg border text-[11px] font-mono font-black transition-all cursor-pointer ${
-                                item === safePage
-                                  ? 'bg-amber-500 text-slate-950 border-amber-300 shadow-sm'
-                                  : 'bg-slate-950/80 hover:bg-slate-800 border-slate-800 text-slate-300 hover:text-white'
-                              }`}
+                    {isLoadingAllLogs ? (
+                      <div className="py-6 flex items-center justify-center gap-2 text-slate-400">
+                        <Loader2 className="w-4 h-4 animate-spin text-amber-400" />
+                        <span>전체 로그를 불러오는 중...</span>
+                      </div>
+                    ) : displayed.length === 0 ? (
+                      <p className="py-3 text-center text-slate-500">기록된 로그가 없습니다.</p>
+                    ) : (
+                      <div className="divide-y divide-slate-800/80 rounded-lg bg-slate-950/70 border border-slate-800/80">
+                        {displayed.map((log, idx) => {
+                          const rowTime = formatKstShortDateTime(log.createdAt);
+                          return (
+                            <div
+                              key={log.id || `all-${safePage}-${idx}`}
+                              className="px-3 py-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 sm:gap-3"
                             >
-                              {item}
-                            </button>
-                          )
-                        )}
-                        <button
-                          type="button"
-                          disabled={safePage >= totalPages || isLoadingAllLogs}
-                          onClick={() => setAllLogsPage(Math.min(totalPages, safePage + 1))}
-                          className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white disabled:opacity-35 cursor-pointer"
-                        >
-                          <ChevronRight className="w-3.5 h-3.5" />
-                        </button>
+                              <span className="min-w-0 w-full sm:flex-1 text-slate-200 leading-snug break-words">
+                                {log.message}
+                              </span>
+                              {rowTime ? (
+                                <span className="text-[10px] text-slate-400 font-mono whitespace-nowrap shrink-0 self-end sm:self-center">
+                                  {rowTime}
+                                </span>
+                              ) : null}
+                            </div>
+                          );
+                        })}
                       </div>
                     )}
-                  </div>
-                </div>
-              )}
-            </div>
-          );
-        })()}
 
-        {/* 실시간 상태 알림 (평소 접기 1건 · 펼치기 시 10건/페이지 페이지네이션) */}
-        {(() => {
-          const LOGS_PAGE_SIZE = 10;
-          const latestServerLog = recentLogs[0] || null;
-          const useLocalStatus =
-            Boolean(statusMessage) &&
-            (!latestServerLog || (statusMessageAt || 0) >= (latestServerLog.createdAt || 0));
-          const collapsedMessage = useLocalStatus
-            ? statusMessage
-            : latestServerLog?.message || '';
-          const collapsedTs = useLocalStatus
-            ? statusMessageAt
-            : latestServerLog?.createdAt || null;
-
-          if (!collapsedMessage && recentLogs.length === 0) return null;
-
-          const effectiveTotalLogs = Math.max(totalLogCount, recentLogs.length);
-          const totalLogPages = Math.max(1, Math.ceil(effectiveTotalLogs / LOGS_PAGE_SIZE));
-          const safeLogPage = Math.min(Math.max(1, recentLogsPage), totalLogPages);
-          const displayedLogs =
-            safeLogPage === 1 ? recentLogs.slice(0, LOGS_PAGE_SIZE) : pagedRecentLogs;
-          const logStartIdx = (safeLogPage - 1) * LOGS_PAGE_SIZE;
-
-          const getLogPageNumbers = (): Array<number | 'ellipsis'> => {
-            if (totalLogPages <= 5) {
-              return Array.from({ length: totalLogPages }, (_, i) => i + 1);
-            }
-            const pages: Array<number | 'ellipsis'> = [1];
-            const windowStart = Math.max(2, safeLogPage - 1);
-            const windowEnd = Math.min(totalLogPages - 1, safeLogPage + 1);
-            if (windowStart > 2) pages.push('ellipsis');
-            for (let p = windowStart; p <= windowEnd; p++) pages.push(p);
-            if (windowEnd < totalLogPages - 1) pages.push('ellipsis');
-            pages.push(totalLogPages);
-            return pages;
-          };
-
-          const collapsedTimeText = formatKstShortDateTime(collapsedTs);
-
-          return (
-            <div className="rounded-xl bg-slate-900/90 border border-slate-800 text-xs text-slate-300 overflow-hidden">
-              {!isRecentLogsExpanded ? (
-                <div className="px-3 sm:px-4 py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-3">
-                  <div className="min-w-0 w-full sm:flex-1 leading-relaxed break-words">
-                    📢 <strong className="text-cyan-300 whitespace-nowrap">최근 상황 ({GACHA_SLOT_SHORT_LABELS[selectedMachineIndex]}):</strong>{' '}
-                    <span>{collapsedMessage}</span>
-                  </div>
-                  <div className="flex items-center justify-end gap-2 shrink-0">
-                    {collapsedTimeText ? (
-                      <span className="text-[10px] text-slate-400 font-mono whitespace-nowrap">
-                        {collapsedTimeText}
+                    <div className="pt-1 flex flex-col sm:flex-row items-center justify-between gap-2">
+                      <span className="text-[10px] text-slate-400 font-mono">
+                        {effectiveTotal > 0
+                          ? `${startIdx + 1}–${Math.min(startIdx + LOGS_PAGE_SIZE, effectiveTotal)} / 총 ${effectiveTotal}건 (${safePage}/${totalPages} 페이지)`
+                          : '0건'}
                       </span>
-                    ) : null}
-                    {effectiveTotalLogs > 1 && (
+                      {totalPages > 1 && (
+                        <div className="flex items-center gap-1 flex-wrap justify-center">
+                          <button
+                            type="button"
+                            disabled={safePage <= 1 || isLoadingAllLogs}
+                            onClick={() => setAllLogsPage(Math.max(1, safePage - 1))}
+                            className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white disabled:opacity-35 cursor-pointer"
+                          >
+                            <ChevronLeft className="w-3.5 h-3.5" />
+                          </button>
+                          {getPages().map((item, idx) =>
+                            item === 'ellipsis' ? (
+                              <span key={`all-log-ellipsis-${idx}`} className="px-1 text-xs text-slate-500">
+                                …
+                              </span>
+                            ) : (
+                              <button
+                                key={`all-log-page-${item}`}
+                                type="button"
+                                disabled={isLoadingAllLogs}
+                                onClick={() => setAllLogsPage(item)}
+                                className={`min-w-[28px] h-7 px-1.5 rounded-lg border text-[11px] font-mono font-black transition-all cursor-pointer ${
+                                  item === safePage
+                                    ? 'bg-amber-500 text-slate-950 border-amber-300 shadow-sm'
+                                    : 'bg-slate-950/80 hover:bg-slate-800 border-slate-800 text-slate-300 hover:text-white'
+                                }`}
+                              >
+                                {item}
+                              </button>
+                            )
+                          )}
+                          <button
+                            type="button"
+                            disabled={safePage >= totalPages || isLoadingAllLogs}
+                            onClick={() => setAllLogsPage(Math.min(totalPages, safePage + 1))}
+                            className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white disabled:opacity-35 cursor-pointer"
+                          >
+                            <ChevronRight className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
+          {/* 실시간 상태 알림 (평소 접기 1건 · 펼치기 시 10건/페이지 페이지네이션) */}
+          {(() => {
+            const LOGS_PAGE_SIZE = 10;
+            const latestServerLog = recentLogs[0] || null;
+            const useLocalStatus =
+              Boolean(statusMessage) &&
+              (!latestServerLog || (statusMessageAt || 0) >= (latestServerLog.createdAt || 0));
+            const collapsedMessage = useLocalStatus
+              ? statusMessage
+              : latestServerLog?.message || '';
+            const collapsedTs = useLocalStatus
+              ? statusMessageAt
+              : latestServerLog?.createdAt || null;
+
+            if (!collapsedMessage && recentLogs.length === 0) return null;
+
+            const effectiveTotalLogs = Math.max(totalLogCount, recentLogs.length);
+            const totalLogPages = Math.max(1, Math.ceil(effectiveTotalLogs / LOGS_PAGE_SIZE));
+            const safeLogPage = Math.min(Math.max(1, recentLogsPage), totalLogPages);
+            const displayedLogs =
+              safeLogPage === 1 ? recentLogs.slice(0, LOGS_PAGE_SIZE) : pagedRecentLogs;
+            const logStartIdx = (safeLogPage - 1) * LOGS_PAGE_SIZE;
+
+            const getLogPageNumbers = (): Array<number | 'ellipsis'> => {
+              if (totalLogPages <= 5) {
+                return Array.from({ length: totalLogPages }, (_, i) => i + 1);
+              }
+              const pages: Array<number | 'ellipsis'> = [1];
+              const windowStart = Math.max(2, safeLogPage - 1);
+              const windowEnd = Math.min(totalLogPages - 1, safeLogPage + 1);
+              if (windowStart > 2) pages.push('ellipsis');
+              for (let p = windowStart; p <= windowEnd; p++) pages.push(p);
+              if (windowEnd < totalLogPages - 1) pages.push('ellipsis');
+              pages.push(totalLogPages);
+              return pages;
+            };
+
+            const collapsedTimeText = formatKstShortDateTime(collapsedTs);
+
+            return (
+              <div className="rounded-xl bg-slate-900/90 border border-slate-800 text-xs text-slate-300 overflow-hidden">
+                {!isRecentLogsExpanded ? (
+                  <div className="px-3 sm:px-4 py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-3">
+                    <div className="min-w-0 w-full sm:flex-1 leading-relaxed break-words">
+                      📢 <strong className="text-cyan-300 whitespace-nowrap">최근 상황 ({GACHA_SLOT_SHORT_LABELS[selectedMachineIndex]}):</strong>{' '}
+                      <span>{collapsedMessage}</span>
+                    </div>
+                    <div className="flex items-center justify-end gap-2 shrink-0">
+                      {collapsedTimeText ? (
+                        <span className="text-[10px] text-slate-400 font-mono whitespace-nowrap">
+                          {collapsedTimeText}
+                        </span>
+                      ) : null}
+                      {effectiveTotalLogs > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsRecentLogsExpanded(true);
+                            setRecentLogsPage(1);
+                          }}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-cyan-300 hover:text-cyan-200 text-[10px] font-bold cursor-pointer transition-colors whitespace-nowrap"
+                        >
+                          <span>펼치기 ({effectiveTotalLogs})</span>
+                          <ChevronDown className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="p-3 sm:p-3.5 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <div className="flex items-center gap-2">
+                        <span className="font-black text-cyan-300">📢 최근 상황 로그 ({GACHA_SLOT_SHORT_LABELS[selectedMachineIndex]})</span>
+                        <span className="px-2 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-cyan-200 text-[10px] font-mono font-bold">
+                          총 {effectiveTotalLogs}건
+                        </span>
+                      </div>
                       <button
                         type="button"
                         onClick={() => {
-                          setIsRecentLogsExpanded(true);
+                          setIsRecentLogsExpanded(false);
                           setRecentLogsPage(1);
                         }}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-cyan-300 hover:text-cyan-200 text-[10px] font-bold cursor-pointer transition-colors whitespace-nowrap"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white text-[11px] font-bold cursor-pointer transition-colors"
                       >
-                        <span>펼치기 ({effectiveTotalLogs})</span>
-                        <ChevronDown className="w-3 h-3" />
+                        <ChevronUp className="w-3.5 h-3.5" />
+                        <span>접기</span>
                       </button>
-                    )}
-                  </div>
-                </div>
-              ) : (
-                <div className="p-3 sm:p-3.5 space-y-2.5">
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <div className="flex items-center gap-2">
-                      <span className="font-black text-cyan-300">📢 최근 상황 로그 ({GACHA_SLOT_SHORT_LABELS[selectedMachineIndex]})</span>
-                      <span className="px-2 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-cyan-200 text-[10px] font-mono font-bold">
-                        총 {effectiveTotalLogs}건
-                      </span>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsRecentLogsExpanded(false);
-                        setRecentLogsPage(1);
-                      }}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white text-[11px] font-bold cursor-pointer transition-colors"
-                    >
-                      <ChevronUp className="w-3.5 h-3.5" />
-                      <span>접기</span>
-                    </button>
-                  </div>
 
-                  {isLoadingRecentLogs ? (
-                    <div className="py-6 flex items-center justify-center gap-2 text-slate-400">
-                      <Loader2 className="w-4 h-4 animate-spin text-cyan-400" />
-                      <span>로그를 불러오는 중...</span>
-                    </div>
-                  ) : displayedLogs.length === 0 ? (
-                    <p className="py-3 text-center text-slate-500">기록된 로그가 없습니다.</p>
-                  ) : (
-                    <div className="divide-y divide-slate-800/80 rounded-lg bg-slate-950/70 border border-slate-800/80">
-                      {displayedLogs.map((log, idx) => {
-                        const rowTime = formatKstShortDateTime(log.createdAt);
-                        return (
-                          <div
-                            key={log.id || `${safeLogPage}-${idx}`}
-                            className="px-3 py-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 sm:gap-3"
-                          >
-                            <span className="min-w-0 w-full sm:flex-1 text-slate-200 leading-snug break-words">
-                              {log.message}
-                            </span>
-                            {rowTime ? (
-                              <span className="text-[10px] text-slate-400 font-mono whitespace-nowrap shrink-0 self-end sm:self-center">
-                                {rowTime}
-                              </span>
-                            ) : null}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-
-                  <div className="pt-1 flex flex-col sm:flex-row items-center justify-between gap-2">
-                    <span className="text-[10px] text-slate-400 font-mono">
-                      {effectiveTotalLogs > 0
-                        ? `${logStartIdx + 1}–${Math.min(logStartIdx + LOGS_PAGE_SIZE, effectiveTotalLogs)} / 총 ${effectiveTotalLogs}건 (${safeLogPage}/${totalLogPages} 페이지)`
-                        : '0건'}
-                    </span>
-                    {totalLogPages > 1 && (
-                      <div className="flex items-center gap-1 flex-wrap justify-center">
-                        <button
-                          type="button"
-                          disabled={safeLogPage <= 1 || isLoadingRecentLogs}
-                          onClick={() => setRecentLogsPage(Math.max(1, safeLogPage - 1))}
-                          className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white disabled:opacity-35 cursor-pointer"
-                        >
-                          <ChevronLeft className="w-3.5 h-3.5" />
-                        </button>
-
-                        {getLogPageNumbers().map((item, idx) =>
-                          item === 'ellipsis' ? (
-                            <span key={`log-ellipsis-${idx}`} className="px-1 text-xs text-slate-500">
-                              …
-                            </span>
-                          ) : (
-                            <button
-                              key={`log-page-${item}`}
-                              type="button"
-                              disabled={isLoadingRecentLogs}
-                              onClick={() => setRecentLogsPage(item)}
-                              className={`min-w-[28px] h-7 px-1.5 rounded-lg border text-[11px] font-mono font-black transition-all cursor-pointer ${
-                                item === safeLogPage
-                                  ? 'bg-cyan-500 text-slate-950 border-cyan-300 shadow-sm'
-                                  : 'bg-slate-950/80 hover:bg-slate-800 border-slate-800 text-slate-300 hover:text-white'
-                              }`}
+                    {isLoadingRecentLogs ? (
+                      <div className="py-6 flex items-center justify-center gap-2 text-slate-400">
+                        <Loader2 className="w-4 h-4 animate-spin text-cyan-400" />
+                        <span>로그를 불러오는 중...</span>
+                      </div>
+                    ) : displayedLogs.length === 0 ? (
+                      <p className="py-3 text-center text-slate-500">기록된 로그가 없습니다.</p>
+                    ) : (
+                      <div className="divide-y divide-slate-800/80 rounded-lg bg-slate-950/70 border border-slate-800/80">
+                        {displayedLogs.map((log, idx) => {
+                          const rowTime = formatKstShortDateTime(log.createdAt);
+                          return (
+                            <div
+                              key={log.id || `${safeLogPage}-${idx}`}
+                              className="px-3 py-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 sm:gap-3"
                             >
-                              {item}
-                            </button>
-                          )
-                        )}
-
-                        <button
-                          type="button"
-                          disabled={safeLogPage >= totalLogPages || isLoadingRecentLogs}
-                          onClick={() => setRecentLogsPage(Math.min(totalLogPages, safeLogPage + 1))}
-                          className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white disabled:opacity-35 cursor-pointer"
-                        >
-                          <ChevronRight className="w-3.5 h-3.5" />
-                        </button>
+                              <span className="min-w-0 w-full sm:flex-1 text-slate-200 leading-snug break-words">
+                                {log.message}
+                              </span>
+                              {rowTime ? (
+                                <span className="text-[10px] text-slate-400 font-mono whitespace-nowrap shrink-0 self-end sm:self-center">
+                                  {rowTime}
+                                </span>
+                              ) : null}
+                            </div>
+                          );
+                        })}
                       </div>
                     )}
+
+                    <div className="pt-1 flex flex-col sm:flex-row items-center justify-between gap-2">
+                      <span className="text-[10px] text-slate-400 font-mono">
+                        {effectiveTotalLogs > 0
+                          ? `${logStartIdx + 1}–${Math.min(logStartIdx + LOGS_PAGE_SIZE, effectiveTotalLogs)} / 총 ${effectiveTotalLogs}건 (${safeLogPage}/${totalLogPages} 페이지)`
+                          : '0건'}
+                      </span>
+                      {totalLogPages > 1 && (
+                        <div className="flex items-center gap-1 flex-wrap justify-center">
+                          <button
+                            type="button"
+                            disabled={safeLogPage <= 1 || isLoadingRecentLogs}
+                            onClick={() => setRecentLogsPage(Math.max(1, safeLogPage - 1))}
+                            className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white disabled:opacity-35 cursor-pointer"
+                          >
+                            <ChevronLeft className="w-3.5 h-3.5" />
+                          </button>
+
+                          {getLogPageNumbers().map((item, idx) =>
+                            item === 'ellipsis' ? (
+                              <span key={`log-ellipsis-${idx}`} className="px-1 text-xs text-slate-500">
+                                …
+                              </span>
+                            ) : (
+                              <button
+                                key={`log-page-${item}`}
+                                type="button"
+                                disabled={isLoadingRecentLogs}
+                                onClick={() => setRecentLogsPage(item)}
+                                className={`min-w-[28px] h-7 px-1.5 rounded-lg border text-[11px] font-mono font-black transition-all cursor-pointer ${
+                                  item === safeLogPage
+                                    ? 'bg-cyan-500 text-slate-950 border-cyan-300 shadow-sm'
+                                    : 'bg-slate-950/80 hover:bg-slate-800 border-slate-800 text-slate-300 hover:text-white'
+                                }`}
+                              >
+                                {item}
+                              </button>
+                            )
+                          )}
+
+                          <button
+                            type="button"
+                            disabled={safeLogPage >= totalLogPages || isLoadingRecentLogs}
+                            onClick={() => setRecentLogsPage(Math.min(totalLogPages, safeLogPage + 1))}
+                            className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white disabled:opacity-35 cursor-pointer"
+                          >
+                            <ChevronRight className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   </div>
-                </div>
-              )}
+                )}
+              </div>
+            );
+          })()}
+
+          {/* 👤 12-07 개인 상황: 선택한 닉네임의 로그 전부 (개수 제한 없음) */}
+          <PersonalLogPanel member={selectedMember} />
             </div>
-          );
-        })()}
+          )}
+        </div>
 
         {LOBBY_ENABLED && !inLobby && (
           <ArcadeNavBar
@@ -2361,6 +2453,10 @@ export default function App() {
             getAdminCreds={getAdminCreds}
             activeKey={gameView === 'machine' ? String(selectedMachineIndex) : gameView}
             locked={Boolean(activeTurnId) || isFinishing}
+            onLobbyBooth={(boothKey) => {
+              setPendingLobbyBooth(boothKey);
+              backToLobby();
+            }}
             onPick={(key) => {
               if (/^\d+$/.test(key)) {
                 if (Number(key) !== selectedMachineIndex) handleSelectMachine(Number(key));
@@ -2385,6 +2481,8 @@ export default function App() {
             selectedMember={selectedMember}
             clientId={CLIENT_ID}
             getAdminCreds={getAdminCreds}
+            initialBooth={pendingLobbyBooth}
+            onInitialBoothDone={() => setPendingLobbyBooth(null)}
             onEnter={(key) => {
               if (key === 'medal') {
                 setMedalOpenNonce((n) => n + 1);
@@ -2438,6 +2536,8 @@ export default function App() {
           machineSummaries={machineSummaries}
           isAdmin={isAdmin}
           onAdminRefill={handleAdminRefill}
+          onAdminRestock={isAdmin ? handleAdminRestock : undefined}
+          isRestocking={isRestocking}
           onAdminReset={handleAdminReset}
           isRefilling={isRefilling}
           isResetting={isResetting}

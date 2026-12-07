@@ -13,4 +13,13 @@ public static class CraneSimRunner
         File.WriteAllText(outp, res);
         Physics.simulationMode = SimulationMode.FixedUpdate;
     }
+
+    public static void Shot()
+    {
+        var a = Environment.GetCommandLineArgs();
+        string cfg = null;
+        for (int i = 0; i < a.Length - 1; i++) if (a[i] == "-shotCfg") cfg = a[i + 1];
+        CraneGame.SimShot(File.ReadAllText(cfg));
+        Physics.simulationMode = SimulationMode.FixedUpdate;
+    }
 }
