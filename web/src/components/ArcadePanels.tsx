@@ -581,7 +581,7 @@ function LadderPath({ d, len, color }: { d: string; len: number; color: string }
 // ───────────────────────────── 🎯 식사배틀 예측 ─────────────────────────────
 const PRED_COLORS = ['#ec4899', '#f59e0b', '#22d3ee', '#a78bfa', '#34d399', '#f87171', '#60a5fa', '#facc15', '#fb923c', '#c084fc', '#2dd4bf', '#e879f9'];
 
-/** 예측 현황 그래프: 도넛(후보별 건 가챠권 비율) + 막대(장수 · 인원 · 예상 배당) */
+/** 예측 현황 그래프: 도넛(후보별 건 가챠권 비율) + 막대(장수 · 인원 · 비율) — 12-07: 배당은 고정 ×2 */
 function PredictChart({ round, myChoice }: { round: PredRound; myChoice?: string }) {
   const entries = Object.entries(round.byChoice).sort((a, b) => b[1] - a[1]);
   const total = round.pool || 0;
@@ -614,7 +614,7 @@ function PredictChart({ round, myChoice }: { round: PredRound; myChoice?: string
               <div className="flex items-center gap-1.5">
                 <span className="w-2 h-2 rounded-sm shrink-0" style={{ background: PRED_COLORS[i % PRED_COLORS.length] }} />
                 <span className={`font-bold truncate ${m === myChoice ? 'text-emerald-300' : 'text-slate-100'}`}>{m}{m === myChoice ? ' (내 선택)' : ''}</span>
-                <span className="ml-auto shrink-0 text-slate-400">{v}장{cnt ? ` · ${cnt}명` : ''} · <b className="text-amber-200">x{(total / v).toFixed(1)}</b></span>
+                <span className="ml-auto shrink-0 text-slate-400">{v}장{cnt ? ` · ${cnt}명` : ''} · {pct}%</span>
               </div>
               <div className="mt-0.5 h-1.5 rounded bg-slate-800 overflow-hidden">
                 <div className="h-full rounded transition-all duration-500" style={{ width: `${pct}%`, background: PRED_COLORS[i % PRED_COLORS.length] }} />
@@ -682,8 +682,8 @@ function PredictPanel({ ctx }: { ctx: ArcadeApiCtx }) {
   return (
     <div>
       <div className="text-xs text-slate-400 mb-3">
-        끼니 업로드가 <b className="text-slate-200">시작되기 전</b>까지만 걸 수 있어요 (아침 04:30 · 점심 10:30 · 저녁 16:30 마감). 한 라운드에 1명만, 가챠권 1~{d?.maxBet ?? 3}장.
-        맞히면 건 비율대로 풀을 나눠 가져요 (동점 공동 우승이면 그중 누구를 골랐든 적중). 참가자 1명 · 모두 같은 후보 · 적중자 없음 · 식사 없음이면 전원 환불.
+        끼니 업로드가 <b className="text-slate-200">시작되기 전</b>까지만 걸 수 있어요 (아침 04:30 · 점심 10:30 · 저녁 16:30 마감). 한 라운드에 1명만, 가챠권 1~{d?.maxBet ?? 2}장.
+        <b className="text-amber-200">맞히면 건 장수 ×2</b>를 받고, 틀리면 건 장수를 잃어요 (동점 공동 우승이면 그중 누구를 골랐든 적중). 식사가 없거나 우승자가 정해지지 않으면 전원 환불.
       </div>
       {ctx.member && <div className="mb-2 text-xs">🎟️ 내 가챠권: <b className="text-amber-200">{d?.tickets ?? '-'}장</b></div>}
       {d?.suspended && <Msg text="예측은 점검 중입니다." />}
@@ -709,7 +709,7 @@ function PredictPanel({ ctx }: { ctx: ArcadeApiCtx }) {
                     <option value="">우승 후보 선택</option>
                     {MEMBER_NAMES.map((m) => <option key={m} value={m}>{m}</option>)}
                   </select>
-                  {[1, 2, 3].slice(0, d?.maxBet ?? 3).map((a) => (
+                  {[1, 2, 3].slice(0, d?.maxBet ?? 2).map((a) => (
                     <button key={a} type="button" onClick={() => setSel((p) => ({ ...p, [r.id]: { ...s, amount: a } }))} className={`px-2.5 py-1.5 rounded-lg text-xs font-black border cursor-pointer ${s.amount === a ? 'bg-pink-500/30 border-pink-400 text-pink-100' : 'bg-slate-800 border-slate-700 text-slate-400'}`}>
                       {a}장
                     </button>

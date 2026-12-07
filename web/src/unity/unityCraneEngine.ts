@@ -475,7 +475,7 @@ class MotorSound {
 const motor = new MotorSound();
 
 /** 서버 아이템 + 슬롯 스펙을 Unity 로 보낼 형태로 직렬화 */
-function serializeItems(items: GachaBoxItem[], onFigureTex: (key: string, t: { front: string; side: string }) => void): string {
+export function serializeItems(items: GachaBoxItem[], onFigureTex: (key: string, t: { front: string; side: string }) => void): string {
   return JSON.stringify(
     items.map((it) => {
       const slot = it.slotIndex;

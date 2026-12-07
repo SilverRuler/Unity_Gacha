@@ -134,6 +134,8 @@ public partial class CraneGame : MonoBehaviour
     {
         Application.targetFrameRate = 60;
         Time.fixedDeltaTime = 1f / 120f;
+        // 12-07: 한 프레임에 따라잡는 물리 스텝 상한 (무거운 순간에 화면이 수십 초 멈추지 않고 잠깐 느려지기만)
+        Time.maximumDeltaTime = 1f / 15f;
         Physics.gravity = new Vector3(0, -9.81f, 0);
         Physics.defaultSolverIterations = 12;
         Physics.defaultSolverVelocityIterations = 4;
@@ -1288,6 +1290,7 @@ public partial class CraneGame : MonoBehaviour
         TurntableStep(dt);
 
         if (spectating || !headRb) return;
+        PusherUnstick(dt); // 12-07 밀판 끼임 방지
         VerifyArmSigns();
         if (CutMode) CutFixed(dt);
 

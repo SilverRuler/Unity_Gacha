@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 /**
  * 🎯 다트 카운트업 (2026-12-06)
  *  - 가챠권 1장 = 3발, 하루 5판. 3발 합계로 가챠권 보상.
- *  - 12-06(2차): 손떨림 없음. 다트판이 돌고(초당 45~75°) 중심도 천천히 떠다닌다. 누른(탭한) 자리에 그대로 꽂힌다.
+ *  - 12-07: 손떨림 없음. 다트판은 제자리에 고정되고 판의 내용만 시계방향으로 돈다(초당 22.5~37.5°). 누른(탭한) 자리에 그대로 꽂힌다.
  *  - 실전: /api/gacha/darts 가 판 움직임을 정하고, 던진 시각의 판 위치로 점수를 계산한다.
  *  - 연습실(sandbox): 같은 규칙을 브라우저에서만 (가챠권 영향 없음).
  * 좌표: 보드 반지름(더블 바깥 170mm) = 1, x 오른쪽 · y 위쪽.
@@ -19,9 +19,10 @@ const TIERS: [number, number][] = [
 ];
 /** 판 움직임 — 서버(api/gacha/darts)와 같은 식. t = 판 시작 후 ms */
 export type Spin = { th0: number; w: number; ph: number };
+// 12-07: 판은 제자리에 고정, 판의 내용만 시계방향으로 회전 (속도 50% ↓)
 export function boardAt(sp: Spin, t: number) {
-  const cx = 0.2 * Math.sin((2 * Math.PI * t) / 3400 + sp.ph);
-  const cy = 0.14 * Math.sin((2 * Math.PI * t) / 2600);
+  const cx = 0;
+  const cy = 0;
   const th = ((sp.th0 + (sp.w * t) / 1000) * Math.PI) / 180;
   return { cx, cy, th };
 }
@@ -35,7 +36,7 @@ function toWorld(sp: Spin, t: number, lx: number, ly: number) {
   const c = Math.cos(b.th), s = Math.sin(b.th);
   return { x: b.cx + lx * c + ly * s, y: b.cy - lx * s + ly * c };
 }
-const randSpin = (): Spin => ({ th0: Math.random() * 360, w: (Math.random() < 0.5 ? 1 : -1) * (45 + Math.random() * 30), ph: Math.random() * Math.PI * 2 });
+const randSpin = (): Spin => ({ th0: Math.random() * 360, w: 22.5 + Math.random() * 15, ph: 0 }); // 12-07: 시계방향 · 초당 22.5~37.5°
 const rewardOf = (t: number) => TIERS.find(([th]) => t >= th)?.[1] || 0;
 
 export type DartHit = { x: number; y: number; lx: number; ly: number; t: number; score: number; label: string };
@@ -467,7 +468,7 @@ export function DartsRules() {
         <strong className="text-amber-300">🎯 다트 카운트업 규칙</strong> · 가챠권 1장 = 다트 3발 (하루 5판). 3발 점수를 더해 <strong className="text-white">70점↑ 1장 · 90점↑ 2장 · 110점↑ 3장 · 130점↑ 5장 · 150점↑ 10장</strong>의 가챠권을 받아요.
       </p>
       <p>
-        다트판이 빙글빙글 돌면서 조금씩 떠다녀요. 노리는 곳을 클릭(탭)하면 다트가 그 자리에 그대로 꽂혀요 — 판이 움직이는 순간을 잘 맞추세요! 안쪽 좁은 링은 <strong className="text-white">트리플(×3)</strong>, 바깥 링은 <strong className="text-white">더블(×2)</strong>, 가운데 빨간 불은 <strong className="text-white">50점</strong>, 초록 링은 25점.
+        다트판이 제자리에서 시계방향으로 천천히 돌아요. 노리는 곳을 클릭(탭)하면 다트가 그 자리에 그대로 꽂혀요 — 숫자가 돌아오는 순간을 잘 맞추세요! 안쪽 좁은 링은 <strong className="text-white">트리플(×3)</strong>, 바깥 링은 <strong className="text-white">더블(×2)</strong>, 가운데 빨간 불은 <strong className="text-white">50점</strong>, 초록 링은 25점.
       </p>
     </div>
   );

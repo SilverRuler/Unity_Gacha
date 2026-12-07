@@ -6,13 +6,13 @@ import { BigDoll3D } from './BigDoll3D';
  * 🧸 란기쿠 인형(대형) — 10.00초 맞추기 (2026-12-06)
  *  - 사람 키만 한 기계 안에 120cm 대형 인형. 가챠권 5장을 넣으면 아래 디지털 숫자가 5.00 → 15.00 → 5.00 으로 계속 오간다.
  *    (12-06 변경: 계기판 눈금은 0~20 그대로, 숫자는 플레이 편의를 위해 5~15 만 오감. 속도는 실제 시간의 2배: 5초에 5→15)
- *  - STOP 을 눌렀을 때 숫자가 9.95 ~ 10.05 면 (12-07 확대: 원래 10.00 만) 유리문이 열리고 인형(0.008 SOL)을 가져간다.
+ *  - STOP 을 눌렀을 때 숫자가 9.95 ~ 10.05 면 (12-07 확대: 원래 10.00 만) 유리문이 열리고 인형(0.0008 SOL)을 가져간다.
  *  - 실전: /api/gacha/bigdoll 이 시작 시각을 정하고 누른 시각으로 판정 (화면과 같은 식 centsAt).
  *  - 연습실(sandbox): 브라우저에서만 (가챠권 영향 없음).
  */
 const API = '/api/gacha/bigdoll';
 export const BIGDOLL_COST = 1; // 12-06: 5장 → 1장
-export const BIGDOLL_REWARD = 0.008;
+export const BIGDOLL_REWARD = 0.0008; // 12-07: 0.008 → 1/10 (서버 bigdoll/route.ts REWARD_SOL 과 같아야 한다)
 const HALF_MS = 5_000; // 기본값 (기계별 halfMs 는 BIG_DOLLS)
 
 /** 대형 피규어 기계 목록 (12-06: 란기쿠 → 레제 수영복 추가). halfMs = 5.00→15.00 까지 걸리는 시간. 서버 route 의 DOLLS 와 같아야 한다. */

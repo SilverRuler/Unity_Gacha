@@ -118,7 +118,23 @@ public partial class CraneGame
             var r = p.plushFilter.GetComponent<MeshRenderer>();
             if (t2 && r) r.sharedMaterial.mainTexture = t2;
         }
+        Debug.Log($"[SIMSHOT] prizes={g.prizes.Count} kind={g.kind}");
+        if ((string)cfg["phase"] is string ph0) { g.phase = ph0; g.ApplyFreeze(); }
+        if ((string)cfg["pinId"] is string pinId && g.prizes.TryGetValue(pinId, out var pin))
+        {
+            // 끼임 강제 재현: 올라탄 자리에 계속 붙잡아 두다가, 자동 복구가 옮기면 놓아준다
+            var hold = R(-1.25f, 0.80f, -1.42f);
+            for (int i = 0; i < 400; i++)
+            {
+                pin = g.prizes[pinId];
+                var cur = pin.rb.transform.position;
+                if (i > 0 && (cur - hold).magnitude > 0.3f) { Debug.Log($"[PIN] released at step {i} -> {R(cur)}"); break; }
+                pin.rb.position = hold; pin.rb.transform.position = hold; pin.rb.linearVelocity = Vector3.zero;
+                g.SimStep(1);
+            }
+        }
         g.SimStep((int?)cfg["steps"] ?? 90);
+        foreach (var pz in g.prizes.Values) if (pz.rb) { var q = R(pz.rb.position); if (q.y > 0.6f && q.x < PUSHER_BARRICADE_X) Debug.Log($"[RAISED] {pz.id} {q} kin={pz.rb.isKinematic} phase={g.phase}"); }
         if ((bool?)cfg["cutTest"] ?? false)
         {
             // 컷 바 테스트: 바와 줄의 거리가 offset 이하가 되는 순간마다 CUT (cutCuts 번)

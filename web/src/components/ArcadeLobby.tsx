@@ -7,6 +7,7 @@
  *    기계 앞에서 스페이스 → 정보 카드, 한 번 더 → 들어가기.
  */
 import { GameChatToast } from '@/components/GameChatToast';
+import { NoticeBell } from './NoticeBell';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import AvatarDresser, { lookForUnity, setLocalLook, useLobbyLooks } from './AvatarDresser';
@@ -193,7 +194,7 @@ function buildCabinets(): LobbyCabinetSpec[] {
     accent: KIND_ACCENT.bigdoll,
     number: 'BIG',
     title: '란기쿠 인형(도어락)',
-    sub: '9.95~10.05초면 0.008 SOL',
+    sub: '9.95~10.05초면 0.0008 SOL',
     img: '/assets/rangiku_bigdoll.png',
     isNew: true,
   });
@@ -206,7 +207,7 @@ function buildCabinets(): LobbyCabinetSpec[] {
     accent: '#818cf8',
     number: 'BIG',
     title: '레제 수영복 인형(도어락)',
-    sub: '9.95~10.05초면 0.008 SOL',
+    sub: '9.95~10.05초면 0.0008 SOL',
     img: '/assets/reze_bigdoll.png',
     isNew: true,
   });
@@ -787,7 +788,16 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
   runOnRef.current = runOn;
   const runPressRef = useRef<{ t: number; was: boolean } | null>(null);
   const [shiftHeld, setShiftHeld] = useState(false);
+  // 🕹️ 12-07 모바일 아날로그 스틱: 기울인 방향·세기(0~1)를 그대로 보낸다 (조금만 밀면 천천히 걷기)
+  const stickRef = useRef<{ x: number; y: number } | null>(null);
+  const [stickKnob, setStickKnob] = useState<{ x: number; y: number } | null>(null);
+  const [isTouch] = useState(() => typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches);
   const pushMove = useCallback(() => {
+    const st = stickRef.current;
+    if (st) {
+      ctrlRef.current?.move(st.x, st.y, shiftRef.current || runOnRef.current);
+      return;
+    }
     const h = held.current;
     const x = (h.has('right') ? 1 : 0) - (h.has('left') ? 1 : 0);
     const y = (h.has('up') ? 1 : 0) - (h.has('down') ? 1 : 0);
@@ -1251,6 +1261,8 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
       </div>
       {/* 시스템 부스 바로가기 — 게임 화면 윗줄과 같은 구성 (관전(대기) · 부스 5개 · 미니게임) */}
       <div className="px-3 py-2 border-b border-slate-800 flex gap-1.5 overflow-x-auto items-center">
+        {/* 🔔 12-07 알림: 전체 가챠권 소식 (관전(대기) 왼쪽) */}
+        <NoticeBell member={selectedMember} getAdminCreds={getAdminCreds} />
         {(() => {
           const now = Date.now() + serverClockOffset;
           const susp = new Set(suspendedMachines);
@@ -1459,6 +1471,72 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
       <EmoteBar onEmote={doEmote} dim={!selectedMember} />
       {/* 조작 바: 방향키 · 상호작용 · 채팅 */}
       <div className="px-3 py-3 border-t border-slate-800 bg-slate-950 flex items-center justify-center gap-1.5 sm:gap-8 select-none">
+        {isTouch ? (
+          // 🕹️ 12-07 모바일: 아날로그 스틱 (손가락을 댄 곳에서 끌면 그 방향·세기로 이동)
+          <div
+            className={`relative w-[124px] h-[124px] shrink-0 rounded-full touch-none bg-slate-900 border-2 border-slate-600 shadow-inner ${selectedMember ? '' : 'opacity-50'}`}
+            onContextMenu={(e) => e.preventDefault()}
+            onPointerDown={(e) => {
+              e.preventDefault();
+              if (!meRef.current) {
+                setNotice('위에서 멤버를 선택하면 내 캐릭터를 움직일 수 있어요.');
+                return;
+              }
+              if (roomRef.current || hockeyActiveRef.current || hoopsActiveRef.current) return;
+              (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+              const el = e.currentTarget as HTMLElement;
+              const upd = (cx: number, cy: number) => {
+                const rc = el.getBoundingClientRect();
+                const R = rc.width / 2 - 14;
+                let dx = cx - (rc.left + rc.width / 2), dy = cy - (rc.top + rc.height / 2);
+                const d = Math.hypot(dx, dy);
+                if (d > R) { dx = (dx / d) * R; dy = (dy / d) * R; }
+                setStickKnob({ x: dx, y: dy });
+                const mag = Math.min(1, d / R);
+                const dead = 0.12;
+                if (mag < dead) stickRef.current = { x: 0, y: 0 };
+                else {
+                  const k = ((mag - dead) / (1 - dead)) / (mag || 1);
+                  stickRef.current = { x: (dx / R) * k, y: (-dy / R) * k };
+                }
+                pushMove();
+              };
+              upd(e.clientX, e.clientY);
+              (el as any).__stickUpd = upd;
+            }}
+            onPointerMove={(e) => {
+              const upd = (e.currentTarget as any).__stickUpd;
+              if (upd && stickRef.current) upd(e.clientX, e.clientY);
+            }}
+            onPointerUp={() => {
+              stickRef.current = null;
+              setStickKnob(null);
+              pushMove();
+            }}
+            onPointerCancel={() => {
+              stickRef.current = null;
+              setStickKnob(null);
+              pushMove();
+            }}
+            onLostPointerCapture={() => {
+              stickRef.current = null;
+              setStickKnob(null);
+              pushMove();
+            }}
+          >
+            {['top-1 left-1/2 -translate-x-1/2', 'bottom-1 left-1/2 -translate-x-1/2', 'left-1.5 top-1/2 -translate-y-1/2', 'right-1.5 top-1/2 -translate-y-1/2'].map((c, i) => (
+              <span key={i} className={`absolute ${c} text-[9px] text-slate-600 pointer-events-none`}>{['▲', '▼', '◀', '▶'][i]}</span>
+            ))}
+            <div
+              className={`absolute left-1/2 top-1/2 w-12 h-12 -ml-6 -mt-6 rounded-full border-2 flex items-center justify-center text-[11px] font-black pointer-events-none ${
+                stickKnob ? 'bg-violet-500 border-violet-200 shadow-lg shadow-violet-500/50' : 'bg-slate-700 border-slate-500'
+              }`}
+              style={{ transform: `translate(${stickKnob?.x ?? 0}px, ${stickKnob?.y ?? 0}px)`, transition: stickKnob ? 'none' : 'transform 0.12s ease-out' }}
+            >
+              {selectedMember ? '⭐' : '🔒'}
+            </div>
+          </div>
+        ) : (
         <div className="grid grid-cols-3 grid-rows-3 gap-1 w-[120px] h-[120px] sm:w-[138px] sm:h-[138px] shrink-0 touch-none" onContextMenu={(e) => e.preventDefault()}>
           {[
             { d: 'up', t: '▲', c: 'col-start-2 row-start-1' },
@@ -1487,6 +1565,7 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
             {selectedMember ? '⭐' : '🔒'}
           </div>
         </div>
+        )}
         <button
           type="button"
           // 12-05: click 대신 pointerdown — 다른 손가락으로 방향키를 누르고 있어도 바로 먹힌다 (모바일 멀티터치는 click 이 안 옴)
@@ -1818,6 +1897,8 @@ export function ArcadeNavBar({ machines, reservations, viewers, suspendedMachine
         />
       </div>
       <div className="px-3 py-2 flex gap-1.5 overflow-x-auto items-center">
+        {/* 🔔 12-07 알림: 전체 가챠권 소식 (관전(대기) 왼쪽) */}
+        <NoticeBell member={selectedMember} getAdminCreds={getAdminCreds} />
         {/* 관전(대기) — 도감/업적 왼쪽 (2026-12-04) */}
         {[{ key: 'spectate', icon: '📡', title: '관전(대기)', accent: '#f59e0b' }].map((g) => (
           <button

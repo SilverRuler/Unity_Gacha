@@ -72,7 +72,7 @@ export function MedalPusherStage({ selectedMember, selectedMemberTickets, sandbo
   const [medals, setMedals] = useState(0);
   const [turnId, setTurnId] = useState<string | null>(null);
   const [lock, setLock] = useState<Lock>({ active: false, member: null, expiresAt: 0 });
-  const [dailyBuy, setDailyBuy] = useState<{ used: number; limit: number }>({ used: 0, limit: 3 });
+  const [dailyBuy, setDailyBuy] = useState<{ used: number; limit: number | null }>({ used: 0, limit: null }); // 12-07: 제한 없음
   const [busy, setBusy] = useState(false);
   const [auto, setAuto] = useState(false);
   const [msg, setMsg] = useState<{ text: string; tone: 'info' | 'win' | 'error' } | null>(null);
@@ -458,7 +458,7 @@ export function MedalPusherStage({ selectedMember, selectedMemberTickets, sandbo
     return () => window.removeEventListener('keydown', onKey);
   }, [inSession, dropOne]);
 
-  const canBuy = sandboxMode || (selectedMemberTickets >= 1 && dailyBuy.used < dailyBuy.limit);
+  const canBuy = sandboxMode || (selectedMemberTickets >= 1 && (dailyBuy.limit == null || dailyBuy.used < dailyBuy.limit));
 
   if (replay) {
     return (
@@ -498,7 +498,7 @@ export function MedalPusherStage({ selectedMember, selectedMemberTickets, sandbo
           </button>
           {!sandboxMode && (
             <div className="px-2 py-0.5 rounded-lg bg-slate-950/75 border border-slate-700 text-[10px] text-slate-300 font-bold">
-              오늘 구매 {dailyBuy.used}/{dailyBuy.limit}장
+              오늘 구매 {dailyBuy.used}{dailyBuy.limit != null ? `/${dailyBuy.limit}` : ''}장
             </div>
           )}
         </div>
