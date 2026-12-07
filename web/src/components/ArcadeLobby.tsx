@@ -8,6 +8,7 @@
  */
 import { GameChatToast } from '@/components/GameChatToast';
 import { NoticeBell } from './NoticeBell';
+import { rankIcon, type SeasonData } from './SeasonRankButton';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import AvatarDresser, { lookForUnity, setLocalLook, useLobbyLooks } from './AvatarDresser';
@@ -223,6 +224,26 @@ function buildCabinets(): LobbyCabinetSpec[] {
     img: '/assets/pokemon_pusher.png',
   });
   return list;
+}
+
+/** 🏆 12-07 시즌 랭킹 (상품 획득 수) — 1분마다 */
+function useSeasonRanking(): SeasonData | null {
+  const [d, setD] = useState<SeasonData | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const load = () =>
+      fetch(`/api/arcade/season?_t=${Date.now()}`, { cache: 'no-store' })
+        .then((r) => r.json())
+        .then((j) => alive && j?.success && setD({ season: j.season, startAt: j.startAt, ranking: j.ranking || [] }))
+        .catch(() => {});
+    load();
+    const t = setInterval(load, 60_000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, []);
+  return d;
 }
 
 /** 🆕 신규 기계 표시 */
@@ -926,6 +947,7 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
   }, []);
 
   // ── 기계 상태 / 아바타 배치 계산 ──
+  const season = useSeasonRanking();
   const lastPlayRef = useRef(new Map<string, { key: string; at: number }>());
   const now = Date.now() + serverClockOffset;
   const info = useMemo(() => {
@@ -950,7 +972,8 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
     // 12-07: 미니게임(란기쿠·777·메달 등)을 하고 있는 사람은 그 게임 앞에 가만히 서 있게 (예전엔 마지막에 고른 기계의 관전 자리를 오갔다)
     const sortedViewers = [...viewers].filter((v) => v.member).sort((a, b) => a.member.localeCompare(b.member, 'ko'));
     for (const vw of sortedViewers) {
-      if (vw.lobby || placed.has(vw.member) || !vw.view || vw.view === 'machine') continue;
+      // 12-07: 내 캐릭터는 제외 — 로비로 막 돌아온 몇 초 동안 접속 정보가 아직 '게임 중'이라 입구로 튀던 문제 (내 자리는 저장된 위치)
+      if (vw.member === selectedMember || vw.lobby || placed.has(vw.member) || !vw.view || vw.view === 'machine') continue;
       const v = byKey[vw.view];
       if (!v) continue;
       if (!v.player) v.player = vw.member;
@@ -960,7 +983,7 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
     for (const [name, st] of lastPlayRef.current) {
       if (now - st.at > 10_000) { lastPlayRef.current.delete(name); continue; }
       const vw = sortedViewers.find((x) => x.member === name);
-      if (placed.has(name) || !vw || vw.lobby || String(vw.machineIndex) !== st.key) continue;
+      if (name === selectedMember || placed.has(name) || !vw || vw.lobby || String(vw.machineIndex) !== st.key) continue;
       const v = byKey[st.key];
       if (!v || (v.player && v.player !== name)) continue;
       placed.set(name, { name, color: memberColor(name), spot: 'play', key: st.key });
@@ -998,6 +1021,11 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
     for (const c of chat) if (now - c.ts < SAY_MS) sayBy.set(c.member, c);
     for (const a of placed.values()) {
       if (titles[a.name]) a.title = titles[a.name];
+      const tg = (looks[a.name] as any)?.tag;
+      if (typeof tg === 'string' && tg !== 'none') a.tagStyle = tg; // 12-07 🪙 SOL 상점 이름표
+      const rk = season?.ranking.find((x) => x.member === a.name);
+      const ri = rk ? rankIcon(rk.rank) : '';
+      if (ri) a.rankIcon = ri; // 12-07 🏆 시즌 1~3위 메달
       const lk = lookForUnity(looks[a.name]);
       if (lk) a.look = lk;
       const c = sayBy.get(a.name);
@@ -1007,7 +1035,7 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
       }
     }
     return { byKey, avatars: [...placed.values()] };
-  }, [machines, reservations, viewers, suspendedMachines, allSuspended, medalSuspended, medalLock, selectedMember, positions, chat, titles, looks, Math.floor(now / 3000)]);
+  }, [machines, reservations, viewers, suspendedMachines, allSuspended, medalSuspended, medalLock, selectedMember, positions, chat, titles, looks, season, Math.floor(now / 3000)]);
 
   useEffect(() => {
     if (!ready || (window as any).__aialLobbyFreeze) return; // 테스트에서 가짜 상태를 넣을 때 실제 상태로 덮어쓰지 않게

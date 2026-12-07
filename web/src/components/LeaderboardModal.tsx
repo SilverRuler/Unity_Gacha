@@ -154,6 +154,13 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                       >
                         {stat.member}
                       </span>
+                      {isGacha && ((stat as any).rainbow > 0 || (stat as any).gold > 0) && (
+                        // 12-07: 레어 상품 획득 수 (무지개 · 황금)
+                        <span className="inline-flex items-center gap-1 text-[10px] font-black" title="레어 상품 획득 수">
+                          {(stat as any).rainbow > 0 && <span className="px-1.5 py-0.5 rounded-md bg-fuchsia-500/15 border border-fuchsia-400/40 text-fuchsia-200">🌈 {(stat as any).rainbow}</span>}
+                          {(stat as any).gold > 0 && <span className="px-1.5 py-0.5 rounded-md bg-amber-500/15 border border-amber-400/40 text-amber-200">✨ {(stat as any).gold}</span>}
+                        </span>
+                      )}
                       {isGacha
                         ? rank <= 5 && stat.totalWins > 0 && (
                             // 2026-12-04: 가챠 순위 칭호 (1 초고수 · 2 삽고수 · 3 고수 · 4 중수 · 5 하수)

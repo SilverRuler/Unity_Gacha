@@ -23,11 +23,22 @@ export const LOOK_CHOICES = {
   hand: O([['none', '없음'], ['balloon', '풍선'], ['icecream', '아이스크림'], ['lightstick', '응원봉'], ['flag', '깃발'], ['wand', '요술봉'], ['sword', '검'], ['umbrella', '우산'], ['microphone', '마이크'], ['net', '잠자리채'], ['coinbag', '동전 주머니'], ['crystal', '수정 구슬'], ['trophy', '우승 트로피']]),
   shoes: O([['basic', '기본'], ['sneakers', '운동화'], ['boots', '부츠'], ['heels', '구두'], ['slippers', '슬리퍼'], ['goldshoes', '황금 운동화'], ['rollerskates', '롤러스케이트']]),
   back: O([['none', '없음'], ['backpack', '배낭'], ['cape', '망토'], ['wings', '천사 날개'], ['devilwings', '악마 날개'], ['tail', '꼬리'], ['guitar', '기타'], ['pokeball', '캡슐볼'], ['jetpack', '제트팩'], ['rainbowwings', '무지개 날개'], ['dragonwings', '드래곤 날개']]),
+  // 12-07 🪙 SOL 상점 전용 — 로비 이름표 (모두에게 보임)
+  tag: O([['none', '기본'], ['gold', '황금'], ['neon', '네온'], ['fire', '불꽃'], ['ice', '얼음'], ['sakura', '벚꽃'], ['rainbow', '무지개']]),
 } as const;
+/** 이름표 미리보기 색 (unityLobbyEngine drawTag 와 같은 느낌) */
+export const TAG_PREVIEW: Record<string, string> = {
+  gold: 'linear-gradient(90deg,#fde047,#f59e0b,#fde047)',
+  neon: 'linear-gradient(90deg,#22d3ee,#a855f7)',
+  fire: 'linear-gradient(90deg,#f97316,#ef4444,#facc15)',
+  ice: 'linear-gradient(90deg,#e0f2fe,#38bdf8,#e0f2fe)',
+  sakura: 'linear-gradient(90deg,#fbcfe8,#f472b6,#fbcfe8)',
+  rainbow: 'linear-gradient(90deg,#ef4444,#f97316,#facc15,#22c55e,#3b82f6,#a855f7)',
+};
 
 /** ✨ 특별 아이템 (12-05) — 업적 해금(🏆) 또는 가챠권 구매(🎟️). 조건은 서버(/api/arcade/look)가 내려준다 */
-export type SpecialItem = { item: string; price?: number; ach?: string; achLabel?: string; achDesc?: string };
-const SLOT_LABEL: Record<string, string> = { hat: '모자', eyewear: '안경', neck: '목', gloves: '장갑', hand: '손', shoes: '신발', back: '등' };
+export type SpecialItem = { item: string; price?: number; sol?: number; ach?: string; achLabel?: string; achDesc?: string };
+const SLOT_LABEL: Record<string, string> = { hat: '모자', eyewear: '안경', neck: '목', gloves: '장갑', hand: '손', shoes: '신발', back: '등', tag: '이름표' };
 const itemLabel = (item: string) => {
   const [k, v] = item.split(':');
   return ((LOOK_CHOICES as any)[k] as Opt[] | undefined)?.find((o) => o.v === v)?.t || v;
@@ -58,13 +69,14 @@ export function petVisual(key?: string): { kind: 'stand' | 'capsule' | 'jackpot'
 /** Unity 로 보낼 모양 (pet 키 → 그림 주소) */
 export function lookForUnity(look?: AvatarLook): Record<string, string> | undefined {
   if (!look || !Object.keys(look).length) return undefined;
-  const { pet, ...rest } = look as Record<string, string>;
+  const { pet, tag: _tag, ...rest } = look as Record<string, string>;
   const pv = petVisual(pet);
   return { ...rest, ...(pv ? { petKind: pv.kind, ...(pv.img ? { petImg: pv.img } : {}), ...(pv.color ? { petColor: pv.color } : {}) } : {}) };
 }
 
 // ───────────── 화면 ─────────────
 const TABS: { k: string; t: string }[] = [
+  { k: 'shop', t: '✨ 특별·상점' }, // 12-07: 맨 왼쪽 (바로 보이게)
   { k: 'head', t: '💇 머리' },
   { k: 'face', t: '😊 얼굴' },
   { k: 'hat', t: '🎩 모자' },
@@ -73,7 +85,6 @@ const TABS: { k: string; t: string }[] = [
   { k: 'bottom', t: '👖 하의·신발' },
   { k: 'back', t: '🎒 등' },
   { k: 'pet', t: '🐾 펫' },
-  { k: 'shop', t: '✨ 특별·상점' },
 ];
 
 export default function AvatarDresser({
@@ -101,7 +112,7 @@ export default function AvatarDresser({
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ t: string; ok: boolean } | null>(null);
   const [owned, setOwned] = useState<{ key: string; label: string; count: number }[] | null>(null);
-  const [shop, setShop] = useState<{ special: SpecialItem[]; owned: string[]; unlocked: string[] }>({ special: [], owned: [], unlocked: [] });
+  const [shop, setShop] = useState<{ special: SpecialItem[]; owned: string[]; unlocked: string[]; sol: number }>({ special: [], owned: [], unlocked: [], sol: 0 });
   const [buying, setBuying] = useState('');
   const specialOf = (k: string, v?: string) => (v ? shop.special.find((x) => x.item === `${k}:${v}`) : undefined);
   const available = (sp?: SpecialItem) => !sp || (sp.ach ? shop.unlocked.includes(sp.ach) : shop.owned.includes(sp.item));
@@ -122,24 +133,25 @@ export default function AvatarDresser({
     if (!member) return;
     fetch(`/api/arcade/look?member=${encodeURIComponent(member)}&_t=${Date.now()}`, { cache: 'no-store' })
       .then((r) => r.json())
-      .then((d) => d?.success && setShop({ special: d.special || [], owned: d.owned || [], unlocked: d.unlocked || [] }))
+      .then((d) => d?.success && setShop({ special: d.special || [], owned: d.owned || [], unlocked: d.unlocked || [], sol: Number(d.sol) || 0 }))
       .catch(() => {});
   }, [member]);
-  const buy = async (sp: SpecialItem) => {
-    if (!sp.price || buying) return;
-    if (!window.confirm(`「${itemLabel(sp.item)}」을(를) 가챠권 ${sp.price}장으로 살까요?\n(한 번 사면 계속 쓸 수 있어요)`)) return;
+  const buy = async (sp: SpecialItem, pay: 'ticket' | 'sol' = 'ticket') => {
+    if (buying || (pay === 'sol' ? !sp.sol : !sp.price)) return;
+    const what = pay === 'sol' ? `${sp.sol} SOL (신청 가능 SOL 에서 빠져요 · 지금 ${shop.sol} SOL)` : `가챠권 ${sp.price}장`;
+    if (!window.confirm(`「${itemLabel(sp.item)}」을(를) ${what}으로 살까요?\n(한 번 사면 계속 쓸 수 있어요)`)) return;
     setBuying(sp.item);
     setMsg(null);
     try {
       const r = await fetch('/api/arcade/look', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ member, cid: clientId, action: 'buy', item: sp.item, ...getAdminCreds() }),
+        body: JSON.stringify({ member, cid: clientId, action: 'buy', item: sp.item, pay, ...getAdminCreds() }),
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok || !d?.success) throw new Error(d?.message || '구매하지 못했어요.');
-      setShop((s0) => ({ ...s0, owned: d.owned || [...s0.owned, sp.item] }));
-      setMsg({ t: `🛒 「${itemLabel(sp.item)}」 구매 완료!${typeof d.tickets === 'number' ? ` (남은 가챠권 ${d.tickets}장)` : ''} 저장하면 로비에 반영돼요.`, ok: true });
+      setShop((s0) => ({ ...s0, owned: d.owned || [...s0.owned, sp.item], sol: typeof d.sol === 'number' ? d.sol : s0.sol }));
+      setMsg({ t: `🛒 「${itemLabel(sp.item)}」 구매 완료!${typeof d.tickets === 'number' ? ` (남은 가챠권 ${d.tickets}장)` : ''}${typeof d.sol === 'number' ? ` (남은 신청 가능 ${d.sol} SOL)` : ''} 저장하면 로비에 반영돼요.`, ok: true });
     } catch (e: any) {
       setMsg({ t: e?.message || '구매하지 못했어요.', ok: false });
     } finally {
@@ -201,11 +213,11 @@ export default function AvatarDresser({
             key={o.v}
             type="button"
             onClick={() => set(k, o.v)}
-            title={sp ? (sp.ach ? `🏆 업적 「${sp.achLabel}」 (${sp.achDesc}) 달성 보상` : `🎟️ 가챠권 ${sp.price}장`) : undefined}
+            title={sp ? (sp.ach ? `🏆 업적 「${sp.achLabel}」 (${sp.achDesc}) 달성 보상` : [sp.price ? `🎟️ 가챠권 ${sp.price}장` : '', sp.sol ? `🪙 ${sp.sol} SOL` : ''].filter(Boolean).join(' 또는 ')) : undefined}
             className={`px-2.5 py-1 rounded-full border text-[11px] font-bold cursor-pointer ${on ? 'bg-fuchsia-500/30 border-fuchsia-300 text-white' : sp ? 'bg-amber-500/10 border-amber-500/60 text-amber-100 hover:text-white' : 'bg-slate-900 border-slate-700 text-slate-300 hover:text-white'}`}
           >
             {o.t}
-            {sp && <span className="ml-1 text-[10px]">{sp.ach ? (ok ? '🏆' : '🔒') : ok ? '✔' : `🎟️${sp.price}`}</span>}
+            {sp && <span className="ml-1 text-[10px]">{sp.ach ? (ok ? '🏆' : '🔒') : ok ? '✔' : sp.price ? `🎟️${sp.price}` : `🪙${sp.sol}`}</span>}
           </button>
         );
       })}
@@ -275,11 +287,18 @@ export default function AvatarDresser({
                   {sp.ach ? (
                     <>🔒 「{itemLabel(sp.item)}」은 업적 「{sp.achLabel}」({sp.achDesc}) 달성 시 사용 가능 — 지금은 입어보기만 돼요</>
                   ) : (
-                    <div className="flex items-center gap-1.5">
-                      <span className="flex-1">🎟️ 「{itemLabel(sp.item)}」 가챠권 {sp.price}장</span>
-                      <button type="button" onClick={() => buy(sp)} disabled={!!buying} className="px-2 py-1 rounded-md bg-amber-500 text-slate-950 font-black cursor-pointer disabled:opacity-50">
-                        {buying === sp.item ? '구매 중…' : '구매'}
-                      </button>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="flex-1">🛒 「{itemLabel(sp.item)}」</span>
+                      {sp.price ? (
+                        <button type="button" onClick={() => buy(sp, 'ticket')} disabled={!!buying} className="px-2 py-1 rounded-md bg-amber-500 text-slate-950 font-black cursor-pointer disabled:opacity-50">
+                          {buying === sp.item ? '…' : `🎟️ ${sp.price}장`}
+                        </button>
+                      ) : null}
+                      {sp.sol ? (
+                        <button type="button" onClick={() => buy(sp, 'sol')} disabled={!!buying} className="px-2 py-1 rounded-md bg-violet-400 text-slate-950 font-black cursor-pointer disabled:opacity-50">
+                          {buying === sp.item ? '…' : `🪙 ${sp.sol} SOL`}
+                        </button>
+                      ) : null}
                     </div>
                   )}
                 </div>
@@ -288,7 +307,7 @@ export default function AvatarDresser({
                 {busy ? '저장 중…' : dirty ? '💾 저장하기' : '저장됨'}
               </button>
               {msg && <div className={`w-full rounded-lg px-2 py-1.5 text-[11px] font-bold ${msg.ok ? 'bg-emerald-500/15 text-emerald-200' : 'bg-rose-500/15 text-rose-200'}`}>{msg.t}</div>}
-              <div className="text-[10px] text-slate-500 text-center leading-snug">휠·두 손가락으로 확대/축소. 기본 꾸미기는 무료, 금색 테두리는 업적 보상(🏆)·가챠권 상점(🎟️) 아이템이에요.</div>
+              <div className="text-[10px] text-slate-500 text-center leading-snug">휠·두 손가락으로 확대/축소. 기본 꾸미기는 무료, 금색 테두리는 업적 보상(🏆)·상점(🎟️ 가챠권 / 🪙 SOL) 아이템이에요.</div>
             </div>
             <div className="flex-1 min-h-0 flex flex-col">
               <div className="shrink-0 flex gap-1 px-2 py-2 overflow-x-auto border-b border-slate-800">
@@ -349,10 +368,36 @@ export default function AvatarDresser({
                 )}
                 {tab === 'shop' && (
                   <>
+                    <div className="rounded-xl border border-violet-400/50 bg-violet-500/10 px-3 py-2 text-[11px] text-violet-100">
+                      🪙 <b>꾸미기 상점은 SOL 로도 살 수 있어요.</b> 이번 시즌 신청 가능 SOL: <b className="text-white">{shop.sol} SOL</b>
+                      <div className="text-[10px] text-violet-200/70 mt-0.5">산 만큼 리워드 신청 가능 SOL 에서 빠져요.</div>
+                    </div>
+                    <Row label="🏷️ 로비 이름표 (🪙 SOL 전용 · 모두에게 보여요)">
+                      <div className="flex flex-wrap gap-1.5">
+                        {LOOK_CHOICES.tag.map((o) => {
+                          const sp = specialOf('tag', o.v);
+                          const ok = available(sp);
+                          const on = (look.tag || 'none') === o.v;
+                          return (
+                            <button
+                              key={o.v}
+                              type="button"
+                              onClick={() => set('tag', o.v === 'none' ? undefined : o.v)}
+                              className={`px-3 py-1 rounded-full text-[11px] font-black border-2 cursor-pointer ${on ? 'border-white text-white' : 'border-transparent text-slate-950'}`}
+                              style={{ background: TAG_PREVIEW[o.v] || '#334155', color: o.v === 'none' ? '#e2e8f0' : '#0f172a' }}
+                              title={sp ? (ok ? '보유 중' : `🪙 ${sp.sol} SOL`) : '무료'}
+                            >
+                              {o.t}
+                              {sp && <span className="ml-1 text-[10px]">{ok ? '✔' : `🪙${sp.sol}`}</span>}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </Row>
                     {(['ach', 'price'] as const).map((grp) => (
-                      <Row key={grp} label={grp === 'ach' ? '🏆 업적 보상 — 도감/업적에서 달성하면 열려요' : '🎟️ 가챠권 상점 — 한 번 사면 계속 사용'}>
+                      <Row key={grp} label={grp === 'ach' ? '🏆 업적 보상 — 도감/업적에서 달성하면 열려요' : '🛒 상점 — 🎟️ 가챠권 또는 🪙 SOL · 한 번 사면 계속 사용'}>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                          {shop.special.filter((sp) => (grp === 'ach' ? sp.ach : sp.price)).map((sp) => {
+                          {shop.special.filter((sp) => (grp === 'ach' ? sp.ach : (sp.price || sp.sol) && !sp.item.startsWith('tag:'))).map((sp) => {
                             const [k, v] = sp.item.split(':');
                             const ok = available(sp);
                             const wearing = look[k] === v;
@@ -363,17 +408,22 @@ export default function AvatarDresser({
                                     {itemLabel(sp.item)} <span className="text-[10px] text-slate-400">· {SLOT_LABEL[k] || k}</span>
                                   </div>
                                   <div className="text-[10px] text-slate-400 truncate">
-                                    {sp.ach ? `${ok ? '✅' : '🔒'} 「${sp.achLabel}」 ${sp.achDesc}` : ok ? '✔ 보유 중' : `🎟️ 가챠권 ${sp.price}장`}
+                                    {sp.ach ? `${ok ? '✅' : '🔒'} 「${sp.achLabel}」 ${sp.achDesc}` : ok ? '✔ 보유 중' : [sp.price ? `🎟️ ${sp.price}장` : '', sp.sol ? `🪙 ${sp.sol} SOL` : ''].filter(Boolean).join(' · ')}
                                   </div>
                                 </div>
                                 <button type="button" onClick={() => set(k, wearing ? undefined : v)} className={`px-2 py-1 rounded-md text-[10px] font-black border cursor-pointer ${wearing ? 'bg-fuchsia-500/30 border-fuchsia-300 text-white' : 'bg-slate-800 border-slate-600 text-slate-200'}`}>
                                   {wearing ? '벗기' : ok ? '입기' : '입어보기'}
                                 </button>
-                                {sp.price && !ok && (
-                                  <button type="button" onClick={() => buy(sp)} disabled={!!buying} className="px-2 py-1 rounded-md bg-amber-500 text-slate-950 text-[10px] font-black cursor-pointer disabled:opacity-50">
-                                    {buying === sp.item ? '…' : '구매'}
+                                {sp.price && !ok ? (
+                                  <button type="button" onClick={() => buy(sp, 'ticket')} disabled={!!buying} className="px-2 py-1 rounded-md bg-amber-500 text-slate-950 text-[10px] font-black cursor-pointer disabled:opacity-50" title="가챠권으로 구매">
+                                    {buying === sp.item ? '…' : '🎟️'}
                                   </button>
-                                )}
+                                ) : null}
+                                {sp.sol && !ok ? (
+                                  <button type="button" onClick={() => buy(sp, 'sol')} disabled={!!buying} className="px-2 py-1 rounded-md bg-violet-400 text-slate-950 text-[10px] font-black cursor-pointer disabled:opacity-50" title="SOL 로 구매">
+                                    {buying === sp.item ? '…' : '🪙'}
+                                  </button>
+                                ) : null}
                               </div>
                             );
                           })}

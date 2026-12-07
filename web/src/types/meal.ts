@@ -66,6 +66,9 @@ export interface MemberWinStats {
   totalWins: number;
   winRate: number;
   lastWinDate?: string;
+  /** 12-07 가챠 명예의 전당: 🌈 무지개 · ✨ 황금 상품 수 */
+  rainbow?: number;
+  gold?: number;
 }
 
 export interface BestWinnerInfo {

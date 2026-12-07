@@ -50,6 +50,10 @@ export interface LobbyAvatarState {
   color: string;
   /** me = 이 기기에서 조작하는 내 캐릭터, free = 방향키로 돌아다니는 다른 사람 (x/z/yaw) */
   spot: 'play' | 'queue' | 'watch' | 'plaza' | 'free' | 'me';
+  /** 12-07 🪙 SOL 상점 이름표 꾸미기 (gold · neon · fire · ice · sakura · rainbow) */
+  tagStyle?: string;
+  /** 12-07 🏆 시즌 1~3위 메달 (👑🥈🥉) — 이름 앞에 */
+  rankIcon?: string;
   key?: string;
   n?: number;
   x?: number;
@@ -373,8 +377,19 @@ async function drawBoothSign(b: LobbyBoothSpec): Promise<string> {
 }
 
 const tagCache = new Map<string, Promise<string>>();
-function drawTag(name: string, color: string, spot: string, title?: string): Promise<string> {
-  const k = `${name}|${color}|${spot}|${title || ''}`;
+/** 12-07 이름표 꾸미기 — 테두리 그라데이션 · 글자색 · 빛 */
+const TAG_STYLES: Record<string, { stops: string[]; text: string; titleColor: string; glow?: string; deco?: string }> = {
+  gold: { stops: ['#fde047', '#f59e0b', '#fde047'], text: '#fef3c7', titleColor: '#fde047', glow: '#f59e0b' },
+  neon: { stops: ['#22d3ee', '#a855f7', '#22d3ee'], text: '#e0f2fe', titleColor: '#67e8f9', glow: '#22d3ee' },
+  fire: { stops: ['#facc15', '#f97316', '#ef4444'], text: '#fff7ed', titleColor: '#fdba74', glow: '#f97316', deco: '🔥' },
+  ice: { stops: ['#e0f2fe', '#38bdf8', '#e0f2fe'], text: '#f0f9ff', titleColor: '#bae6fd', glow: '#38bdf8', deco: '❄️' },
+  sakura: { stops: ['#fbcfe8', '#f472b6', '#fbcfe8'], text: '#fdf2f8', titleColor: '#f9a8d4', glow: '#f472b6', deco: '🌸' },
+  rainbow: { stops: ['#ef4444', '#f97316', '#facc15', '#22c55e', '#3b82f6', '#a855f7'], text: '#ffffff', titleColor: '#fde68a', glow: '#a855f7', deco: '🌈' },
+};
+
+function drawTag(name: string, color: string, spot: string, title?: string, style?: string, rankIcon?: string): Promise<string> {
+  const st = style ? TAG_STYLES[style] : undefined;
+  const k = `${name}|${color}|${spot}|${title || ''}|${st ? style : ''}|${rankIcon || ''}`;
   const hit = tagCache.get(k);
   if (hit) return hit;
   const c = document.createElement('canvas');
@@ -385,24 +400,35 @@ function drawTag(name: string, color: string, spot: string, title?: string): Pro
   g.beginPath();
   g.roundRect(4, 4, 304, 72, 36);
   g.fill();
-  g.strokeStyle = color;
-  g.lineWidth = 6;
-  g.stroke();
+  if (st) {
+    const grad = g.createLinearGradient(4, 0, 308, 0);
+    st.stops.forEach((c0, i) => grad.addColorStop(i / Math.max(1, st.stops.length - 1), c0));
+    g.save();
+    if (st.glow) { g.shadowColor = st.glow; g.shadowBlur = 14; }
+    g.strokeStyle = grad;
+    g.lineWidth = 8;
+    g.stroke();
+    g.restore();
+  } else {
+    g.strokeStyle = color;
+    g.lineWidth = 6;
+    g.stroke();
+  }
   const icon = spot === 'play' ? '🕹️' : spot === 'queue' ? '⏳' : spot === 'watch' ? '👀' : spot === 'me' ? '⭐' : '🚶';
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  g.fillStyle = '#ffffff';
+  g.fillStyle = st ? st.text : '#ffffff';
   let size = 36;
   g.font = `900 ${size}px ${FONT}`;
-  const text = `${icon} ${name}`;
+  const text = `${rankIcon ? `${rankIcon} ` : `${icon} `}${name}${st?.deco ? ` ${st.deco}` : ''}`;
   if (title) {
     // 칭호: 위에 작게, 이름은 아래
-    g.fillStyle = '#fcd34d';
+    g.fillStyle = st ? st.titleColor : '#fcd34d';
     let ts = 22;
     g.font = `900 ${ts}px ${FONT}`;
     while (g.measureText(`「${title}」`).width > 270 && ts > 14) g.font = `900 ${(ts -= 2)}px ${FONT}`;
     g.fillText(`「${title}」`, 156, 25);
-    g.fillStyle = '#ffffff';
+    g.fillStyle = st ? st.text : '#ffffff';
     size = 28;
     g.font = `900 ${size}px ${FONT}`;
     while (g.measureText(text).width > 280 && size > 16) g.font = `900 ${(size -= 2)}px ${FONT}`;
@@ -540,7 +566,7 @@ export function startUnityLobbyEngine(o: LobbyEngineOptions): { control: LobbyCo
     const avatars = await Promise.all(
       s.avatars.map(async (a) => ({
         ...a,
-        tag: await drawTag(a.name, a.color, a.spot, a.title),
+        tag: await drawTag(a.name, a.color, a.spot, a.title, a.tagStyle, a.rankIcon),
         say: a.say && a.sayId ? await drawBubble(a.sayId, a.say, a.color) : undefined,
       }))
     );

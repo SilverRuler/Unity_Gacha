@@ -103,12 +103,15 @@ export function NoticeBell({ member, getAdminCreds }: { member: string; getAdmin
   const pages = Math.max(1, Math.ceil(shownAll.length / PAGE));
   const curPage = Math.min(page, pages);
   const shown = shownAll.slice((curPage - 1) * PAGE, curPage * PAGE);
+  // 12-07: 열기만 해서는 읽음 처리하지 않는다 — 새 알림엔 NEW 표시, [모두 읽음]을 눌러야 숫자가 사라짐
   const openIt = () => {
     setOpen(true);
-    const latest = items[0]?.createdAt || Date.now();
+    load();
+  };
+  const markAllRead = () => {
+    const latest = Math.max(Date.now(), ...items.map((n) => n.createdAt || 0));
     writeSeen(latest);
     setSeen(latest);
-    load();
   };
 
   return (
@@ -180,9 +183,12 @@ export function NoticeBell({ member, getAdminCreds }: { member: string; getAdmin
               ) : (
                 <div className="divide-y divide-slate-800/80 rounded-xl bg-slate-950/70 border border-slate-800">
                   {shown.map((n) => (
-                    <div key={n.id} className="px-3 py-2.5">
+                    <div key={n.id} className={`px-3 py-2.5 ${seen >= 0 && n.createdAt > seen ? 'bg-sky-500/10' : ''}`}>
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-[10px] font-black text-sky-300">{n.kind}</span>
+                        <span className="text-[10px] font-black text-sky-300">
+                          {n.kind}
+                          {seen >= 0 && n.createdAt > seen && <span className="ml-1.5 px-1 rounded bg-rose-500 text-white text-[9px]">NEW</span>}
+                        </span>
                         <span className="text-[10px] text-slate-500 font-mono">{fmt(n.createdAt)}</span>
                       </div>
                       <div className="mt-0.5 text-slate-200 leading-snug break-words">{n.message}</div>
@@ -214,9 +220,19 @@ export function NoticeBell({ member, getAdminCreds }: { member: string; getAdmin
               ) : (
                 <span />
               )}
+              <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={markAllRead}
+                disabled={unread === 0}
+                className="px-3 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-[11px] font-bold text-sky-100 cursor-pointer disabled:opacity-40 disabled:cursor-default"
+              >
+                ✓ 모두 읽음{unread > 0 ? ` (${unread})` : ''}
+              </button>
               <button type="button" onClick={() => setLedger(true)} className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-bold text-slate-200 cursor-pointer">
                 🎟️ 닉네임별 가챠권 내역
               </button>
+              </div>
             </div>
           </div>
         </div>,
