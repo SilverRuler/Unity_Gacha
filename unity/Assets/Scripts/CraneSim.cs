@@ -100,6 +100,7 @@ public partial class CraneGame
         var g = go.AddComponent<CraneGame>();
         g.Awake();
         g.simMode = true; g.embedded = false;
+        g.simNoRampDamp = (bool?)cfg["noDamp"] ?? false;
         g.JsConfigure(cfg["conf"].ToString());
         g.JsSetItems(cfg["items"].ToString());
         string tex = (string)cfg["texFile"], geo = (string)cfg["geoFile"];
@@ -133,7 +134,35 @@ public partial class CraneGame
                 g.SimStep(1);
             }
         }
-        g.SimStep((int?)cfg["steps"] ?? 90);
+        if ((int?)cfg["settleSteps"] is int settle && settle > 0)
+        {
+            g.SimStep(settle);
+            if (cfg["dropItems"] is JArray drops && drops.Count > 0)
+            {
+                var all = new JArray();
+                foreach (var it in (JArray)cfg["items"]) all.Add(it);
+                foreach (var it in drops) all.Add(it);
+                g.SyncItems(all, false);
+            }
+        }
+        var start0 = new System.Collections.Generic.Dictionary<string, Vector3>();
+        foreach (var pz in g.prizes.Values) if (pz.rb) start0[pz.id] = R(pz.rb.position);
+        float rampVmax = 0f; int nSteps = (int?)cfg["steps"] ?? 90;
+        for (int si = 0; si < nSteps; si++)
+        {
+            g.SimStep(1);
+            foreach (var pz in g.prizes.Values) if (pz.rb && pz.id.StartsWith("ramp_test")) { var q = R(pz.rb.position); if (q.z > PR_Z_FRONT && q.z < PR_Z_FRONT + 0.6f) { var v = pz.rb.linearVelocity; rampVmax = Mathf.Max(rampVmax, new Vector2(v.x, v.z).magnitude); } }
+        }
+        {
+            int fell = 0; float moved = 0f;
+            foreach (var pz in g.prizes.Values) if (pz.rb && start0.TryGetValue(pz.id, out var s0))
+            {
+                var q = R(pz.rb.position);
+                if (s0.x < PUSHER_BARRICADE_X && q.y < PUSHER_DECK_Y - 0.25f && s0.y > PUSHER_DECK_Y - 0.1f) fell++;
+                if (!pz.id.StartsWith("ramp_test") && s0.x < PUSHER_BARRICADE_X && s0.y > PUSHER_DECK_Y - 0.1f) moved += new Vector2(q.x - s0.x, q.z - s0.z).magnitude;
+            }
+            Debug.Log($"[PUSHSTAT] fellOffDeck={fell} deckMovedSum={moved:F2} rampLipVmax={rampVmax:F2}");
+        }
         foreach (var pz in g.prizes.Values) if (pz.rb) { var q = R(pz.rb.position); if (q.y > 0.6f && q.x < PUSHER_BARRICADE_X) Debug.Log($"[RAISED] {pz.id} {q} kin={pz.rb.isKinematic} phase={g.phase}"); }
         if ((bool?)cfg["cutTest"] ?? false)
         {

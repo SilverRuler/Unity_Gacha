@@ -60,7 +60,7 @@ public partial class CraneGame
         lbBulbMats.Clear(); lbBulbCols.Clear(); lbSnowMesh = null; lbTreeLight = null;
         if (!IsXmasSeason()) return;
         // 🎄 트리 (입구와 피규어 섬 사이)
-        var tp = new Vector3(-4.5f, 0f, 0f);
+        var tp = new Vector3(-5.1f * lbScale, 0f, 0f); // 12-08 로비 확장 배율 · 피규어 존과의 사이로 지나갈 수 있게 입구 쪽으로
         var tree = new GameObject("Xmas Tree").transform; tree.SetParent(lobbyRoot, false); tree.position = tp;
         V(tree, MeshGen.Cylinder(0.42f, 0.5f, 0.32f, 16), Std("#b91c1c", 0.2f, 0.5f), new Vector3(0, 0.16f, 0), name: "Pot");
         V(tree, MeshGen.Cylinder(0.09f, 0.11f, 0.4f, 10), Std("#78350f", 0f, 0.8f), new Vector3(0, 0.5f, 0), name: "Trunk");
@@ -93,7 +93,7 @@ public partial class CraneGame
             V(tree, MeshGen.BoxSingle(s + 0.01f, s + 0.01f, 0.04f), Std("#fde047", 0.6f, 0.3f), gp, rot, name: "Ribbon");
             V(tree, MeshGen.BoxSingle(0.04f, s + 0.01f, s + 0.01f), Std("#fde047", 0.6f, 0.3f), gp, rot, name: "Ribbon");
         }
-        lbObst.Add(new Vector3(tp.x, 1.0f, tp.z));
+        lbObst.Add(new Vector3(tp.x, 0.88f, tp.z)); // 선물상자(0.78)까지
         lbTreeLight = new GameObject("Tree Light").AddComponent<Light>();
         lbTreeLight.transform.SetParent(tree, false); lbTreeLight.type = LightType.Point; lbTreeLight.range = 4f; lbTreeLight.intensity = 1.6f;
         lbTreeLight.color = Hex("#fcd34d"); lbTreeLight.transform.localPosition = new Vector3(0, 1.6f, 0);

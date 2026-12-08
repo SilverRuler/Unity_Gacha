@@ -73,7 +73,7 @@ public partial class CraneGame
                         V(lobbyRoot, MeshGen.Cylinder(0.012f, 0.012f, 0.5f, 4), Std("#94a3b8", 0.8f, 0.3f), sp + new Vector3(0.06f, 0.71f, s * 1.1f), name: "Zone Chain");
                     var pl = new GameObject("Zone Light").AddComponent<Light>();
                     pl.transform.SetParent(lobbyRoot, false);
-                    pl.type = LightType.Point; pl.color = Hex(col); pl.intensity = 2.0f; pl.range = Mathf.Clamp(Mathf.Max(w, d) * 0.7f, 5f, 8.5f);
+                    pl.type = LightType.Point; pl.color = Hex(col); pl.intensity = 2.0f; pl.range = Mathf.Clamp(Mathf.Max(w, d) * 0.7f, 5f, 8.5f * lbScale); // 12-08 확장 배율
                     pl.transform.position = new Vector3(zx, 3.0f, zz);
                 }
             }

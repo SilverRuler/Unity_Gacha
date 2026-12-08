@@ -15,6 +15,8 @@ import AvatarDresser, { lookForUnity, setLocalLook, useLobbyLooks } from './Avat
 import { HockeyInviteBar, HockeyOverlay, HockeyPanel, useHockey } from './LobbyHockey';
 import { QuizOverlay, useLobbyQuiz } from './LobbyQuiz';
 import { HoopsOverlay, HoopsPanel, useHoops } from './LobbyHoops';
+import { PoolOverlay, PoolPanel, usePool } from './LobbyPool';
+import { CardGameModal, type CardGameKind } from './CardGames';
 import { useLobbyTreasure, EmoteBar, RoomOverlay, buildRoomSpec, useLobbyBoard, type RoomCollection } from './LobbyFun';
 import { startUnityLobbyEngine, LOBBY_BOOTHS, EMOTES, isBoothKey, type LobbyBoothKind, type LobbyCabinetSpec, type LobbyControl, type LobbyAvatarState } from '../unity/unityLobbyEngine';
 import ArcadePanel from './ArcadePanels';
@@ -112,7 +114,6 @@ function buildCabinets(): LobbyCabinetSpec[] {
     const label = GACHA_SLOT_LABELS[idx] || `${idx + 1}번`;
     const big = isBigCraneSlot(idx); // 12-06 #18 보아 핸콕 · #19 알베도 (대형 뽑기 섹션)
     list.push({
-      ...(big ? { isNew: true } : {}),
       key: String(idx),
       kind,
       row: idx < 9 ? 0 : 1,
@@ -197,7 +198,6 @@ function buildCabinets(): LobbyCabinetSpec[] {
     title: '란기쿠 인형(도어락)',
     sub: '9.95~10.05초면 0.0008 SOL',
     img: '/assets/rangiku_bigdoll.png',
-    isNew: true,
   });
   // 🩱 12-06 레제 수영복 피규어(대형) — 란기쿠 옆 (같은 10.00초 기계, 숫자 속도는 란기쿠보다 빠름)
   list.push({
@@ -210,7 +210,6 @@ function buildCabinets(): LobbyCabinetSpec[] {
     title: '레제 수영복 인형(도어락)',
     sub: '9.95~10.05초면 0.0008 SOL',
     img: '/assets/reze_bigdoll.png',
-    isNew: true,
   });
   list.push({
     key: 'medal',
@@ -363,7 +362,14 @@ function CabinetGroupPicker({
           }`}
         >
           <div className="text-[12px] font-black text-white truncate">🎰 미니게임</div>
-          <div className="text-[10px] text-slate-400 truncate">{NAV_MINIGAMES.length}종 {miniOpen ? '▲' : '▼'}</div>
+          <div className="flex items-center gap-0.5 text-[10px] text-slate-400 min-w-0">
+            <span className="truncate">{NAV_MINIGAMES.length}종 {miniOpen ? '▲' : '▼'}</span>
+            {NAV_MINIGAMES.some((g) => g.isNew) && (
+              <span className="shrink-0">
+                <NewBadge />
+              </span>
+            )}
+          </div>
         </button>
       </div>
       {miniOpen && (
@@ -382,6 +388,7 @@ function CabinetGroupPicker({
                   style={{ borderColor: `${g.accent}99`, background: `${g.accent}${active ? '44' : '1a'}` }}
                 >
                   {g.icon} {g.title}
+                  {g.isNew && <NewBadge />}
                 </button>
               );
             })}
@@ -449,6 +456,7 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
   const focusChat = () => chatInputRef.current?.focus({ preventScroll: true });
   // ── 부스 패널 · 근처 대상 · 칭호 ──
   const [panel, setPanel] = useState<LobbyBoothKind | null>(null);
+  const [cardGame, setCardGame] = useState<CardGameKind | null>(null);
   const panelRef = useRef(panel);
   panelRef.current = panel;
   const [nearKey, setNearKey] = useState('');
@@ -470,6 +478,9 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
   const [roomPicker, setRoomPicker] = useState(false);
   const [hockeyPanel, setHockeyPanel] = useState(false);
   const [hoopsPanel, setHoopsPanel] = useState(false);
+  const [poolPanel, setPoolPanel] = useState(false);
+  const poolEvtRef = useRef<(t: string, d: any) => void>(() => {});
+  const poolActiveRef = useRef(false);
   const hoopsEvtRef = useRef<(t: string, d: any) => void>(() => {});
   const hoopsActiveRef = useRef(false);
   const flickRef = useRef<{ x: number; y: number; t: number } | null>(null);
@@ -502,6 +513,10 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
     }
     if (b.kind === 'hoops') {
       setHoopsPanel(true);
+      return;
+    }
+    if (b.kind === 'pool') {
+      setPoolPanel(true);
       return;
     }
     if (b.kind === 'room') {
@@ -638,6 +653,7 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
       onMe: (p) => onMeRef.current(p),
       onHockey: (t, d) => hockeyEvtRef.current(t, d),
       onHoops: (t, d) => hoopsEvtRef.current(t, d),
+      onPool: (t, d) => poolEvtRef.current(t, d),
     });
     control.setMe(meRef.current);
     ctrlRef.current = control;
@@ -813,6 +829,22 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
   const stickRef = useRef<{ x: number; y: number } | null>(null);
   const [stickKnob, setStickKnob] = useState<{ x: number; y: number } | null>(null);
   const [isTouch] = useState(() => typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches);
+  // 12-07: 스틱 조작 중에는 페이지 스크롤 막기 (아래로 끌면 화면이 내려가던 문제)
+  const stickActive = !!stickKnob;
+  useEffect(() => {
+    if (!stickActive) return;
+    const block = (ev: TouchEvent) => ev.preventDefault();
+    document.addEventListener('touchmove', block, { passive: false });
+    const html = document.documentElement, body = document.body;
+    const prev = [html.style.overscrollBehavior, body.style.overscrollBehavior, body.style.overflow];
+    html.style.overscrollBehavior = 'none';
+    body.style.overscrollBehavior = 'none';
+    body.style.overflow = 'hidden';
+    return () => {
+      document.removeEventListener('touchmove', block);
+      [html.style.overscrollBehavior, body.style.overscrollBehavior, body.style.overflow] = prev;
+    };
+  }, [stickActive]);
   const pushMove = useCallback(() => {
     const st = stickRef.current;
     if (st) {
@@ -850,6 +882,14 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
           shiftRef.current = true;
           setShiftHeld(true);
           pushMove();
+        }
+        return;
+      }
+      // 🦘 12-08: Ctrl = 점프
+      if (e.key === 'Control') {
+        if (!e.repeat && !typing(e) && !panelRef.current && meRef.current) {
+          e.preventDefault();
+          ctrlRef.current?.jump();
         }
         return;
       }
@@ -1054,6 +1094,12 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
     return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height] as const;
   };
   const onPointerDown = (e: React.PointerEvent) => {
+    if (poolActiveRef.current) {
+      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+      const [nx, ny] = norm(e);
+      ctrlRef.current?.poolPointer(nx, ny, 0);
+      return;
+    }
     if (hoopsActiveRef.current) {
       flickRef.current = { x: e.clientX, y: e.clientY, t: Date.now() };
       return;
@@ -1073,6 +1119,10 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
     }
   };
   const onPointerMove = (e: React.PointerEvent) => {
+    if (poolActiveRef.current) {
+      if (e.buttons || e.pointerType !== 'mouse') { const [nx, ny] = norm(e); ctrlRef.current?.poolPointer(nx, ny, 1); }
+      return;
+    }
     if (hoopsActiveRef.current) {
       const f0 = flickRef.current;
       const h = mountRef.current?.getBoundingClientRect().height || 600;
@@ -1102,6 +1152,7 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
     p.y = e.clientY;
     dragInfo.current.moved += Math.abs(dx) + Math.abs(dy);
     if (pointers.current.size >= 2) {
+      if (hoopsActiveRef.current) return;
       const [a, b] = [...pointers.current.values()];
       const d = Math.hypot(a.x - b.x, a.y - b.y);
       if (dragInfo.current.pinch > 0 && d > 0) ctrlRef.current?.cam(0, 0, dragInfo.current.pinch / d, dx * 0.5, dy * 0.5);
@@ -1112,6 +1163,11 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
     else ctrlRef.current?.cam(dx * 0.28, dy * 0.18, 0, 0, 0);
   };
   const onPointerUp = (e: React.PointerEvent) => {
+    if (poolActiveRef.current) {
+      const [nx, ny] = norm(e);
+      ctrlRef.current?.poolPointer(nx, ny, 2);
+      return;
+    }
     if (hoopsActiveRef.current) {
       const f0 = flickRef.current;
       flickRef.current = null;
@@ -1131,6 +1187,7 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
+      if (hoopsActiveRef.current) return; // 12-08 농구 중엔 확대/축소 안 함
       ctrlRef.current?.cam(0, 0, e.deltaY > 0 ? 1.1 : 0.9, 0, 0);
     };
     el.addEventListener('wheel', onWheel, { passive: false });
@@ -1178,9 +1235,12 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
   hockeyEvtRef.current = hockey.onHockeyEvent;
   hockeyActiveRef.current = Boolean(hockey.game);
   const hoops = useHoops({ ctrlRef, me: selectedMember, clientId, getAdminCreds, notify: setNotice });
-  inOtherSpaceRef.current = !!room || !!hockey.game || !!hoops.game;
+  const pool = usePool({ ctrlRef, me: selectedMember, clientId, getAdminCreds, notify: setNotice });
+  inOtherSpaceRef.current = !!room || !!hockey.game || !!hoops.game || !!pool.game;
   hoopsEvtRef.current = hoops.onEvent;
-  hoopsActiveRef.current = Boolean(hoops.game);
+  hoopsActiveRef.current = Boolean(hoops.game) || Boolean(pool.game);
+  poolEvtRef.current = pool.onEvent;
+  poolActiveRef.current = Boolean(pool.game);
   // 대전 수락으로 경기가 시작되면 마이룸은 닫힌다 (Unity 가 방을 치움)
   useEffect(() => {
     if (hockey.game && roomRef.current) {
@@ -1247,7 +1307,7 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
             🏛️ AIAL 오락실 로비
             <span className="text-[10px] px-2 py-0.5 rounded-full bg-violet-500/25 border border-violet-400/50 text-violet-200">BETA</span>
           </div>
-          <div className="text-[11px] text-slate-400 truncate">방향키 이동 · Shift 달리기 · 스페이스 상호작용 · 엔터 채팅 · -/= 축소·확대 · 기계/부스를 눌러 열기 · 드래그 회전</div>
+          <div className="text-[11px] text-slate-400 truncate">방향키 이동 · Shift 달리기 · Ctrl 점프 · 스페이스 상호작용 · 엔터 채팅 · -/= 축소·확대 · 기계/부스를 눌러 열기 · 드래그 회전</div>
         </div>
         {/* 모바일: 게임판 목록 접기/펼치기 (기본 접힘, 매 접속마다 초기화) */}
         <button
@@ -1265,7 +1325,12 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
           cabinets={cabinets}
           statusOf={(k) => info.byKey[k]?.status}
           onSingle={(k) => setPickKey(k)}
-          onMinigame={(k) => onEnter(k)}
+          onMinigame={(k) => {
+            const g = NAV_MINIGAMES.find((x) => x.key === k);
+            if (g?.card) setCardGame(g.card);
+            else if (g?.booth) openBooth(g.booth);
+            else onEnter(k);
+          }}
           renderCabinet={(c) => {
             const v = info.byKey[c.key];
             return (
@@ -1310,7 +1375,7 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
         })()}
         <DressButton onClick={() => setDressOpen(true)} />
         {/* 12-05: 🏠 마이룸은 치장실 바로 오른쪽 */}
-        {[...LOBBY_BOOTHS.filter((b) => b.kind === 'room'), ...LOBBY_BOOTHS.filter((b) => b.kind !== 'room')].map((b) => (
+        {[...LOBBY_BOOTHS.filter((b) => b.kind === 'room'), ...LOBBY_BOOTHS.filter((b) => b.kind !== 'room' && !MINI_BOOTHS.has(b.key))].map((b) => (
           <button
             key={b.key}
             type="button"
@@ -1450,6 +1515,7 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
           </div>
         )}
         {hoops.game && <HoopsOverlay game={hoops.game} onLeave={hoops.leave} />}
+        {pool.game && <PoolOverlay game={pool.game} onLeave={pool.leave} />}
         {hockey.game && <HockeyOverlay game={hockey.game} me={selectedMember} onLeave={hockey.leave} />}
         {!hockey.game && <HockeyInviteBar invites={hockey.invites} pending={hockey.pending} onAccept={(m) => { if (room) exitRoom(); hockey.accept(m); }} onDecline={hockey.decline} onCancel={hockey.cancel} />}
         {room && (
@@ -1594,6 +1660,26 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
           </div>
         </div>
         )}
+        {/* 🦘 12-08: 점프 버튼은 달리기 바로 위 (달리기는 조금 아래로) */}
+        <div className="shrink-0 flex flex-col items-center gap-1 self-end translate-y-1.5">
+        <button
+          type="button"
+          onPointerDown={(e) => {
+            e.preventDefault();
+            if (!meRef.current) {
+              setNotice('위에서 멤버를 선택하면 내 캐릭터를 움직일 수 있어요.');
+              return;
+            }
+            ctrlRef.current?.jump();
+          }}
+          onContextMenu={(e) => e.preventDefault()}
+          title="점프 (PC: Ctrl)"
+          className={`shrink-0 touch-none select-none w-[46px] h-[46px] sm:w-[54px] sm:h-[54px] rounded-full border-4 border-sky-200/70 bg-gradient-to-b from-sky-400 to-blue-700 text-white font-black text-[10px] leading-tight shadow-lg active:scale-90 ${selectedMember ? '' : 'opacity-50'}`}
+        >
+          🦘
+          <br />
+          점프
+        </button>
         <button
           type="button"
           // 12-05: click 대신 pointerdown — 다른 손가락으로 방향키를 누르고 있어도 바로 먹힌다 (모바일 멀티터치는 click 이 안 옴)
@@ -1632,6 +1718,7 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
           <br />
           {runOn || shiftHeld ? '달리기 ON' : '달리기'}
         </button>
+        </div>
         <button
           type="button"
           onClick={interact}
@@ -1750,6 +1837,18 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
           lobbyMembers={info.avatars.map((a) => a.name)}
         />
       )}
+      {cardGame && <CardGameModal kind={cardGame} ctx={{ member: selectedMember, clientId, getAdminCreds }} onClose={() => setCardGame(null)} />}
+      {poolPanel && (
+        <PoolPanel
+          info={pool.info}
+          onStart={() => {
+            setPoolPanel(false);
+            if (room) exitRoom();
+            pool.start();
+          }}
+          onClose={() => setPoolPanel(false)}
+        />
+      )}
       {hoopsPanel && (
         <HoopsPanel
           info={hoops.info}
@@ -1835,7 +1934,8 @@ interface NavBarProps {
   /** 12-07 마이룸·에어하키·농구슈팅 (로비 안에서만 열리는 부스): 로비로 돌아가서 연다 */
   onLobbyBooth?: (boothKey: string) => void;
 }
-const NAV_MINIGAMES: { key: string; icon: string; title: string; accent: string }[] = [
+/** booth: 로비 부스로 여는 게임 · card: 카드 게임 모달 (12-08 미니게임으로 모음) */
+const NAV_MINIGAMES: { key: string; icon: string; title: string; accent: string; isNew?: boolean; booth?: string; card?: CardGameKind }[] = [
   { key: 'slot', icon: '🎰', title: '777', accent: '#ef4444' },
   { key: 'janken', icon: '✊', title: '짱켄맨', accent: '#3b82f6' },
   { key: 'pachinko', icon: '🪙', title: '파친코', accent: '#10b981' },
@@ -1843,10 +1943,22 @@ const NAV_MINIGAMES: { key: string; icon: string; title: string; accent: string 
   { key: 'holdem', icon: '🃏', title: '얼티밋 홀덤', accent: '#16a34a' },
   { key: 'darts', icon: '🎯', title: '다트', accent: '#f59e0b' },
   { key: 'medal', icon: '🪙', title: '메달 푸셔', accent: '#eab308' }, // 12-06: 메달 푸셔 → 미니게임 안으로
+  // 12-08: 1:1 컴퓨터 카드 게임 + 로비 부스 게임들도 미니게임 안으로
+  { key: 'ladder', icon: '🪜', title: '사다리타기', accent: '#eab308', booth: 'booth:ladder' },
+  { key: 'hockey', icon: '🏒', title: '에어하키', accent: '#06b6d4', booth: 'booth:hockey' },
+  { key: 'hoops', icon: '🏀', title: '농구 슈팅', accent: '#f97316', booth: 'booth:hoops' },
+  { key: 'blackjack', icon: '🃏', title: '블랙잭', accent: '#16a34a', isNew: true, card: 'blackjack' },
+  { key: 'matgo', icon: '🎴', title: '맞고', accent: '#dc2626', isNew: true, card: 'matgo' },
+  { key: 'pool', icon: '🎱', title: '당구(포켓볼)', accent: '#10b981', isNew: true, booth: 'booth:pool' },
+  { key: 'alkkagi', icon: '⚫', title: '알까기', accent: '#b45309', isNew: true, card: 'alkkagi' },
+  { key: 'seotda', icon: '🎴', title: '섯다', accent: '#9333ea', isNew: true, card: 'seotda' },
 ];
+/** 미니게임 메뉴에서 빠진 로비 부스 (부스 버튼 줄에는 안 보임) */
+const MINI_BOOTHS = new Set(NAV_MINIGAMES.map((g) => g.booth).filter(Boolean) as string[]);
 export function ArcadeNavBar({ machines, reservations, viewers, suspendedMachines, allSuspended, medalSuspended = false, serverClockOffset, selectedMember, clientId, getAdminCreds, activeKey, locked, onPick, onLobbyBooth }: NavBarProps) {
   const cabinets = useMemo(buildCabinets, []);
   const [panel, setPanel] = useState<LobbyBoothKind | null>(null);
+  const [cardGame, setCardGame] = useState<CardGameKind | null>(null);
   const [dressOpen, setDressOpen] = useState(false);
   const looks = useLobbyLooks();
   const [isDesktop, setIsDesktop] = useState(() => typeof window !== 'undefined' && window.matchMedia('(min-width: 640px)').matches);
@@ -1898,7 +2010,13 @@ export function ArcadeNavBar({ machines, reservations, viewers, suspendedMachine
           activeKey={activeKey}
           statusOf={(k) => statusOf(k).status}
           onSingle={(k) => !locked && onPick(k)}
-          onMinigame={(k) => onPick(k)}
+          onMinigame={(k) => {
+            const g = NAV_MINIGAMES.find((x) => x.key === k);
+            if (g?.card) setCardGame(g.card);
+            else if (g?.booth === 'booth:ladder') setPanel('ladder');
+            else if (g?.booth) onLobbyBooth?.(g.booth);
+            else onPick(k);
+          }}
           minigameLocked={locked}
           renderCabinet={(c) => {
             const v = statusOf(c.key);
@@ -1942,8 +2060,8 @@ export function ArcadeNavBar({ machines, reservations, viewers, suspendedMachine
         ))}
         <DressButton onClick={() => setDressOpen(true)} />
         {/* 12-07: 로비와 같은 순서 — 마이룸은 치장실 오른쪽, 에어하키·농구슈팅은 맨 끝. 이 셋은 로비 안에서 열리므로 로비로 돌아가서 연다 */}
-        {[...LOBBY_BOOTHS.filter((b) => b.kind === 'room'), ...LOBBY_BOOTHS.filter((b) => b.kind !== 'room')].map((b) => {
-          const inLobbyOnly = b.kind === 'room' || b.kind === 'hockey' || b.kind === 'hoops';
+        {[...LOBBY_BOOTHS.filter((b) => b.kind === 'room'), ...LOBBY_BOOTHS.filter((b) => b.kind !== 'room' && !MINI_BOOTHS.has(b.key))].map((b) => {
+          const inLobbyOnly = b.kind === 'room' || b.kind === 'hockey' || b.kind === 'hoops' || b.kind === 'pool';
           if (inLobbyOnly && !onLobbyBooth) return null;
           return (
             <button
@@ -1969,6 +2087,7 @@ export function ArcadeNavBar({ machines, reservations, viewers, suspendedMachine
           lobbyMembers={viewers.map((v) => v.member).filter(Boolean)}
         />
       )}
+      {cardGame && <CardGameModal kind={cardGame} ctx={{ member: selectedMember, clientId, getAdminCreds }} onClose={() => setCardGame(null)} />}
       {dressOpen && (
         <AvatarDresser
           member={selectedMember}

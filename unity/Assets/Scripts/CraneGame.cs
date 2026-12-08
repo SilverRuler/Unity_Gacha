@@ -702,7 +702,7 @@ public partial class CraneGame : MonoBehaviour
         var slabs = new[]
         {
             (cx: 0.69f, cy: PLUSH_FLOOR_Y - 0.06f, cz: 0f, w: 2.16f, h: 0.12f, d: 3.76f, f: 0.55f),
-            (cx: -1.10f, cy: PUSHER_DECK_Y - 0.06f, cz: -0.7375f, w: 1.32f, h: 0.12f, d: 2.285f, f: 0.22f),   // 2026-12-06: 밑판 길이 -20% (뒤 끝 -1.88 고정, 길이 2.856→2.285, 앞 끝 0.976→0.405)
+            (cx: -1.10f, cy: PUSHER_DECK_Y - 0.06f, cz: -0.6805f, w: 1.32f, h: 0.12f, d: 2.399f, f: 0.22f),   // 12-07 +5% (2.285→2.399, 앞 끝 0.519)   // 2026-12-06: 밑판 길이 -20% (뒤 끝 -1.88 고정, 길이 2.856→2.285, 앞 끝 0.976→0.405)
         };
         var pit = Std("#1e293b", 0.22f, 0.58f);
         var deckMat = Std("#0f172a", 0.45f, 0.24f, "#0c4a6e", 0.18f);
@@ -718,6 +718,25 @@ public partial class CraneGame : MonoBehaviour
         V(stageVis, MeshGen.BoxSingle(bg.w, bg.h, bg.d), Trans("#fde68a", 0.30f), new Vector3(bg.cx, bg.cy, bg.cz), name: "Barricade");
         V(stageVis, MeshGen.BoxSingle(bg.w + 0.018f, 0.035f, bg.d + 0.015f), Std("#facc15", 0f, 0.5f, "#eab308", 0.85f), new Vector3(bg.cx, PLUSH_FLOOR_Y + PUSHER_BARRICADE_H + 0.005f, bg.cz), name: "Barricade Rim");
         BoxCol(phys, new Vector3(bg.cx, bg.cy, bg.cz), new Vector3(bg.w / 2, bg.h / 2, bg.d / 2), null, 0.20f, 0, L_STAGE, "Barricade");
+
+        // 12-07 밀대 뒤 대각 경사판: 밀대가 앞으로 나갈 때 뒤쪽 빈틈(뒷벽 z -1.84 ~ 밀대 뒷면 -1.41)에 캡슐이 떨어져 끼던 문제.
+        //  뒷벽 위(높음) → 밀대 윗면 바로 위(낮음)로 기울어, 떨어진 캡슐이 앞으로 흘러내린다. 밀대는 판 아래로 지나감(틈 0.04 < 캡슐).
+        {
+            const float zBack = PR_Z_BACK, zFront = PR_Z_FRONT, yLow = PR_Y_LOW, yHigh = PR_Y_HIGH; // 12-08 경사 완화 (0.965→0.845)
+            float run = zFront - zBack, rise = yHigh - yLow, len = Mathf.Sqrt(run * run + rise * rise), ang = Mathf.Atan2(rise, run);
+            var rc = new Vector3(-1.10f, (yLow + yHigh) / 2f, (zBack + zFront) / 2f);
+            var rr = ThreeEuler(ang, 0, 0);
+            var rampMat = Std("#334155", 0.55f, 0.3f, "#0c4a6e", 0.12f);
+            V(stageVis, MeshGen.BoxSingle(1.32f, 0.03f, len), rampMat, rc, rr, name: "Pusher Back Ramp");
+            BoxCol(phys, rc, new Vector3(0.66f, 0.015f, len / 2f), rr, 0.35f, 0, L_STAGE, "Pusher Back Ramp"); // 12-08 마찰 0.08→0.35
+            // 옆 삼각 막이 (투명) — 경사판 양옆으로 캡슐이 새지 않게, 밀대 높이 위만
+            var tri = Trans("#94a3b8", 0.18f);
+            foreach (var sx in new[] { -1.10f - 0.66f, -1.10f + 0.66f })
+            {
+                V(stageVis, MeshGen.BoxSingle(0.02f, rise, run), tri, new Vector3(sx, yLow + rise / 2f, rc.z), name: "Ramp Side");
+            }
+            V(stageVis, MeshGen.BoxSingle(1.34f, 0.025f, 0.03f), Std("#facc15", 0f, 0.5f, "#f59e0b", 0.8f), new Vector3(-1.10f, yLow + 0.005f, zFront), name: "Ramp Lip");
+        }
 
         // 왕복 밀대 (kinematic)
         pusherSliderCenterY = PUSHER_DECK_Y + PUSHER_SLIDER_HEIGHT / 2 + 0.005f;
@@ -1291,6 +1310,7 @@ public partial class CraneGame : MonoBehaviour
 
         if (spectating || !headRb) return;
         PusherUnstick(dt); // 12-07 밀판 끼임 방지
+        PusherRampDamp(); // 12-08 경사판 위 캡슐 감속
         VerifyArmSigns();
         if (CutMode) CutFixed(dt);
 

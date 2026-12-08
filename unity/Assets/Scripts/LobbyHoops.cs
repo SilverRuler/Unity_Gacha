@@ -18,6 +18,7 @@ public partial class CraneGame
     bool hpMode, hpOver;
     Transform hpRoot;
     float hpT, hpCool, hpEmitT;
+    double hpStartReal; // 12-08 실제 시각 기준 (다른 탭에 가도 시간이 흐름)
     int hpScore, hpMade, hpShots;
     PhysicsMaterial hpBallMat, hpRimMat;
     Material hpBallVis;
@@ -41,7 +42,7 @@ public partial class CraneGame
         if (!lobbyMode) return;
         if (roomMode) JsRoomExit();
         HoopsTeardown();
-        hpMode = true; hpOver = false; hpT = -3f; hpScore = hpMade = hpShots = 0; hpCool = 0f; hpEmitT = 0f;
+        hpMode = true; hpOver = false; hpT = -3f; hpStartReal = Time.realtimeSinceStartupAsDouble; hpScore = hpMade = hpShots = 0; hpCool = 0f; hpEmitT = 0f;
         hpPrevTarget = lbTargetGoal; hpPrevYaw = lbYawGoal; hpPrevPitch = lbPitchGoal; hpPrevDist = lbDistGoal;
         if (lobbyRoot) lobbyRoot.gameObject.SetActive(false);
         hpBallMat = new PhysicsMaterial("Ball") { bounciness = 0.62f, dynamicFriction = 0.4f, staticFriction = 0.4f, bounceCombine = PhysicsMaterialCombine.Maximum };
@@ -164,7 +165,7 @@ public partial class CraneGame
         if (!hpMode || !hpRoot) return;
         if (!hpOver)
         {
-            hpT += dt;
+            hpT = (float)(Time.realtimeSinceStartupAsDouble - hpStartReal) - 3f; // 탭 전환으로 프레임이 멈춰도 실제 시간으로 계산
             hpCool -= dt;
             hpEmitT -= dt;
             if (hpEmitT <= 0f) { hpEmitT = 0.25f; HpEmit(); }

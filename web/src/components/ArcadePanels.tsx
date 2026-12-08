@@ -50,6 +50,7 @@ const TITLES: Record<LobbyBoothKind, string> = {
   room: '🏠 마이룸',
   hockey: '🏒 에어하키',
   hoops: '🏀 농구 슈팅',
+  pool: '🎱 당구',
 };
 
 export default function ArcadePanel({ kind, ctx, isDesktop, onClose, onTitleChanged, lobbyMembers }: {

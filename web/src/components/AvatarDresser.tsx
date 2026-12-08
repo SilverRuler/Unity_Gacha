@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import AvatarPreview3D from './AvatarPreview3D';
 
 /**
@@ -107,7 +107,7 @@ export default function AvatarDresser({
   onSaved: (look: AvatarLook) => void;
 }) {
   const [look, setLook] = useState<AvatarLook>(() => ({ ...(current || {}) }));
-  const [tab, setTab] = useState('head');
+  const [tab, setTab] = useState('shop'); // 12-07: 치장실 열면 특별·상점 탭부터
   const [view, setView] = useState<{ dir: 'front' | 'back' | 'side'; n: number }>({ dir: 'front', n: 0 });
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ t: string; ok: boolean } | null>(null);
@@ -121,6 +121,22 @@ export default function AvatarDresser({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [look, shop]
   );
+  // 12-07: "입어보기만 돼요" 안내는 방금 입어본 1개만, 1.5초 뒤 사라짐 (여러 줄 쌓여 아래 버튼을 가리던 문제)
+  const [tryNotice, setTryNotice] = useState<SpecialItem | null>(null);
+  const prevLockedRef = useRef<string[]>([]);
+  useEffect(() => {
+    const ids = lockedSel.map((sp) => sp.item);
+    const added = lockedSel.find((sp) => !prevLockedRef.current.includes(sp.item));
+    prevLockedRef.current = ids;
+    if (!added) {
+      if (tryNotice && !ids.includes(tryNotice.item)) setTryNotice(null);
+      return;
+    }
+    setTryNotice(added);
+    const t = setTimeout(() => setTryNotice((cur) => (cur?.item === added.item ? null : cur)), 1500);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lockedSel]);
   const set = (k: string, v: string | undefined) => setLook((l) => ({ ...l, [k]: v }));
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
@@ -266,7 +282,7 @@ export default function AvatarDresser({
         ) : (
           <div className="flex flex-col sm:flex-row min-h-0 flex-1">
             <div className="shrink-0 sm:w-[260px] p-3 flex flex-col items-center gap-2 border-b sm:border-b-0 sm:border-r border-slate-800 bg-gradient-to-b from-fuchsia-950/30 to-slate-950">
-              <div className="relative w-full h-[210px] sm:h-[300px] rounded-xl bg-slate-950/60 border border-fuchsia-900/50 overflow-hidden">
+              <div className="relative w-full h-[189px] sm:h-[300px] rounded-xl bg-slate-950/60 border border-fuchsia-900/50 overflow-hidden">
                 <AvatarPreview3D look={look} base={baseColor} view={view} />
                 <div className="absolute bottom-1.5 inset-x-1.5 flex gap-1 justify-center pointer-events-none">
                   {([['front', '정면'], ['side', '옆'], ['back', '뒤']] as const).map(([d, t]) => (
@@ -282,7 +298,7 @@ export default function AvatarDresser({
                 <button type="button" onClick={() => setLook({})} className="flex-1 py-1.5 rounded-lg bg-slate-800 border border-slate-600 text-[11px] font-black text-slate-200 cursor-pointer">↺ 기본</button>
                 <button type="button" onClick={() => setLook({ ...(current || {}) })} disabled={!dirty} className="flex-1 py-1.5 rounded-lg bg-slate-800 border border-slate-600 text-[11px] font-black text-slate-200 cursor-pointer disabled:opacity-40">되돌리기</button>
               </div>
-              {lockedSel.map((sp) => (
+              {(tryNotice ? [tryNotice] : []).map((sp) => (
                 <div key={sp.item} className="w-full rounded-lg px-2 py-1.5 text-[11px] font-bold bg-amber-500/15 text-amber-100 border border-amber-500/40">
                   {sp.ach ? (
                     <>🔒 「{itemLabel(sp.item)}」은 업적 「{sp.achLabel}」({sp.achDesc}) 달성 시 사용 가능 — 지금은 입어보기만 돼요</>

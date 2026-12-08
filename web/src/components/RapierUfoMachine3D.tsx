@@ -3419,7 +3419,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
               // 우측 캡슐 보관 구역 바닥 (X ∈ [-0.39, +1.77])
               { cx: 0.69, cy: PLUSH_FLOOR_Y - 0.06, cz: 0, w: 2.16, h: 0.12, d: 3.76, friction: 0.55 },
               // 좌후방 밀판 하단 고정 선반 (X ∈ [-1.76, -0.44], Z ∈ [-1.88, +0.50], 앞쪽은 WIN 배출구로 개방!)
-              { cx: -1.10, cy: PUSHER_DECK_Y - 0.06, cz: -0.7375, w: 1.32, h: 0.12, d: 2.285, friction: 0.22 }, // 12-06 밑판 -20% (뒤 끝 -1.88, 앞 끝 0.405)
+              { cx: -1.10, cy: PUSHER_DECK_Y - 0.06, cz: -0.6805, w: 1.32, h: 0.12, d: 2.399, friction: 0.22 }, // 12-06 밑판 -20% (뒤 끝 -1.88, 앞 끝 0.405)
             ]
           : [];
         const pusherBarricadeGuards = isPusherMachine

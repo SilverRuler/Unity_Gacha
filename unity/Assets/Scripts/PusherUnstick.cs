@@ -11,6 +11,29 @@ using static GachaConfig;
 public partial class CraneGame
 {
     const float UNSTICK_SEC = 1.5f;
+    // 밀대 뒤 경사판 (Rapier 좌표) — 12-08 완만하게
+    const float PR_Z_BACK = -1.84f, PR_Z_FRONT = -1.36f, PR_Y_LOW = 0.665f, PR_Y_HIGH = 0.845f;
+    const float RAMP_MAX_V = 0.35f, RAMP_MAX_W = 2.5f;
+    [System.NonSerialized] public bool simNoRampDamp; // 에디터 비교 테스트용
+
+    /// 12-08 경사판 위·바로 앞에서는 캡슐 속도를 제한 → 스르르 미끄러져 내려와 조용히 내려앉게 (대포처럼 튀어나가 앞 상품을 쓸어내던 문제)
+    void PusherRampDamp()
+    {
+        if (!IsPusher || simNoRampDamp) return;
+        foreach (var p in prizes.Values)
+        {
+            if (!p.rb || p.rb.isKinematic || wonSet.Contains(p.id)) continue;
+            var pp = R(p.rb.position);
+            if (ClawHoldPhases.Contains(phase) && headRb && (p.rb.position - headRb.position).magnitude < 0.55f) continue; // 집게에 잡힌 캡슐은 제외
+            if (pp.x > PUSHER_BARRICADE_X || pp.z > PR_Z_FRONT + 0.45f || pp.y < PUSHER_DECK_Y + PUSHER_CAPSULE_RADIUS + 0.06f) continue;
+            var v = p.rb.linearVelocity;
+            var hv = new Vector3(v.x, 0f, v.z);
+            if (hv.magnitude > RAMP_MAX_V) hv = hv.normalized * RAMP_MAX_V;
+            float vy = Mathf.Max(v.y, -1.6f);
+            p.rb.linearVelocity = new Vector3(hv.x, vy, hv.z);
+            if (p.rb.angularVelocity.magnitude > RAMP_MAX_W) p.rb.angularVelocity = p.rb.angularVelocity.normalized * RAMP_MAX_W;
+        }
+    }
     readonly Dictionary<string, float> pusherStuckT = new Dictionary<string, float>();
     static readonly HashSet<string> ClawHoldPhases = new HashSet<string> { "descending", "closing", "lifting", "carrying" };
 

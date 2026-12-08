@@ -5,8 +5,8 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 
-type Game = 'slot' | 'janken' | 'pachinko' | 'medal' | 'holdem' | 'darts';
-const GAME_LABEL: Record<Game, string> = { slot: '777', janken: '짱켄맨', pachinko: '파친코', medal: '메달 푸셔', holdem: '얼티밋 홀덤', darts: '다트' };
+type Game = 'slot' | 'janken' | 'pachinko' | 'medal' | 'holdem' | 'darts' | 'blackjack' | 'matgo' | 'alkkagi' | 'seotda';
+const GAME_LABEL: Record<Game, string> = { slot: '777', janken: '짱켄맨', pachinko: '파친코', medal: '메달 푸셔', holdem: '얼티밋 홀덤', darts: '다트', blackjack: '블랙잭', matgo: '맞고', alkkagi: '알까기', seotda: '섯다' };
 interface Quota {
   type: string;
   label: string;
