@@ -23,8 +23,8 @@ public partial class CraneGame
         g.position = new Vector3(F(o["x"], 0f), 0f, F(o["z"], 0f));
         lbGift = g;
         // 바닥 빛 링 + 빛기둥
-        V(g, MeshGen.Ring(0.36f, 0.46f, 32), Std("#fde047", 0f, 0.4f, "#facc15", 2.2f), new Vector3(0, 0.012f, 0), Quaternion.Euler(90f, 0, 0), name: "Gift Ring");
-        V(g, MeshGen.Cylinder(0.22f, 0.3f, 5f, 16), Trans("#fde68a", 0.16f), new Vector3(0, 2.5f, 0), name: "Gift Beam");
+        V(g, MeshGen.Ring(0.42f, 0.56f, 32), Std("#fde047", 0f, 0.4f, "#facc15", 2.4f), new Vector3(0, 0.012f, 0), Quaternion.Euler(90f, 0, 0), name: "Gift Ring");
+        V(g, MeshGen.Cylinder(0.28f, 0.38f, 9f, 16), Trans("#fde68a", 0.26f), new Vector3(0, 4.5f, 0), name: "Gift Beam");
         var box = new GameObject("Gift Box").transform; box.SetParent(g, false); box.localPosition = new Vector3(0, 0.45f, 0);
         lbGiftBox = box;
         V(box, MeshGen.BoxSingle(0.42f, 0.36f, 0.42f), Std("#dc2626", 0.2f, 0.35f, "#ef4444", 0.5f), Vector3.zero, name: "Box");

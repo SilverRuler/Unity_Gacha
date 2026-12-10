@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 
 import type { LobbyControl } from '../unity/unityLobbyEngine';
 import { sfx } from '../lib/sfx';
 import { SfxToggle } from './CardGames';
+import AdminQuotaReset from './AdminQuotaReset';
 
 /**
  * 🎱 로비 당구(포켓볼) 챌린지 (2026-12-08)
@@ -92,7 +93,7 @@ export function usePool({ ctrlRef, me, clientId, getAdminCreds, notify }: { ctrl
   return { game, info, start, onEvent, leave, loadInfo };
 }
 
-export function PoolPanel({ info, onStart, onClose }: { info: Info | null; onStart: () => void; onClose: () => void }) {
+export function PoolPanel({ info, me, onStart, onClose }: { info: Info | null; me?: string; onStart: () => void; onClose: () => void }) {
   const left = info ? Math.max(0, info.limit - info.used) : 0;
   return (
     <>
@@ -121,6 +122,7 @@ export function PoolPanel({ info, onStart, onClose }: { info: Info | null; onSta
             닫기
           </button>
         </div>
+        {me && <div className="mt-2"><AdminQuotaReset game="pool" member={me} /></div>}
       </div>
     </>
   );

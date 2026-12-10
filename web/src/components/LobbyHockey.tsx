@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
 import type { LobbyControl } from '../unity/unityLobbyEngine';
+import AdminQuotaReset from './AdminQuotaReset';
 
 /**
  * 🏒 로비 에어하키 (2026-12-05)
@@ -371,6 +372,7 @@ export function HockeyPanel({ me, online, ai, onAi, onChallenge, onClose }: { me
         ) : (
           <div className="text-[11px] text-slate-500">아직 대전 기록이 없어요.</div>
         )}
+        {me && <div className="mt-3"><AdminQuotaReset game="hockey" member={me} /></div>}
       </div>
     </>
   );

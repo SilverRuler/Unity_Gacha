@@ -125,10 +125,11 @@ public partial class CraneGame
 
     void PlAddBall(int n, Vector2 p)
     {
-        // 줄무늬 공(9~15): 흰 공 + 가운데 색 띠
-        var t = V(plRoot, MeshGen.Sphere(PL_R, 16, 12), Std(n >= 9 ? "#f8fafc" : PL_COLORS[n], 0.1f, 0.25f), new Vector3(p.x, PL_Y + PL_R, p.y), name: "Ball " + n).transform;
-        if (n >= 9) V(t, MeshGen.Sphere(PL_R * 1.006f, 16, 10), Std(PL_COLORS[n], 0.1f, 0.25f), Vector3.zero, scale: new Vector3(0.62f, 1f, 1f), name: "Stripe"); // 띠가 위에서도 보이게 세로로
-        if (n == 8) V(t, MeshGen.Sphere(PL_R * 0.42f, 10, 8), Std("#f8fafc", 0f, 0.4f), new Vector3(0, PL_R * 0.72f, 0), name: "Eight Dot");
+        // 플레이어가 쓰는 수구(0번)만 흰색(#f8fafc), 1~15번 표적 공은 전부 고유 색상으로 칠해 혼동 방지
+        var baseCol = n == 0 ? "#f8fafc" : PL_COLORS[n];
+        var t = V(plRoot, MeshGen.Sphere(PL_R, 16, 12), Std(baseCol, 0.1f, 0.25f), new Vector3(p.x, PL_Y + PL_R, p.y), name: "Ball " + n).transform;
+        if (n >= 9) V(t, MeshGen.Sphere(PL_R * 1.006f, 16, 10), Std("#1e293b", 0.1f, 0.35f), Vector3.zero, scale: new Vector3(0.28f, 1f, 1f), name: "Stripe");
+        if (n == 8) V(t, MeshGen.Sphere(PL_R * 0.42f, 10, 8), Std("#facc15", 0f, 0.4f), new Vector3(0, PL_R * 0.72f, 0), name: "Eight Dot");
         plBalls.Add(new PlBall { n = n, p = p, t = t });
     }
 

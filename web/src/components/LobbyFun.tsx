@@ -322,5 +322,18 @@ export function useLobbyTreasure(
       }
     }, 350);
   };
-  return { toast, onMyPos };
+  const relocateGift = async () => {
+    const { ok, data } = await post({ action: 'relocate' }, '/api/arcade/treasure').catch(() => ({ ok: false, data: null as any }));
+    if (ok && data?.success && data.gift) {
+      const g: Gift = data.gift;
+      gift.current = g;
+      shownId.current = g.id;
+      ctrlRef.current?.treasure({ id: g.id, x: g.x, z: g.z });
+      say(`🎁 선물상자를 새 위치로 옮겼어요! (${g.x}, ${g.z})`, 5000);
+      return true;
+    }
+    say(data?.message || '선물상자 재위치에 실패했어요.', 4000);
+    return false;
+  };
+  return { toast, onMyPos, relocateGift };
 }

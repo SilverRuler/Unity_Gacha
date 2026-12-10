@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MEMBERS } from '../constants/members';
 import type { LobbyBoothKind } from '../unity/unityLobbyEngine';
+import AdminQuotaReset from './AdminQuotaReset';
 
 export interface ArcadeApiCtx {
   member: string;
@@ -408,6 +409,7 @@ function BetLadder({ ctx }: { ctx: ArcadeApiCtx }) {
           </div>
         </div>
       )}
+      {ctx.member && <div className="mt-3"><AdminQuotaReset game="ladder" member={ctx.member} /></div>}
     </div>
   );
 }

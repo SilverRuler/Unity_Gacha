@@ -27,16 +27,30 @@ interface PlayRow {
 }
 
 const PAGE = 10;
+const GAME_TABS: { key: string; label: string }[] = [
+  { key: 'all', label: '전체' },
+  { key: 'crane', label: '크레인' },
+  { key: 'slot', label: '777' },
+  { key: 'janken', label: '짱켄맨' },
+  { key: 'roulette', label: '룰렛' },
+  { key: 'capsule', label: '캡슐토이' },
+  { key: 'pachinko', label: '파친코' },
+  { key: 'medal', label: '메달 푸셔' },
+  { key: 'holdem', label: '홀덤' },
+  { key: 'darts', label: '다트' },
+];
 const fmtTime = (t: number) =>
   new Date(t + 9 * 3600_000).toISOString().replace('T', ' ').slice(0, 16);
 
 export default function AllPlaysFeed({ onReplay }: { onReplay: (replayId: string) => void }) {
+  const [gameFilter, setGameFilter] = useState<string>('all');
   const [page, setPage] = useState(1);
   const [rows, setRows] = useState<PlayRow[] | null>(null);
   const [total, setTotal] = useState(0);
   const load = useCallback(async () => {
     try {
-      const r = await fetch(`/api/gacha/plays?offset=${(page - 1) * PAGE}&limit=${PAGE}`, { cache: 'no-store' });
+      const gq = gameFilter !== 'all' ? `&game=${encodeURIComponent(gameFilter)}` : '';
+      const r = await fetch(`/api/gacha/plays?offset=${(page - 1) * PAGE}&limit=${PAGE}${gq}`, { cache: 'no-store' });
       const d = await r.json();
       if (d?.success) {
         setRows(d.plays || []);
@@ -45,7 +59,7 @@ export default function AllPlaysFeed({ onReplay }: { onReplay: (replayId: string
     } catch {
       /* 다음 갱신 때 다시 */
     }
-  }, [page]);
+  }, [page, gameFilter]);
   useEffect(() => {
     load();
     // 첫 페이지는 새 플레이가 계속 올라오므로 주기적으로 갱신
@@ -55,11 +69,34 @@ export default function AllPlaysFeed({ onReplay }: { onReplay: (replayId: string
   }, [load, page]);
   const pages = Math.max(1, Math.ceil(total / PAGE));
 
-  if (!rows) return <p className="text-xs text-slate-500 py-4 text-center">불러오는 중...</p>;
+  const tabBar = (
+    <div className="flex flex-wrap gap-1 mb-2.5">
+      {GAME_TABS.map((t) => (
+        <button
+          key={t.key}
+          type="button"
+          onClick={() => {
+            setGameFilter(t.key);
+            setPage(1);
+          }}
+          className={`px-2.5 py-1 rounded-lg border text-[11px] font-black cursor-pointer transition-colors ${
+            gameFilter === t.key
+              ? 'bg-fuchsia-500/25 border-fuchsia-400 text-fuchsia-100'
+              : 'bg-slate-900/90 border-slate-700 text-slate-400 hover:text-white'
+          }`}
+        >
+          {t.label}
+        </button>
+      ))}
+    </div>
+  );
+
+  if (!rows) return <>{tabBar}<p className="text-xs text-slate-500 py-4 text-center">불러오는 중...</p></>;
   if (rows.length === 0)
-    return <p className="text-xs text-slate-500 py-4 text-center">아직 기록된 플레이가 없어요. 이제부터 모든 판이 리플레이로 남아요!</p>;
+    return <>{tabBar}<p className="text-xs text-slate-500 py-4 text-center">이 게임에 아직 기록된 플레이가 없어요.</p></>;
   return (
     <>
+      {tabBar}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
         {rows.map((p) => (
           <div

@@ -117,6 +117,9 @@ export function BigDollStage({ selectedMember, selectedMemberTickets, sandboxMod
   const [msg, setMsg] = useState('');
   const [doorOpen, setDoorOpen] = useState(false);
   const [recent, setRecent] = useState<Recent[]>([]);
+  const [soldOut, setSoldOut] = useState(false);
+  const [wonBy, setWonBy] = useState<string | null>(null);
+  const [refillBusy, setRefillBusy] = useState(false);
   const digitsRef = useRef<HTMLDivElement | null>(null);
   const needleRef = useRef<SVGGElement>(null);
   const barRef = useRef<HTMLDivElement | null>(null);
@@ -139,7 +142,15 @@ export function BigDollStage({ selectedMember, selectedMemberTickets, sandboxMod
     if (sandboxMode) return;
     fetch(`${API}?doll=${D.doll}&_t=${Date.now()}`, { cache: 'no-store' })
       .then((r) => r.json())
-      .then((d) => d?.success && Array.isArray(d.recent) && setRecent(d.recent))
+      .then((d) => {
+        if (!d?.success) return;
+        if (Array.isArray(d.recent)) setRecent(d.recent);
+        const so = Boolean(d.soldOut);
+        setSoldOut(so);
+        setWonBy(d.wonBy || null);
+        if (so) setDoorOpen(true);
+        else if (phaseRef.current === 'idle') setDoorOpen(false);
+      })
       .catch(() => {});
   }, [sandboxMode, D.doll]);
   useEffect(() => {
@@ -266,6 +277,10 @@ export function BigDollStage({ selectedMember, selectedMemberTickets, sandboxMod
         return setMsg(d?.message || '판정하지 못했어요.');
       }
       const cents = Number(d.cents);
+      if (d.won) {
+        setSoldOut(true);
+        setWonBy(selectedMember || null);
+      }
       finish(cents >= 0 ? cents : 0, !!d.won);
       const shown = cents >= 0 ? fmt(cents) : '시간 초과';
       onPlayedRef.current?.({
@@ -284,6 +299,33 @@ export function BigDollStage({ selectedMember, selectedMemberTickets, sandboxMod
   };
   const stopRef = useRef<(() => void) | null>(null);
   stopRef.current = stop;
+
+  const adminRefill = async () => {
+    if (refillBusy) return;
+    setRefillBusy(true);
+    setMsg('');
+    try {
+      const r = await fetch(API, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'admin_refill', doll: D.doll, ...creds() }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!d?.success) return setMsg(d?.message || '리필 실패');
+      setSoldOut(false);
+      setWonBy(null);
+      setDoorOpen(false);
+      frozen.current = null;
+      setResult(null);
+      setPhase('idle');
+      setMsg('📦 상품을 리필했어요!');
+    } catch {
+      setMsg('네트워크 오류');
+    } finally {
+      setRefillBusy(false);
+    }
+  };
+  const isAdmin = !sandboxMode && Boolean(creds().adminId && creds().adminPw);
 
   // 스페이스 / 엔터 = STOP (실행 중일 때만)
   useEffect(() => {
@@ -422,6 +464,10 @@ export function BigDollStage({ selectedMember, selectedMemberTickets, sandboxMod
             >
               STOP
             </button>
+          ) : soldOut && !sandboxMode ? (
+            <div className="mx-auto w-full rounded-2xl bg-slate-800/90 border border-amber-400/50 px-3 py-2.5 text-center text-xs font-black text-amber-200">
+              🔒 품절됨{wonBy ? ` (${wonBy}님이 뽑아감)` : ''} · 정기 리필(10:30·14:00·23:00) 또는 관리자 리필 대기
+            </div>
           ) : (
             <button
               type="button"
@@ -430,6 +476,16 @@ export function BigDollStage({ selectedMember, selectedMemberTickets, sandboxMod
               className="mx-auto w-full py-3 rounded-2xl bg-gradient-to-b from-fuchsia-500 to-pink-600 border-2 border-pink-200 text-white text-sm sm:text-base font-black shadow-[0_4px_0_#831843] active:translate-y-0.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
             >
               {phase === 'judging' ? '판정 중…' : suspended ? '점검 중' : sandboxMode ? '연습 시작' : `🎟️ ${BIGDOLL_COST}장 넣고 시작`}
+            </button>
+          )}
+          {isAdmin && soldOut && (
+            <button
+              type="button"
+              disabled={refillBusy}
+              onClick={adminRefill}
+              className="mx-auto w-full py-2 rounded-xl bg-amber-600 border border-amber-200 text-white text-xs font-black cursor-pointer hover:bg-amber-500 disabled:opacity-50"
+            >
+              {refillBusy ? '리필 중…' : '📦 관리자 상품 리필'}
             </button>
           )}
           {running && <div className="text-center text-[10px] text-slate-400">스페이스바로도 STOP</div>}

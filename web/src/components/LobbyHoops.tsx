@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
 import type { LobbyControl } from '../unity/unityLobbyEngine';
+import AdminQuotaReset from './AdminQuotaReset';
 
 /**
  * 🏀 로비 농구 슈팅 머신 (2026-12-06)
@@ -67,7 +68,7 @@ export function useHoops({ ctrlRef, me, clientId, getAdminCreds, notify }: { ctr
   return { game, info, start, onEvent, shoot, leave, loadInfo };
 }
 
-export function HoopsPanel({ info, onStart, onClose }: { info: Info | null; onStart: () => void; onClose: () => void }) {
+export function HoopsPanel({ info, me, onStart, onClose }: { info: Info | null; me?: string; onStart: () => void; onClose: () => void }) {
   const left = info ? Math.max(0, info.limit - info.used) : 0;
   return (
     <>
@@ -94,6 +95,7 @@ export function HoopsPanel({ info, onStart, onClose }: { info: Info | null; onSt
             닫기
           </button>
         </div>
+        {me && <div className="mt-2"><AdminQuotaReset game="hoops" member={me} /></div>}
       </div>
     </>
   );

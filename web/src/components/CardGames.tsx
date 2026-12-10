@@ -322,6 +322,9 @@ type MgView = {
   died: boolean;
   canShake: boolean;
   shake: [boolean, boolean];
+  bomb: [number, number];
+  passTokens: [number, number];
+  bombMonths: number[];
 };
 
 function Captured({ ids, s, label, go }: { ids: number[]; s: Score; label: string; go: number }) {
@@ -356,7 +359,7 @@ function Captured({ ids, s, label, go }: { ids: number[]; s: Score; label: strin
   );
 }
 
-const EV_TEXT: Record<string, string> = { shake: '🫨 흔들기!', jjok: '쪽!', ppuk: '뻑!', ddadak: '따닥!', sweep: '싹쓸이!', eatppuk: '뻑 먹기!' };
+const EV_TEXT: Record<string, string> = { shake: '🫨 흔들기!', bomb: '💣 폭탄!', pass: '🃏 폭탄 패스', jjok: '쪽!', ppuk: '뻑!', ddadak: '따닥!', sweep: '싹쓸이!', eatppuk: '뻑 먹기!' };
 function describe(evs: Ev[], who: 0 | 1, name: string) {
   const mine = evs.filter((e) => e.who === who);
   if (!mine.length) return '';
@@ -378,7 +381,7 @@ function describe(evs: Ev[], who: 0 | 1, name: string) {
   return `${name}: ${parts.join(' · ')}`;
 }
 
-const MG_SPECIAL = new Set(['jjok', 'ppuk', 'ddadak', 'sweep', 'eatppuk']);
+const MG_SPECIAL = new Set(['bomb', 'jjok', 'ppuk', 'ddadak', 'sweep', 'eatppuk']);
 function mgSound(v: MgView, action: string) {
   if (action === 'start') return sfx.shuffle(); // 패 돌리는 소리는 한 장씩 (MatgoGame 의 deal)
   if (action === 'bet') {
@@ -492,7 +495,7 @@ export function MatgoGame({ ctx, onClose }: { ctx: Ctx; onClose: () => void }) {
             <br />
             패를 받고 나서 <b className="text-amber-300">다이 · 그대로 · 따블(판돈 2장, 보상 2배)</b> · 같은 달 3장이면 흔들기(점수 ×2)
             <br />
-            <span className="text-slate-400">쪽·뻑·따닥·싹쓸이 · 피박/광박/멍박 · 폭탄·보너스패 없음</span>
+            <span className="text-slate-400">쪽·뻑·따닥·싹쓸이 · 피박/광박/멍박 · 💣폭탄(3장+바닥1장 → 피1·×2·패스2) · 보너스패 없음</span>
           </div>
         </div>
       ) : (
@@ -500,7 +503,7 @@ export function MatgoGame({ ctx, onClose }: { ctx: Ctx; onClose: () => void }) {
           {/* 컴퓨터 */}
           <div className="flex items-start gap-2">
             <div className="flex shrink-0 pt-1">{Array.from({ length: deal ? deal.cpu : g.oppCount }).map((_, i) => <div key={i} style={{ marginLeft: i ? -26 : 0 }}><Hwatu id={0} back /></div>)}</div>
-            <div className="flex-1 min-w-0"><Captured ids={g.caps[1]} s={g.score[1]} label={`🤖 컴퓨터 (${deal ? deal.cpu : g.oppCount}장)${g.shake?.[1] ? ' · 🫨흔듦' : ''}`} go={g.go[1]} /></div>
+            <div className="flex-1 min-w-0"><Captured ids={g.caps[1]} s={g.score[1]} label={`🤖 컴퓨터 (${deal ? deal.cpu : g.oppCount}장)${g.shake?.[1] ? ' · 🫨흔듦' : ''}${g.bomb?.[1] ? ` · 💣폭탄×${2 ** g.bomb[1]}` : ''}`} go={g.go[1]} /></div>
           </div>
           {/* 바닥 */}
           <div className="rounded-lg bg-[#14532d] border border-emerald-700/60 p-2 min-h-[86px] flex items-center gap-2">
@@ -531,7 +534,36 @@ export function MatgoGame({ ctx, onClose }: { ctx: Ctx; onClose: () => void }) {
             ))}
           </div>
           {/* 나 */}
-          <Captured ids={g.caps[0]} s={g.score[0]} label={`🙋 ${ctx.member || '나'}${g.betDone ? ` · 판돈 ${g.bet}장` : ''}${g.shake?.[0] ? ' · 🫨흔듦' : ''}`} go={g.go[0]} />
+          <Captured ids={g.caps[0]} s={g.score[0]} label={`🙋 ${ctx.member || '나'}${g.betDone ? ` · 판돈 ${g.bet}장` : ''}${g.shake?.[0] ? ' · 🫨흔듦' : ''}${g.bomb?.[0] ? ` · 💣폭탄×${2 ** g.bomb[0]}` : ''}`} go={g.go[0]} />
+          {myTurn && ((g.bombMonths?.length ?? 0) > 0 || (g.passTokens?.[0] ?? 0) > 0) && (
+            <div className="flex flex-wrap justify-center gap-1.5 pt-0.5">
+              {(g.bombMonths || []).map((m) => {
+                const c = g.hand.find((id) => monthOf(id) === m);
+                if (c === undefined) return null;
+                return (
+                  <button
+                    key={m}
+                    type="button"
+                    disabled={busy}
+                    onClick={() => send({ action: 'play', id: g.id, card: c, bomb: true })}
+                    className="rounded-xl bg-gradient-to-r from-red-600 to-orange-500 border border-amber-300 px-3 py-1 text-[12px] font-black text-white shadow cursor-pointer hover:brightness-110 disabled:opacity-50"
+                  >
+                    💣 폭탄! ({m}월 3장 · 피1뺏기·×2)
+                  </button>
+                );
+              })}
+              {(g.passTokens?.[0] ?? 0) > 0 && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => send({ action: 'pass', id: g.id })}
+                  className="rounded-xl bg-amber-600 border border-amber-200 px-3 py-1 text-[12px] font-black text-white shadow cursor-pointer hover:bg-amber-500 disabled:opacity-50"
+                >
+                  🃏 폭탄 패스 ({g.passTokens[0]}장 남음)
+                </button>
+              )}
+            </div>
+          )}
           {choose && <div className="text-center text-[12px] font-black text-amber-300">바닥에서 가져갈 패를 골라 주세요 (빛나는 패)</div>}
           <div className="flex flex-wrap justify-center gap-1 pt-1">
             {(deal ? g.hand.slice(0, deal.me) : g.hand).map((c) => {

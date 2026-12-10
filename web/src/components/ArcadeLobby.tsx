@@ -1533,6 +1533,15 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
           />
         )}
         {!room && !hockey.game && !hoops.game && <QuizOverlay q={quiz.q as any} recv={quiz.recv} me={selectedMember} isAdmin={isAdminLobby} onStart={startQuiz} onCancel={cancelQuiz} />}
+        {isAdminLobby && !room && !hockey.game && !hoops.game && !pool.game && (
+          <button
+            type="button"
+            onClick={() => treasure.relocateGift()}
+            className="absolute right-3 top-14 z-30 rounded-xl bg-amber-600/90 hover:bg-amber-500 border border-amber-200 px-2.5 py-1.5 text-[11px] font-black text-white shadow-lg cursor-pointer"
+          >
+            🎁 상자 재위치
+          </button>
+        )}
         {treasure.toast && (
           <div className="absolute inset-x-0 top-24 z-30 flex justify-center pointer-events-none px-3">
             <div className="px-4 py-2 rounded-full bg-gradient-to-r from-red-500/95 to-amber-500/95 text-white text-xs font-black shadow-lg animate-bounce text-center">{treasure.toast}</div>
@@ -1841,6 +1850,7 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
       {poolPanel && (
         <PoolPanel
           info={pool.info}
+          me={selectedMember}
           onStart={() => {
             setPoolPanel(false);
             if (room) exitRoom();
@@ -1852,6 +1862,7 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
       {hoopsPanel && (
         <HoopsPanel
           info={hoops.info}
+          me={selectedMember}
           onStart={() => {
             setHoopsPanel(false);
             if (room) exitRoom();
