@@ -714,7 +714,7 @@ export function SeotdaGame({ ctx, onClose }: { ctx: Ctx; onClose: () => void }) 
       <div className="rounded-xl bg-[#0f3d2a] border border-emerald-800 p-3 min-h-[260px] flex flex-col justify-between">
         <div>
           <div className="text-[11px] font-black text-rose-200 mb-1">🤖 컴퓨터 {g?.cpuHand ? `· ${g.cpuHand}` : ''}</div>
-          <div className="flex gap-1.5 h-[66px] sm:h-[78px]">
+          <div className="flex gap-1.5 min-h-[68px] sm:min-h-[81px] lg:min-h-[115px]">
             {g ? (
               g.cpu ? (
                 g.cpu.map((c) => <Dealt key={c} delay={0}><Hwatu id={sdHwatu(c)} size="lg" /></Dealt>)
@@ -747,7 +747,7 @@ export function SeotdaGame({ ctx, onClose }: { ctx: Ctx; onClose: () => void }) 
         </div>
         <div>
           <div className="text-[11px] font-black text-amber-200 mb-1">🙋 {ctx.member || '나'} {g ? `· ${g.myHand}` : ''}</div>
-          <div className="flex gap-1.5 h-[66px] sm:h-[78px]">
+          <div className="flex gap-1.5 min-h-[68px] sm:min-h-[81px] lg:min-h-[115px]">
             {g?.me.map((c, i) => (
               <Dealt key={c} delay={i === g.me.length - 1 ? delays.me : 0}>
                 <Hwatu id={sdHwatu(c)} size="lg" />
