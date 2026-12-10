@@ -136,8 +136,9 @@ export function BlackjackGame({ ctx, onClose }: { ctx: Ctx; onClose: () => void 
       let t = 0;
       if (action === 'start') {
         sfx.shuffle();
-        [0.3, 0.45, 0.6, 0.75].forEach((a) => sfx.deal(a));
-        t = 0.9;
+        sfx.deal(0.25);
+        sfx.deal(0.45);
+        t = 0.5;
       } else if (action === 'hit' || action === 'double') {
         sfx.deal(0.05);
         t = 0.2;
@@ -174,10 +175,10 @@ export function BlackjackGame({ ctx, onClose }: { ctx: Ctx; onClose: () => void 
   return (
     <Shell title="🃏 블랙잭 · 1:1 딜러 대전" accent="#16a34a" onClose={onClose}>
       <style>{`@keyframes cg-in { from { transform: translateY(-12px) rotateY(70deg); opacity: 0 } to { transform: none; opacity: 1 } }`}</style>
-      <div className="rounded-xl bg-[#0f5132] border border-emerald-700/60 p-3 min-h-[260px] flex flex-col justify-between">
+      <div className="rounded-xl bg-[#0f5132] border border-emerald-700/60 p-3 lg:p-6 min-h-[260px] lg:min-h-[420px] flex flex-col justify-between">
         <div>
           <div className="text-[11px] font-black text-emerald-200 mb-1">🤖 딜러 {hand ? `· ${hand.dealerTotal}${hand.done ? '' : ' + ?'}` : ''}</div>
-          <div className="flex h-[88px]">{hand ? hand.dealer.map((c, i) => <PlayingCard key={i + (c ? c.r + c.s : 'x')} c={c} i={i} />) : <div className="text-[12px] text-emerald-200/60 self-center">딜러는 17 이상이면 멈춰요</div>}</div>
+          <div className="flex h-[88px]">{hand ? hand.dealer.map((c, i) => <PlayingCard key={i + (c ? c.r + c.s : 'x')} c={c} i={i} />) : <div className="flex items-center gap-2"><PlayingCard c={null} i={0} /><span className="text-[12px] text-emerald-200/80 font-bold">딜러는 17 이상이면 멈춰요</span></div>}</div>
         </div>
         <div className="text-center py-2 min-h-[44px]">
           {hand?.done ? (
@@ -186,12 +187,16 @@ export function BlackjackGame({ ctx, onClose }: { ctx: Ctx; onClose: () => void 
               <div className="text-[12px] font-bold text-emerald-100">{hand.payout > 0 ? `가챠권 +${hand.payout}장 (건 것 ${hand.bet}장 포함)` : `건 가챠권 ${hand.bet}장을 잃었어요`}</div>
             </div>
           ) : hand ? (
-            <div className="text-[12px] font-bold text-emerald-100">건 가챠권 {hand.bet}장</div>
-          ) : null}
+            <div className="text-[12px] font-bold text-emerald-100">건 가챠권 {hand.bet}장 · 한 장씩 더 받거나 멈추세요</div>
+          ) : (
+            <div className="text-[12px] font-bold text-emerald-100/90">
+              {!ctx.member ? '위에서 멤버를 먼저 선택해 주세요.' : info && left <= 0 ? `오늘 블랙잭(${info.limit}/${info.limit})을 모두 플레이했어요.` : '시작 버튼을 누르면 한 장씩 받아서 플레이해요!'}
+            </div>
+          )}
         </div>
         <div>
           <div className="text-[11px] font-black text-amber-200 mb-1">🙋 {ctx.member || '나'} {hand ? `· ${hand.playerTotal}` : ''}</div>
-          <div className="flex h-[88px]">{hand?.player.map((c, i) => <PlayingCard key={i + (c ? c.r + c.s : 'x')} c={c} i={i} />)}</div>
+          <div className="flex h-[88px]">{hand ? hand.player.map((c, i) => <PlayingCard key={i + (c ? c.r + c.s : 'x')} c={c} i={i} />) : <PlayingCard c={null} i={0} />}</div>
         </div>
       </div>
       {msg && <div className="mt-2 text-[12px] font-bold text-rose-300">{msg}</div>}
