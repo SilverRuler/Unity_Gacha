@@ -276,27 +276,21 @@ const cardName = (id: number) => {
   return `${m}월 ${k === 'gwang' ? '광' : k === 'yeol' ? '열끗' : k === 'tti' ? (BAND[m]?.label || '띠') : k === 'ssangpi' ? '쌍피' : '피'}`;
 };
 
+const HWATU_SHEET = '/assets/hwatu.webp?v=1';
 function Hwatu({ id, size = 'md', onClick, glow, dim, back }: { id: number; size?: 'sm' | 'md' | 'lg'; onClick?: () => void; glow?: boolean; dim?: boolean; back?: boolean }) {
-  const dims = size === 'sm' ? 'w-[22px] h-[33px] text-[10px]' : size === 'lg' ? 'w-[44px] h-[66px] sm:w-[52px] sm:h-[78px] text-[18px]' : 'w-[34px] h-[51px] sm:w-[40px] sm:h-[60px] text-[15px]';
+  const dims = size === 'sm' ? 'w-[22px] h-[34px] lg:w-[30px] lg:h-[46px]' : size === 'lg' ? 'w-[44px] h-[68px] sm:w-[52px] sm:h-[81px] lg:w-[74px] lg:h-[115px]' : 'w-[34px] h-[53px] sm:w-[40px] sm:h-[62px] lg:w-[56px] lg:h-[87px]';
   if (back) return <div className={`${dims} rounded-[4px] border border-red-950 shadow`} style={{ background: 'radial-gradient(circle,#dc2626 30%,#7f1d1d)' }} />;
-  const m = monthOf(id), k = kindOf(id), t = MONTH[m - 1];
-  const band = k === 'tti' ? BAND[m] : null;
+  const k = kindOf(id), col = id % 8, row = Math.floor(id / 8);
   return (
     <button
       type="button"
       disabled={!onClick}
       onClick={onClick}
       title={cardName(id)}
-      className={`${dims} relative shrink-0 rounded-[4px] border-2 overflow-hidden shadow select-none leading-none ${onClick ? 'cursor-pointer hover:-translate-y-1 transition-transform' : 'cursor-default'} ${glow ? 'ring-2 ring-amber-300 -translate-y-0.5' : ''} ${dim ? 'opacity-45' : ''}`}
-      style={{ background: t.bg, borderColor: '#fef3c7' }}
+      className={`${dims} relative shrink-0 rounded-[4px] overflow-hidden shadow-md select-none leading-none ${onClick ? 'cursor-pointer hover:-translate-y-1 transition-transform' : 'cursor-default'} ${glow ? 'ring-2 ring-amber-300 -translate-y-0.5' : ''} ${dim ? 'opacity-45' : ''}`}
+      style={{ backgroundImage: `url(${HWATU_SHEET})`, backgroundSize: '800% 600%', backgroundPosition: `${(col / 7) * 100}% ${(row / 5) * 100}%`, backgroundColor: '#fff' }}
     >
-      <span className="absolute left-0.5 top-0.5 text-[8px] font-black text-white/90">{m}</span>
-      <span className="absolute inset-0 flex items-center justify-center opacity-90">{k === 'gwang' ? t.gw : k === 'yeol' ? t.yl : t.plant}</span>
-      {k === 'gwang' && size !== 'sm' && (
-        <span className="absolute right-0.5 top-0.5 rounded-full bg-amber-300 text-red-800 text-[8px] font-black w-3 h-3 flex items-center justify-center">光</span>
-      )}
-      {band && <span className="absolute inset-x-[18%] top-[8%] bottom-[38%] rounded-[2px] text-[7px] font-black text-white flex items-start justify-center pt-px" style={{ background: band.color, opacity: 0.92 }}>{size !== 'sm' ? band.label.split('').join('\n') : ''}</span>}
-      {k === 'ssangpi' && size !== 'sm' && <span className="absolute inset-x-0 bottom-0.5 text-center text-[7px] font-black text-amber-200">쌍피</span>}
+      {k === 'ssangpi' && size !== 'sm' && <span className="absolute inset-x-0 bottom-0 bg-black/55 text-center text-[8px] lg:text-[10px] font-black text-amber-200">쌍피</span>}
     </button>
   );
 }

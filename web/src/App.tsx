@@ -3312,6 +3312,22 @@ ${what} 할까요?${lockMember ? `
                   전 가챠판 상품이 처음 배치로 재정렬되고 빈 자리가 채워집니다. (메달 푸셔 캡슐도 같은 시간에 리필 · 리필 직전 몇 초 동안은 가챠 시작이 잠시 막힙니다)
                 </p>
               </div>
+              <div className="bg-slate-950/90 rounded-2xl border border-emerald-400/50 overflow-hidden shadow-[0_0_24px_rgba(16,185,129,0.12)]">
+                <div className="px-4 py-3.5 flex items-center justify-between gap-2 border-b border-slate-800/80">
+                  <div className="flex items-center gap-2 min-w-0 overflow-x-auto no-scrollbar touch-pan-x">
+                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-400/20 text-emerald-200 border border-emerald-400/50 shrink-0">📌 261210 공지</span>
+                    <span className="text-xs sm:text-sm font-bold text-white whitespace-nowrap shrink-0 pr-1">로비·미니게임 업데이트 안내</span>
+                  </div>
+                  <span className="text-[11px] text-slate-400 font-mono hidden sm:inline shrink-0">2026-12-10</span>
+                </div>
+                <div className="px-4 pb-4 pt-3 space-y-2 text-slate-200 leading-relaxed font-medium text-xs">
+                  <p>• <strong className="text-amber-300">맞고 폭탄</strong> 도입(3장+바닥 1장 → 4장 쓸이·피 1장 뺏기·×2·폭탄 패스권 +2) 및 맞고·섯다 <strong className="text-white">실제 화투 이미지</strong> 적용</p>
+                  <p>• <strong className="text-white">맞고·섯다 다이</strong> 시 일일 플레이 횟수 차감 제외 (전체 횟수 제한 게임 관리자 초기화 추가)</p>
+                  <p>• <strong className="text-pink-300">대형인형(란기쿠·레제 수영복)</strong> 당첨 시 품절 처리 (정기 리필 10:30·14:00·23:00 및 관리자 리필)</p>
+                  <p>• <strong className="text-cyan-300">리플레이</strong> 게임별 필터 탭 추가 (기본: 전체)</p>
+                  <p>• 로비 <strong className="text-emerald-300">선물 상자</strong> 사각지대 드랍 좌표 개선 및 관리자 재위치 기능 추가</p>
+                </div>
+              </div>
               <div className="bg-slate-950/90 rounded-2xl border border-yellow-400/60 overflow-hidden shadow-[0_0_24px_rgba(250,204,21,0.12)]">
                 <div className="px-4 py-3.5 flex items-center justify-between gap-2 border-b border-slate-800/80">
                   <div className="flex items-center gap-2 min-w-0 overflow-x-auto no-scrollbar touch-pan-x">
