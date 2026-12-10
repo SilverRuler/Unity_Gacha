@@ -11,17 +11,18 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 const API = '/api/gacha/darts';
 const SEG = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
 const TIERS: [number, number][] = [
-  [150, 10],
-  [130, 5],
-  [110, 3],
-  [90, 2],
-  [70, 1],
+  [100, 10],
+  [70, 7],
+  [60, 5],
+  [50, 3],
+  [40, 2],
+  [30, 1],
 ];
 /** 판 움직임 — 서버(api/gacha/darts)와 같은 식. t = 판 시작 후 ms */
 export type Spin = { th0: number; w: number; ph: number };
 // 12-10: 판 자체도 시계방향으로 소폭 꿀렁꿀렁 회전 (회전 속도 22.5~37.5°/s 유지)
 export function boardAt(sp: Spin, t: number) {
-  const a = (2 * Math.PI * t) / 3600 + sp.ph;
+  const a = (2 * Math.PI * t) / 5400 + sp.ph;
   const cx = 0.085 * Math.sin(a) + 0.02 * Math.sin(a * 2.3);
   const cy = 0.085 * Math.cos(a) + 0.018 * Math.cos(a * 1.7);
   const th = ((sp.th0 + (sp.w * t) / 1000) * Math.PI) / 180;
@@ -466,7 +467,7 @@ export function DartsRules() {
   return (
     <div className="text-[11px] sm:text-xs text-slate-300 leading-relaxed space-y-1">
       <p>
-        <strong className="text-amber-300">🎯 다트 카운트업 규칙</strong> · 가챠권 1장 = 다트 3발 (하루 5판). 3발 점수를 더해 <strong className="text-white">70점↑ 1장 · 90점↑ 2장 · 110점↑ 3장 · 130점↑ 5장 · 150점↑ 10장</strong>의 가챠권을 받아요.
+        <strong className="text-amber-300">🎯 다트 카운트업 규칙</strong> · 가챠권 1장 = 다트 3발 (하루 5판). 3발 점수를 더해 <strong className="text-white">30점↑ 1장 · 40점↑ 2장 · 50점↑ 3장 · 60점↑ 5장 · 70점↑ 7장 · 100점↑ 10장</strong>의 가챠권을 받아요.
       </p>
       <p>
         다트판이 시계방향으로 돌면서 판 자체도 시계방향으로 소폭 꿀렁꿀렁 움직여요. 노리는 곳을 클릭(탭)하면 다트가 그 자리에 그대로 꽂혀요 — 판이 움직이는 타이밍을 잘 맞추세요! 안쪽 좁은 링은 <strong className="text-white">트리플(×3)</strong>, 바깥 링은 <strong className="text-white">더블(×2)</strong>, 가운데 빨간 불은 <strong className="text-white">50점</strong>, 초록 링은 25점.
