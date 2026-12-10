@@ -217,8 +217,8 @@ export function BlackjackGame({ ctx, onClose }: { ctx: Ctx; onClose: () => void 
             )}
           </>
         ) : (
-          <button type="button" disabled={busy || (!!info && left <= 0)} onClick={() => act('start')} className="flex-1 rounded-xl bg-emerald-600 py-2.5 font-black cursor-pointer hover:bg-emerald-500 disabled:opacity-40">
-            {hand ? '🃏 한 판 더' : '🃏 시작'} (가챠권 1장)
+          <button type="button" disabled={busy || (!!info && left <= 0)} onClick={() => act('start')} className="flex-1 rounded-xl bg-emerald-600 py-2.5 font-black cursor-pointer hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed">
+            {!!info && left <= 0 ? `🚫 오늘 판수 소진 (0/${info.limit})` : `${hand ? '🃏 한 판 더' : '🃏 시작'} (가챠권 1장)`}
           </button>
         )}
       </div>
