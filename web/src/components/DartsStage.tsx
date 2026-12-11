@@ -95,6 +95,8 @@ export function DartsStage({ selectedMember, selectedMemberTickets, sandboxMode,
   const [msg, setMsg] = useState('');
   const [daily, setDaily] = useState<{ used: number; limit: number } | null>(null);
   const [wind, setWind] = useState<Wind | null>(null);
+  const windRef = useRef<Wind | null>(null);
+  windRef.current = wind;
   const hitsRef = useRef<DartHit[]>([]);
   hitsRef.current = hits;
   const flights = useRef<Flight[]>([]);
@@ -164,6 +166,33 @@ export function DartsStage({ selectedMember, selectedMemberTickets, sandboxMode,
       const el = elapsed();
       const bs = boardAt(spin.current, el);
       drawBoard(ctx, cx + bs.cx * R, cy - bs.cy * R, R, bs.th);
+      // 바람 줄기 애니메이션 (바람 방향·세기를 화면 위에서 직관적으로 표시)
+      const curWind = windRef.current;
+      if (playingRef.current && curWind) {
+        const mag = Math.hypot(curWind.wx, curWind.wy);
+        if (mag > 0.001) {
+          const ux = curWind.wx / mag;
+          const uy = -curWind.wy / mag; // canvas y is downward
+          const px = -uy, py = ux;
+          const spd = 80 + mag * 1400;
+          ctx.save();
+          ctx.strokeStyle = mag >= 0.13 ? 'rgba(251,113,133,0.42)' : mag >= 0.095 ? 'rgba(251,191,36,0.38)' : 'rgba(103,232,249,0.36)';
+          ctx.lineWidth = 2;
+          ctx.lineCap = 'round';
+          for (let i = 0; i < 14; i++) {
+            const lane = ((i + 0.5) / 14 - 0.5) * Math.max(w, h) * 0.9;
+            const travel = ((t * spd + i * 137) % (Math.max(w, h) * 1.1)) - Math.max(w, h) * 0.55;
+            const bx = w * 0.5 + px * lane + ux * travel;
+            const by = h * 0.5 + py * lane + uy * travel;
+            const len = 18 + mag * 180;
+            ctx.beginPath();
+            ctx.moveTo(bx, by);
+            ctx.lineTo(bx + ux * len, by + uy * len);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+      }
       // 꽂힌 다트 (판과 함께 돈다)
       const P = (x: number, y: number) => [cx + x * R, cy - y * R] as const;
       for (const f of flights.current) {
@@ -425,23 +454,25 @@ export function DartsStage({ selectedMember, selectedMemberTickets, sandboxMode,
           <span className="text-[10px] text-slate-400 font-bold">점</span>
         </div>
       </div>
-      {/* 왼쪽: 바람 HUD */}
+      {/* 상단 중앙: 바람 방향·세기 HUD (항상 시야에 보이도록) */}
       {playing && wind && (() => {
         const mag = Math.hypot(wind.wx, wind.wy);
         const deg = (Math.atan2(wind.wx, wind.wy) * 180) / Math.PI;
         const speed = (mag * 10).toFixed(1);
-        const lvl = mag >= 0.13 ? { text: '강풍', cls: 'text-rose-300 border-rose-400/50' } : mag >= 0.095 ? { text: '보통', cls: 'text-amber-300 border-amber-400/50' } : { text: '약풍', cls: 'text-cyan-300 border-cyan-400/50' };
+        const dirs = ['북풍 ↑', '북동풍 ↗', '동풍 →', '남동풍 ↘', '남풍 ↓', '남서풍 ↙', '서풍 ←', '북서풍 ↖'];
+        const dirLabel = dirs[Math.round((((deg % 360) + 360) % 360) / 45) % 8];
+        const lvl = mag >= 0.13 ? { text: '강풍', cls: 'text-rose-200 border-rose-400/60 bg-rose-950/80' } : mag >= 0.095 ? { text: '보통', cls: 'text-amber-200 border-amber-400/60 bg-amber-950/80' } : { text: '약풍', cls: 'text-cyan-200 border-cyan-400/60 bg-slate-950/90' };
         return (
-          <div className={`absolute top-14 left-2 z-20 pointer-events-none rounded-xl bg-slate-950/85 border px-2.5 py-1.5 shadow-lg flex items-center gap-2 ${lvl.cls}`}>
-            <div className="w-7 h-7 rounded-full bg-slate-900 border border-slate-700 flex items-center justify-center">
-              <svg viewBox="0 0 24 24" className="w-4 h-4 text-current" style={{ transform: `rotate(${deg}deg)` }} fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M12 19V5" />
-                <path d="M5 12l7-7 7 7" />
-              </svg>
-            </div>
-            <div className="leading-tight">
-              <div className="text-[10px] font-black">🌬️ 바람 · {lvl.text}</div>
-              <div className="text-[11px] font-mono font-bold text-white">풍속 {speed}</div>
+          <div className="absolute top-12 inset-x-0 flex justify-center z-30 pointer-events-none px-2">
+            <div className={`rounded-full border px-3 py-1 shadow-lg flex items-center gap-2 backdrop-blur-md ${lvl.cls}`}>
+              <div className="w-6 h-6 rounded-full bg-slate-900/90 border border-white/20 flex items-center justify-center shrink-0">
+                <svg viewBox="0 0 24 24" className="w-4 h-4 text-current" style={{ transform: `rotate(${deg}deg)` }} fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M12 19V5" />
+                  <path d="M5 12l7-7 7 7" />
+                </svg>
+              </div>
+              <span className="text-[11px] font-black">🌬️ {dirLabel} · {lvl.text}</span>
+              <span className="text-[11px] font-mono font-bold text-white">풍속 {speed}</span>
             </div>
           </div>
         );
