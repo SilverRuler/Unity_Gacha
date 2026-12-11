@@ -11,27 +11,21 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 const API = '/api/gacha/darts';
 const SEG = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
 const TIERS: [number, number][] = [
-  [100, 10],
-  [70, 7],
-  [60, 5],
+  [140, 6],
+  [70, 5],
+  [60, 4],
   [50, 3],
   [40, 2],
   [30, 1],
 ];
 /** 판 움직임 — 서버(api/gacha/darts)와 같은 식. t = 판 시작 후 ms */
 export type Spin = { th0: number; w: number; ph: number };
-export type Wind = { wx: number; wy: number };
-// 12-10: 판 중심은 제자리에 고정(어지러운 꿀렁임 제거), 시계방향 회전(22.5~37.5°/s) + 매 발 바람 시스템
+// 판 중심은 제자리에 고정, 시계방향으로 천천히 회전 (22.5~37.5°/s)
 export function boardAt(sp: Spin, t: number) {
   const cx = 0;
   const cy = 0;
   const th = ((sp.th0 + (sp.w * t) / 1000) * Math.PI) / 180;
   return { cx, cy, th };
-}
-function randWind(): Wind {
-  const ang = Math.random() * Math.PI * 2;
-  const mag = 0.06 + Math.random() * 0.1;
-  return { wx: Math.cos(ang) * mag, wy: Math.sin(ang) * mag };
 }
 function toLocal(sp: Spin, t: number, x: number, y: number) {
   const b = boardAt(sp, t);
@@ -94,9 +88,6 @@ export function DartsStage({ selectedMember, selectedMemberTickets, sandboxMode,
   const [result, setResult] = useState<{ total: number; reward: number } | null>(null);
   const [msg, setMsg] = useState('');
   const [daily, setDaily] = useState<{ used: number; limit: number } | null>(null);
-  const [wind, setWind] = useState<Wind | null>(null);
-  const windRef = useRef<Wind | null>(null);
-  windRef.current = wind;
   const hitsRef = useRef<DartHit[]>([]);
   hitsRef.current = hits;
   const flights = useRef<Flight[]>([]);
@@ -166,33 +157,6 @@ export function DartsStage({ selectedMember, selectedMemberTickets, sandboxMode,
       const el = elapsed();
       const bs = boardAt(spin.current, el);
       drawBoard(ctx, cx + bs.cx * R, cy - bs.cy * R, R, bs.th);
-      // 바람 줄기 애니메이션 (바람 방향·세기를 화면 위에서 직관적으로 표시)
-      const curWind = windRef.current;
-      if (playingRef.current && curWind) {
-        const mag = Math.hypot(curWind.wx, curWind.wy);
-        if (mag > 0.001) {
-          const ux = curWind.wx / mag;
-          const uy = -curWind.wy / mag; // canvas y is downward
-          const px = -uy, py = ux;
-          const spd = 80 + mag * 1400;
-          ctx.save();
-          ctx.strokeStyle = mag >= 0.13 ? 'rgba(251,113,133,0.42)' : mag >= 0.095 ? 'rgba(251,191,36,0.38)' : 'rgba(103,232,249,0.36)';
-          ctx.lineWidth = 2;
-          ctx.lineCap = 'round';
-          for (let i = 0; i < 14; i++) {
-            const lane = ((i + 0.5) / 14 - 0.5) * Math.max(w, h) * 0.9;
-            const travel = ((t * spd + i * 137) % (Math.max(w, h) * 1.1)) - Math.max(w, h) * 0.55;
-            const bx = w * 0.5 + px * lane + ux * travel;
-            const by = h * 0.5 + py * lane + uy * travel;
-            const len = 18 + mag * 180;
-            ctx.beginPath();
-            ctx.moveTo(bx, by);
-            ctx.lineTo(bx + ux * len, by + uy * len);
-            ctx.stroke();
-          }
-          ctx.restore();
-        }
-      }
       // 꽂힌 다트 (판과 함께 돈다)
       const P = (x: number, y: number) => [cx + x * R, cy - y * R] as const;
       for (const f of flights.current) {
@@ -302,7 +266,6 @@ export function DartsStage({ selectedMember, selectedMemberTickets, sandboxMode,
     if (sandboxMode) {
       spin.current = randSpin();
       clockBase.current = performance.now();
-      setWind(randWind());
       setRoundId('sandbox');
       return;
     }
@@ -319,7 +282,6 @@ export function DartsStage({ selectedMember, selectedMemberTickets, sandboxMode,
         spin.current = d.spin;
         clockBase.current = p1 - ((Number(d.now) || d.t0) - d.t0 + (p1 - p0) / 2);
       }
-      setWind(d.wind || null);
       setRoundId(d.roundId);
       const prev: DartHit[] = d.throws || [];
       setHits(prev);
@@ -338,19 +300,12 @@ export function DartsStage({ selectedMember, selectedMemberTickets, sandboxMode,
     const a = { ...aim.current };
     const t = elapsed();
     if (sandboxMode) {
-      const lx0 = a.x + (wind?.wx || 0);
-      const ly0 = a.y + (wind?.wy || 0);
-      const { lx, ly } = toLocal(spin.current, t, lx0, ly0);
-      const hit: DartHit = { x: lx0, y: ly0, lx, ly, t, ...scoreAt(lx, ly) };
+      const { lx, ly } = toLocal(spin.current, t, a.x, a.y);
+      const hit: DartHit = { x: a.x, y: a.y, lx, ly, t, ...scoreAt(lx, ly) };
       const all = [...hitsRef.current, hit];
       setHits(all);
       land(hit);
-      if (all.length === 3) {
-        setWind(null);
-        finish(all, rewardOf(all.reduce((s, h) => s + h.score, 0)));
-      } else {
-        setWind(randWind());
-      }
+      if (all.length === 3) finish(all, rewardOf(all.reduce((s, h) => s + h.score, 0)));
       return;
     }
     setBusy(true);
@@ -370,12 +325,7 @@ export function DartsStage({ selectedMember, selectedMemberTickets, sandboxMode,
       const all = [...hitsRef.current, d.hit as DartHit];
       setHits(all);
       land(d.hit);
-      if (d.done) {
-        setWind(null);
-        finish(all, d.reward || 0, d.ticketsByMember);
-      } else if (d.wind) {
-        setWind(d.wind);
-      }
+      if (d.done) finish(all, d.reward || 0, d.ticketsByMember);
     } catch {
       setMsg('네트워크 오류 — 다시 던져 주세요.');
     } finally {
@@ -454,29 +404,6 @@ export function DartsStage({ selectedMember, selectedMemberTickets, sandboxMode,
           <span className="text-[10px] text-slate-400 font-bold">점</span>
         </div>
       </div>
-      {/* 상단 중앙: 바람 방향·세기 HUD (항상 시야에 보이도록) */}
-      {playing && wind && (() => {
-        const mag = Math.hypot(wind.wx, wind.wy);
-        const deg = (Math.atan2(wind.wx, wind.wy) * 180) / Math.PI;
-        const speed = (mag * 10).toFixed(1);
-        const dirs = ['북풍 ↑', '북동풍 ↗', '동풍 →', '남동풍 ↘', '남풍 ↓', '남서풍 ↙', '서풍 ←', '북서풍 ↖'];
-        const dirLabel = dirs[Math.round((((deg % 360) + 360) % 360) / 45) % 8];
-        const lvl = mag >= 0.13 ? { text: '강풍', cls: 'text-rose-200 border-rose-400/60 bg-rose-950/80' } : mag >= 0.095 ? { text: '보통', cls: 'text-amber-200 border-amber-400/60 bg-amber-950/80' } : { text: '약풍', cls: 'text-cyan-200 border-cyan-400/60 bg-slate-950/90' };
-        return (
-          <div className="absolute top-12 inset-x-0 flex justify-center z-30 pointer-events-none px-2">
-            <div className={`rounded-full border px-3 py-1 shadow-lg flex items-center gap-2 backdrop-blur-md ${lvl.cls}`}>
-              <div className="w-6 h-6 rounded-full bg-slate-900/90 border border-white/20 flex items-center justify-center shrink-0">
-                <svg viewBox="0 0 24 24" className="w-4 h-4 text-current" style={{ transform: `rotate(${deg}deg)` }} fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M12 19V5" />
-                  <path d="M5 12l7-7 7 7" />
-                </svg>
-              </div>
-              <span className="text-[11px] font-black">🌬️ {dirLabel} · {lvl.text}</span>
-              <span className="text-[11px] font-mono font-bold text-white">풍속 {speed}</span>
-            </div>
-          </div>
-        );
-      })()}
       {/* 오른쪽: 보상표 */}
       <div className="hidden sm:block absolute top-14 right-2 z-20 pointer-events-none rounded-xl bg-slate-950/80 border border-slate-700 px-2 py-1.5 text-[10px] font-bold text-slate-300 space-y-0.5">
         <div className="text-amber-200 font-black">🎁 3발 합계 보상</div>
@@ -539,10 +466,10 @@ export function DartsRules() {
   return (
     <div className="text-[11px] sm:text-xs text-slate-300 leading-relaxed space-y-1">
       <p>
-        <strong className="text-amber-300">🎯 다트 카운트업 규칙</strong> · 가챠권 1장 = 다트 3발 (하루 5판). 3발 점수를 더해 <strong className="text-white">30점↑ 1장 · 40점↑ 2장 · 50점↑ 3장 · 60점↑ 5장 · 70점↑ 7장 · 100점↑ 10장</strong>의 가챠권을 받아요.
+        <strong className="text-amber-300">🎯 다트 카운트업 규칙</strong> · 가챠권 1장 = 다트 3발 (하루 5판). 3발 점수를 더해 <strong className="text-white">30점↑ 1장 · 40점↑ 2장 · 50점↑ 3장 · 60점↑ 4장 · 70점↑ 5장 · 140점↑ 6장</strong>의 가챠권을 받아요.
       </p>
       <p>
-        다트판은 제자리에서 시계방향으로 돌고, 매 발마다 <strong className="text-cyan-300">바람(방향·세기)</strong>이 불어요! 다트가 바람 방향으로 밀려 꽂히므로 바람 반대쪽으로 살짝 보정해서 던지세요. 안쪽 좁은 링은 <strong className="text-white">트리플(×3)</strong>, 바깥 링은 <strong className="text-white">더블(×2)</strong>, 가운데 빨간 불은 <strong className="text-white">50점</strong>, 초록 링은 25점.
+        다트판이 제자리에서 시계방향으로 천천히 돌아요. 노리는 곳을 클릭(탭)하면 다트가 그 자리에 그대로 꽂혀요 — 숫자가 돌아오는 순간을 잘 맞추세요! 안쪽 좁은 링은 <strong className="text-white">트리플(×3)</strong>, 바깥 링은 <strong className="text-white">더블(×2)</strong>, 가운데 빨간 불은 <strong className="text-white">50점</strong>, 초록 링은 25점.
       </p>
     </div>
   );
