@@ -123,7 +123,7 @@ export const MACHINE_PROFILES: readonly MachineProfile[] = [
   // #6 바니카(피규어)
   { redBarHalfZ: 0.560, outerBarHalfZ: 1.08, outerBarY: 1.09, headScale: 1.10, armLengthScale: 1.06, armSizeScale: 1.06, closeTorque: 3.4, liftTorque: 3.0, clawTipFriction: 0.64 }, // 12-06 순수 물리 · 정사각형 상자라 옆으로 세워 빼기 (평균 10판 목표)
   // #7 루시(피규어)
-  { redBarHalfZ: 0.351, outerBarHalfZ: 0.98, outerBarY: 1.05, headScale: 1.06, armLengthScale: 1.05, armSizeScale: 0.94, closeTorque: 2.9, liftTorque: 2.7, clawTipFriction: 0.58, setup: 'narrow' }, // 12-06 2단계: 좁은 다리 세로 끼우기 (상자 두께 0.42 + 여유 0.09, 폭 0.62 보다 좁음)
+  { redBarHalfZ: 0.380, outerBarHalfZ: 0.98, outerBarY: 1.05, headScale: 1.06, armLengthScale: 1.05, armSizeScale: 0.94, closeTorque: 2.9, liftTorque: 2.7, clawTipFriction: 0.58, setup: 'narrow' }, // 12-11 빨간 Bar 간격 확대 (0.351→0.380, 내경 0.522→0.580, Rapier3D 시뮬 54%→86%)
   // #8 미쿠(인형)
   { redBarHalfZ: 0.455, outerBarHalfZ: 1.02, outerBarY: 1.06, headScale: 1.06, armLengthScale: 1.02, armSizeScale: 0.98, closeTorque: 5.0, liftTorque: 5.0, clawTipFriction: 0.91, strongChance: 0.38, plushLoose: 0.6 }, // 12-07 확률기: 보통 판은 헐겁고 파워 판(38%)은 꽉 (시뮬 약 8판)
   // #9 네즈코(피규어)
