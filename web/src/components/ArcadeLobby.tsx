@@ -1963,6 +1963,7 @@ const NAV_MINIGAMES: { key: string; icon: string; title: string; accent: string;
   { key: 'pool', icon: '🎱', title: '당구(포켓볼)', accent: '#10b981', isNew: true, booth: 'booth:pool' },
   { key: 'alkkagi', icon: '⚫', title: '알까기', accent: '#b45309', isNew: true, card: 'alkkagi' },
   { key: 'seotda', icon: '🎴', title: '섯다', accent: '#9333ea', isNew: true, card: 'seotda' },
+  { key: 'mahjong', icon: '🀄', title: '마작', accent: '#059669', isNew: true, card: 'mahjong' },
 ];
 /** 미니게임 메뉴에서 빠진 로비 부스 (부스 버튼 줄에는 안 보임) */
 const MINI_BOOTHS = new Set(NAV_MINIGAMES.map((g) => g.booth).filter(Boolean) as string[]);

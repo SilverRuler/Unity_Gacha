@@ -5,7 +5,7 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 
-type Game = 'slot' | 'janken' | 'pachinko' | 'medal' | 'holdem' | 'darts' | 'blackjack' | 'matgo' | 'alkkagi' | 'seotda' | 'hockey' | 'hoops' | 'pool' | 'ladder';
+type Game = 'slot' | 'janken' | 'pachinko' | 'medal' | 'holdem' | 'darts' | 'blackjack' | 'matgo' | 'alkkagi' | 'seotda' | 'mahjong' | 'hockey' | 'hoops' | 'pool' | 'ladder';
 const GAME_LABEL: Record<Game, string> = {
   slot: '777',
   janken: '짱켄맨',
@@ -17,6 +17,7 @@ const GAME_LABEL: Record<Game, string> = {
   matgo: '맞고',
   alkkagi: '알까기',
   seotda: '섯다',
+  mahjong: '마작',
   hockey: '에어하키 AI',
   hoops: '농구 슈팅',
   pool: '당구(포켓볼)',

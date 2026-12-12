@@ -949,6 +949,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [droppedThisTurn, setDroppedThisTurn] = useState(0);
   const [cameraView, setCameraView] = useState<CameraView>('front');
+  const [freeMovedInTurn, setFreeMovedInTurn] = useState(false);
   const [frontTiptoeDeg, setFrontTiptoeDeg] = useState(0);
   const [showExtremeDrr, setShowExtremeDrr] = useState(false);
   const [showBalanceCatch, setShowBalanceCatch] = useState(false);
@@ -2432,6 +2433,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
 
   const setFreeDir = useCallback((dir: 'up' | 'down' | 'left' | 'right', active: boolean) => {
     if (active && phaseRef.current !== 'free_move') return;
+    if (active) setFreeMovedInTurn(true);
     if (active && cameraViewRef.current !== 'front') {
       setCameraView('front');
       cameraViewRef.current = 'front';
@@ -2534,6 +2536,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
     if (isMyTurn && turnKey && engineReady) {
       setCameraView('front');
       cameraViewRef.current = 'front';
+      setFreeMovedInTurn(false);
       setDroppedThisTurn(0);
       clearFreeMove();
       const curItems = itemsRef.current;
@@ -3338,17 +3341,17 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
           }
         });
 
-        // 3D 인형가챠 전용: 클래식 산더미 바닥판 + 좌전방 배출구 구멍(WIN) + 아크릴 칸막이
+        // 3D 인형가챠 전용: 클래식 산더미 바닥판 + 좌전방 배출구 구멍(WIN) + 아크릴 칸막이 (투입구 ㄱ자 가로·세로 +10% 확대)
         const plushFloorSlabs = isPlushMachine
           ? [
-              { cx: 0.61, cy: PLUSH_FLOOR_Y - 0.06, cz: 0, w: 2.34, h: 0.12, d: 3.76 },
-              { cx: -1.17, cy: PLUSH_FLOOR_Y - 0.06, cz: -0.74, w: 1.22, h: 0.12, d: 2.28 },
+              { cx: 0.671, cy: PLUSH_FLOOR_Y - 0.06, cz: 0, w: 2.218, h: 0.12, d: 3.76 },
+              { cx: -1.109, cy: PLUSH_FLOOR_Y - 0.06, cz: -0.814, w: 1.342, h: 0.12, d: 2.132 },
             ]
           : [];
         const plushChuteGuards = isPlushMachine
           ? [
-              { cx: -0.56, cy: PLUSH_FLOOR_Y + PLUSH_CHUTE_WALL_HEIGHT / 2, cz: 1.14, w: 0.06, h: PLUSH_CHUTE_WALL_HEIGHT, d: 1.48 },
-              { cx: -1.17, cy: PLUSH_FLOOR_Y + PLUSH_CHUTE_WALL_HEIGHT / 2, cz: 0.40, w: 1.22, h: PLUSH_CHUTE_WALL_HEIGHT, d: 0.06 },
+              { cx: -0.438, cy: PLUSH_FLOOR_Y + PLUSH_CHUTE_WALL_HEIGHT / 2, cz: 1.066, w: 0.06, h: PLUSH_CHUTE_WALL_HEIGHT, d: 1.628 },
+              { cx: -1.109, cy: PLUSH_FLOOR_Y + PLUSH_CHUTE_WALL_HEIGHT / 2, cz: 0.252, w: 1.342, h: PLUSH_CHUTE_WALL_HEIGHT, d: 0.06 },
             ]
           : [];
         if (isPlushMachine) {
@@ -3757,7 +3760,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
               } else {
                 aimBaseY = PLUSH_FLOOR_Y + 0.025;
               }
-            } else if (ax < -0.56 && az > 0.40) {
+            } else if (ax < -0.438 && az > 0.252) {
               aimBaseY = -1.38;
             } else {
               aimBaseY = PLUSH_FLOOR_Y + 0.025;
@@ -5282,6 +5285,12 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
   }, [machineIndex, isMiniGameActive, playTone, setCranePhase, triggerExtremeDrr, triggerBalanceCatch, triggerNearNear, triggerFinishWin, triggerStrongGrip]);
 
   const isCraneLockedToFront = isMyTurn || isFinishing || phase !== 'idle';
+  const canPreviewBeforeMove =
+    isMyTurn &&
+    !isFinishing &&
+    (sessionProgress?.current ?? 1) > 1 &&
+    (phase === 'ready_right' || (phase === 'free_move' && !freeMovedInTurn));
+  const showCameraButtons = !isCraneLockedToFront || canPreviewBeforeMove;
   // 🏛️ 위쪽 오락실 메뉴의 화면 전환 요청
   useEffect(() => {
     if (!navRequest?.nonce) return;
@@ -6566,7 +6575,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
         })()}
 
         <div className="absolute top-2 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5">
-          {!isCraneLockedToFront && (
+          {showCameraButtons && (
             <button
               type="button"
               onClick={() => setCameraView((prev) => (prev === 'top' ? 'front' : 'top'))}
@@ -6624,7 +6633,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
           </div>
         )}
 
-        {!isCraneLockedToFront && (
+        {showCameraButtons && (
           <button
             type="button"
             onClick={() => setCameraView((prev) => (prev === 'right' ? 'front' : 'right'))}

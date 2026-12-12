@@ -2,13 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import AdminQuotaReset from './AdminQuotaReset';
 import { sfx, sfxOn, setSfxOn, onSfxChange } from '../lib/sfx';
 import { AlkkagiGame } from './Alkkagi';
+import { MahjongGame } from './MahjongGame';
 
 /**
  * 🃏 블랙잭 · 🎴 맞고 — 1:1 컴퓨터 대전 (2026-12-08)
  *  카드는 서버(/api/arcade/blackjack · /api/arcade/matgo)가 섞고 쥔다. 화면은 공개된 카드만 받는다.
  *  🎰 미니게임 메뉴에서 열리는 모달 (로비 · 게임 화면 어디서나)
  */
-export type CardGameKind = 'blackjack' | 'matgo' | 'alkkagi' | 'seotda';
+export type CardGameKind = 'blackjack' | 'matgo' | 'alkkagi' | 'seotda' | 'mahjong';
 type Ctx = { member: string; clientId: string; getAdminCreds: () => { adminId: string; adminPw: string } };
 
 function useApi(path: string, ctx: Ctx) {
@@ -819,6 +820,7 @@ function AdminBox({ kind, ctx }: { kind: CardGameKind; ctx: Ctx }) {
 }
 
 export function CardGameModal({ kind, ctx, onClose }: { kind: CardGameKind; ctx: Ctx; onClose: () => void }) {
+  if (kind === 'mahjong') return <MahjongGame ctx={ctx} onClose={onClose} />;
   if (kind === 'seotda') return <SeotdaGame ctx={ctx} onClose={onClose} />;
   if (kind === 'alkkagi') return <AlkkagiGame ctx={ctx} onClose={onClose} Shell={Shell} AdminBox={AdminBox} />;
   return kind === 'blackjack' ? <BlackjackGame ctx={ctx} onClose={onClose} /> : <MatgoGame ctx={ctx} onClose={onClose} />;

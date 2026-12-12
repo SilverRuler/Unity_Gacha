@@ -992,7 +992,19 @@ function FamePanel({ ctx, onTitleChanged }: { ctx: ArcadeApiCtx; onTitleChanged?
 }
 
 // ───────────────────────────── 📈 모의투자 ─────────────────────────────
-const SYM_NAMES: Record<string, string> = { BTC: '비트코인', ETH: '이더리움', SOL: '솔라나', DOGE: '도지코인', XRP: '리플' };
+const SYM_NAMES: Record<string, string> = {
+  BTC: '비트코인',
+  ETH: '이더리움',
+  SOL: '솔라나',
+  DOGE: '도지코인',
+  XRP: '리플',
+  SOXL: 'SOXL',
+  TQQQ: 'TQQQ',
+  ANT: 'ANT',
+  CRWV: 'CRWV',
+  AAPL: 'AAPL',
+};
+const USD_SYMS = new Set(['SOXL', 'TQQQ', 'ANT', 'CRWV', 'AAPL']);
 
 /** 보유 종목 한 줄 (본인·관리자에게만 서버가 내려준다) */
 function TradePositions({ list }: { list?: any[] }) {
@@ -1014,6 +1026,8 @@ function TradePanel({ ctx }: { ctx: ArcadeApiCtx }) {
   const [d, setD] = useState<any>(null);
   const [sym, setSym] = useState('BTC');
   const [krw, setKrw] = useState('');
+  const [exDir, setExDir] = useState<'AI_TO_AL' | 'AL_TO_AI'>('AI_TO_AL');
+  const [exAmt, setExAmt] = useState('');
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [mode, setMode] = useState<'long' | 'short'>('long');
@@ -1032,7 +1046,10 @@ function TradePanel({ ctx }: { ctx: ArcadeApiCtx }) {
     return () => clearInterval(t);
   }, [load, ctx.member]);
   const pf = d?.portfolio;
+  const isUsd = USD_SYMS.has(sym);
+  const unitLabel = isUsd ? 'AL' : 'AI';
   const price = d?.prices?.[sym]?.price || 0;
+  const fxRate = Number(d?.fxRate || 1350);
   const hold = (mode === 'short' ? pf?.shorts : pf?.holdings)?.find((h: any) => h.symbol === sym);
   const cdLeft = hold ? Math.max(0, (d?.cooldownMs || 30000) - (Date.now() - hold.lastAt)) : 0;
   const serverSkew = d?.serverNow ? d.serverNow - Date.now() : 0;
@@ -1049,37 +1066,70 @@ function TradePanel({ ctx }: { ctx: ArcadeApiCtx }) {
   const order = async (side: 'BUY' | 'SELL' | 'SHORT' | 'COVER', amount: number) => {
     if (busy) return;
     setBusy(true);
-    const { ok, data } = await api.post('trade', side === 'BUY' || side === 'SHORT' ? { side, symbol: sym, krw: Math.floor(amount) } : { side, symbol: sym, qty: amount });
+    const { ok, data } = await api.post('trade', side === 'BUY' || side === 'SHORT' ? { side, symbol: sym, krw: isUsd ? Math.floor(amount * 100) / 100 : Math.floor(amount) } : { side, symbol: sym, qty: amount });
     setBusy(false);
+    const u = data?.currency || unitLabel;
+    const pxStr = u === 'AL' ? `$${fmt(data?.price, 2)}` : `${fmt(data?.price)} AI`;
     setMsg({
       text: ok
-        ? `${SIDE_TXT[side]} 체결: ${sym} ${fmt(data.qty, 8)}개 @ ${fmt(data.price)} PT (수수료 ${fmt(data.fee)}${side === 'SELL' || side === 'COVER' ? ` · 받은 금액 ${fmt(data.total)}` : ''})`
+        ? `${SIDE_TXT[side]} 체결: ${sym} ${fmt(data.qty, 8)}개 @ ${pxStr} (수수료 ${fmt(data.fee, u === 'AL' ? 2 : 0)} ${u}${side === 'SELL' || side === 'COVER' ? ` · 받은 금액 ${fmt(data.total, u === 'AL' ? 2 : 0)} ${u}` : ''})`
         : data?.message || '주문 실패',
       ok,
     });
     if (ok) setKrw('');
     load();
   };
+  const exchange = async () => {
+    if (busy || !exAmt) return;
+    setBusy(true);
+    const { ok, data } = await api.post('trade', { side: 'EXCHANGE', direction: exDir, amount: Number(exAmt) });
+    setBusy(false);
+    setMsg({
+      text: ok
+        ? exDir === 'AI_TO_AL'
+          ? `💱 환전 완료: ${fmt(data.spent)} AI → ${fmt(data.gained, 2)} AL (환율 1 AL = ${fmt(data.fxRate, 2)} AI)`
+          : `💱 환전 완료: ${fmt(data.spent, 2)} AL → ${fmt(data.gained)} AI (환율 1 AL = ${fmt(data.fxRate, 2)} AI)`
+        : data?.message || '환전 실패',
+      ok,
+    });
+    if (ok) setExAmt('');
+    load();
+  };
   const myRank = d?.ranking?.findIndex((r: any) => r.member === ctx.member) ?? -1;
+  const krwList = d?.krwSymbols || ['BTC', 'ETH', 'SOL', 'DOGE', 'XRP'];
+  const usdList = d?.usdSymbols || ['SOXL', 'TQQQ', 'ANT', 'CRWV', 'AAPL'];
   return (
     <div>
       <div className="text-xs text-slate-400 mb-3">
-        업비트 시세로 하는 가상 투자. 시세는 <b className="text-slate-200">5분마다</b> 갱신되고 그 가격으로 바로 체결돼요. 매주 월요일 1,000만 PT로 시작해서 <b className="text-slate-200">일요일 24시</b> 평가액으로 순위를 매겨요.
+        가상 모의투자. 시세는 <b className="text-slate-200">5분마다</b> 갱신되고 그 가격으로 바로 체결돼요. 매주 월요일 1,000만 AI + 50,000,000 AL로 시작해서 <b className="text-slate-200">일요일 24시</b> 평가액으로 순위를 매겨요.
         그 주에 1번 이상 거래한 사람 중 <b className="text-amber-200">1·2·3위에게 가챠권 10·5·3장</b>. 수수료 0.05%, 같은 종목은 30초에 1번.
         <b className="text-fuchsia-200"> 숏(공매도)</b>은 가격이 내려가면 이익, 올라가면 손해예요 (최대 손실 = 넣은 금액).
+        <div className="mt-1.5 text-sm font-black text-cyan-200">AI(원화), AL(달러화) 개념을 도입했습니다.</div>
       </div>
       <div className="mb-2 flex items-center justify-between text-[11px] text-slate-400">
-        <span>🕒 시세 기준 {d?.priceAt ? hm(d.priceAt) : '-'}</span>
+        <span>🕒 시세 기준 {d?.priceAt ? hm(d.priceAt) : '-'} · 환율 1 AL = {fmt(fxRate, 2)} AI</span>
         <span>다음 갱신 {d?.nextPriceAt ? `${hm(d.nextPriceAt)} (${Math.floor(nextLeft / 60000)}분 ${Math.floor((nextLeft % 60000) / 1000)}초 후)` : '-'}</span>
       </div>
       {d?.suspended && <Msg text="모의투자는 점검 중입니다." />}
-      <div className="grid grid-cols-5 gap-1 mb-3">
-        {(d?.symbols || ['BTC', 'ETH', 'SOL', 'DOGE', 'XRP']).map((s: string) => {
+      <div className="grid grid-cols-5 gap-1 mb-1.5">
+        {krwList.map((s: string) => {
           const p = d?.prices?.[s];
           return (
-            <button key={s} type="button" onClick={() => setSym(s)} className={`rounded-xl border px-1 py-2 text-center cursor-pointer ${sym === s ? 'border-emerald-400 bg-emerald-500/10' : 'border-slate-800 bg-slate-950/60'}`}>
+            <button key={s} type="button" onClick={() => { setSym(s); setKrw(''); }} className={`rounded-xl border px-1 py-2 text-center cursor-pointer ${sym === s ? 'border-emerald-400 bg-emerald-500/10' : 'border-slate-800 bg-slate-950/60'}`}>
               <div className="text-xs font-black text-white">{s}</div>
               <div className="text-[10px] text-slate-300 truncate">{p ? fmt(p.price, p.price < 100 ? 2 : 0) : '-'}</div>
+              <div className={`text-[10px] font-bold ${pctCls(p?.change || 0)}`}>{p ? `${p.change > 0 ? '+' : ''}${p.change.toFixed(2)}%` : ''}</div>
+            </button>
+          );
+        })}
+      </div>
+      <div className="grid grid-cols-5 gap-1 mb-3">
+        {usdList.map((s: string) => {
+          const p = d?.prices?.[s];
+          return (
+            <button key={s} type="button" onClick={() => { setSym(s); setKrw(''); }} className={`rounded-xl border px-1 py-2 text-center cursor-pointer ${sym === s ? 'border-cyan-400 bg-cyan-500/10' : 'border-slate-800 bg-slate-950/60'}`}>
+              <div className="text-xs font-black text-cyan-200">{s}</div>
+              <div className="text-[10px] text-slate-300 truncate">{p ? `$${fmt(p.price, 2)}` : '-'}</div>
               <div className={`text-[10px] font-bold ${pctCls(p?.change || 0)}`}>{p ? `${p.change > 0 ? '+' : ''}${p.change.toFixed(2)}%` : ''}</div>
             </button>
           );
@@ -1094,28 +1144,86 @@ function TradePanel({ ctx }: { ctx: ArcadeApiCtx }) {
       {pf && (
         <div className="rounded-xl border border-emerald-400/30 bg-slate-950/60 p-3 mb-3">
           <div className="flex justify-between text-xs">
-            <span>평가액 <b className="text-white text-sm">{fmt(pf.value)} PT</b></span>
+            <span>총 평가액 <b className="text-white text-sm">{fmt(pf.value)} AI</b></span>
             <span className={`font-black ${pctCls(pf.value - d.seed)}`}>{pf.value >= d.seed ? '+' : ''}{(((pf.value / d.seed) - 1) * 100).toFixed(2)}%</span>
           </div>
-          <div className="text-[11px] text-slate-400">현금 {fmt(pf.cash)} PT · 거래 {pf.tradeCount}회{myRank >= 0 ? ` · 현재 ${myRank + 1}위` : ''}</div>
+          <div className="text-[11px] text-slate-400">
+            보유 <b className="text-slate-200">{fmt(pf.cash)} AI</b> · <b className="text-cyan-200">{fmt(pf.alCash ?? 0, 2)} AL</b> · 거래 {pf.tradeCount}회{myRank >= 0 ? ` · 현재 ${myRank + 1}위` : ''}
+          </div>
           {pf.holdings.length > 0 && (
             <div className="mt-2 space-y-0.5">
-              {pf.holdings.map((h: any) => (
-                <div key={h.symbol} className="flex justify-between text-[11px]">
-                  <span>🟥 롱 {h.symbol} {fmt(h.qty, 8)}개</span>
-                  <span className={pctCls(h.value - h.cost)}>{fmt(h.value)} PT ({h.cost ? `${h.value >= h.cost ? '+' : ''}${(((h.value / h.cost) - 1) * 100).toFixed(2)}%` : '-'})</span>
-                </div>
-              ))}
+              {pf.holdings.map((h: any) => {
+                const u = h.currency || (USD_SYMS.has(h.symbol) ? 'AL' : 'AI');
+                return (
+                  <div key={h.symbol} className="flex justify-between text-[11px]">
+                    <span>🟥 롱 {h.symbol} {fmt(h.qty, 8)}개</span>
+                    <span className={pctCls(h.value - h.cost)}>{u === 'AL' ? `$${fmt(h.value, 2)}` : `${fmt(h.value)} AI`} ({h.cost ? `${h.value >= h.cost ? '+' : ''}${(((h.value / h.cost) - 1) * 100).toFixed(2)}%` : '-'})</span>
+                  </div>
+                );
+              })}
             </div>
           )}
           {(pf.shorts || []).length > 0 && (
             <div className="mt-1 space-y-0.5">
-              {pf.shorts.map((h: any) => (
-                <div key={h.symbol} className="flex justify-between text-[11px]">
-                  <span>🟪 숏 {h.symbol} {fmt(h.qty, 8)}개</span>
-                  <span className={pctCls(h.value - h.cost)}>{fmt(h.value)} PT ({h.cost ? `${h.value >= h.cost ? '+' : ''}${(((h.value / h.cost) - 1) * 100).toFixed(2)}%` : '-'})</span>
-                </div>
-              ))}
+              {pf.shorts.map((h: any) => {
+                const u = h.currency || (USD_SYMS.has(h.symbol) ? 'AL' : 'AI');
+                return (
+                  <div key={h.symbol} className="flex justify-between text-[11px]">
+                    <span>🟪 숏 {h.symbol} {fmt(h.qty, 8)}개</span>
+                    <span className={pctCls(h.value - h.cost)}>{u === 'AL' ? `$${fmt(h.value, 2)}` : `${fmt(h.value)} AI`} ({h.cost ? `${h.value >= h.cost ? '+' : ''}${(((h.value / h.cost) - 1) * 100).toFixed(2)}%` : '-'})</span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+      {ctx.member && pf && (
+        <div className="rounded-xl border border-cyan-500/30 bg-slate-950/60 p-3 mb-3">
+          <div className="flex items-center justify-between text-xs font-black text-cyan-200 mb-2">
+            <span>💱 환전 (AI ↔ AL)</span>
+            <span className="text-[11px] font-normal text-slate-400">1 AL = {fmt(fxRate, 2)} AI</span>
+          </div>
+          <div className="flex gap-1 mb-2">
+            {[
+              { k: 'AI_TO_AL', t: 'AI(원화) → AL(달러)' },
+              { k: 'AL_TO_AI', t: 'AL(달러) → AI(원화)' },
+            ].map((x) => (
+              <button key={x.k} type="button" onClick={() => { setExDir(x.k as any); setExAmt(''); }} className={`flex-1 py-1.5 rounded-lg text-[11px] font-black border cursor-pointer ${exDir === x.k ? 'bg-cyan-600/30 border-cyan-400 text-cyan-100' : 'bg-slate-900 border-slate-700 text-slate-400'}`}>
+                {x.t}
+              </button>
+            ))}
+          </div>
+          <div className="flex gap-1.5">
+            <input
+              value={exAmt}
+              onChange={(e) => setExAmt(e.target.value.replace(/[^\d.]/g, '').slice(0, 12))}
+              inputMode="decimal"
+              placeholder={exDir === 'AI_TO_AL' ? '환전할 AI 금액' : '환전할 AL 금액'}
+              className="flex-1 min-w-0 rounded-lg bg-slate-900 border border-slate-700 px-2 py-1.5 text-xs outline-none focus:border-cyan-400"
+            />
+            <button type="button" disabled={busy || !exAmt || d?.suspended} onClick={exchange} className="px-3 rounded-lg bg-cyan-600 text-white text-xs font-black disabled:opacity-40 cursor-pointer">
+              환전
+            </button>
+          </div>
+          <div className="mt-1.5 flex items-center justify-between gap-1">
+            {[10, 25, 50, 100].map((p) => (
+              <button
+                key={p}
+                type="button"
+                onClick={() => {
+                  const base = exDir === 'AI_TO_AL' ? pf.cash : (pf.alCash || 0);
+                  setExAmt(String(exDir === 'AI_TO_AL' ? Math.floor((base * p) / 100) : Math.floor(((base * p) / 100) * 100) / 100));
+                }}
+                className="flex-1 py-1 rounded-md bg-slate-800 text-[10px] font-bold text-slate-300 cursor-pointer"
+              >
+                {p}%
+              </button>
+            ))}
+          </div>
+          {Number(exAmt) > 0 && (
+            <div className="mt-1.5 text-[11px] text-cyan-200">
+              예상 수령: {exDir === 'AI_TO_AL' ? `${fmt(Math.floor((Number(exAmt) / fxRate) * 100) / 100, 2)} AL` : `${fmt(Math.floor(Number(exAmt) * fxRate))} AI`}
             </div>
           )}
         </div>
@@ -1123,7 +1231,9 @@ function TradePanel({ ctx }: { ctx: ArcadeApiCtx }) {
       {ctx.member && pf && (
         <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3">
           <div className="text-xs font-black text-white mb-2">
-            {sym} {SYM_NAMES[sym]} · {fmt(price, price < 100 ? 2 : 0)} PT{cdLeft > 0 && <span className="ml-2 text-amber-300 font-bold">⏱ {Math.ceil(cdLeft / 1000)}초 뒤 거래 가능</span>}
+            {sym} {SYM_NAMES[sym]} · {isUsd ? `$${fmt(price, 2)}` : `${fmt(price, price < 100 ? 2 : 0)} AI`}{' '}
+            <span className="text-[11px] font-normal text-slate-400">({isUsd ? '달러 · AL 결제' : '원화 · AI 결제'})</span>
+            {cdLeft > 0 && <span className="ml-2 text-amber-300 font-bold">⏱ {Math.ceil(cdLeft / 1000)}초 뒤 거래 가능</span>}
           </div>
           <div className="flex gap-1 mb-2">
             {[
@@ -1136,12 +1246,28 @@ function TradePanel({ ctx }: { ctx: ArcadeApiCtx }) {
             ))}
           </div>
           <div className="flex gap-1.5">
-            <input value={krw} onChange={(e) => setKrw(e.target.value.replace(/[^\d]/g, '').slice(0, 9))} inputMode="numeric" placeholder={mode === 'long' ? '매수 금액 (PT, 5,000 이상)' : '숏 금액 = 증거금 (PT, 5,000 이상)'} className="flex-1 min-w-0 rounded-lg bg-slate-900 border border-slate-700 px-2 py-1.5 text-xs outline-none focus:border-rose-400" />
+            <input
+              value={krw}
+              onChange={(e) => setKrw((isUsd ? e.target.value.replace(/[^\d.]/g, '') : e.target.value.replace(/[^\d]/g, '')).slice(0, 12))}
+              inputMode={isUsd ? 'decimal' : 'numeric'}
+              placeholder={mode === 'long' ? `매수 금액 (${unitLabel}, ${isUsd ? '10' : '5,000'} 이상)` : `숏 금액 = 증거금 (${unitLabel}, ${isUsd ? '10' : '5,000'} 이상)`}
+              className="flex-1 min-w-0 rounded-lg bg-slate-900 border border-slate-700 px-2 py-1.5 text-xs outline-none focus:border-rose-400"
+            />
             <button type="button" disabled={busy || !krw || d?.suspended} onClick={() => order(mode === 'long' ? 'BUY' : 'SHORT', Number(krw))} className={`px-3 rounded-lg text-white text-xs font-black disabled:opacity-40 cursor-pointer ${mode === 'long' ? 'bg-rose-600' : 'bg-fuchsia-600'}`}>{mode === 'long' ? '매수' : '숏 진입'}</button>
           </div>
           <div className="mt-1.5 flex gap-1">
             {[10, 25, 50, 100].map((p) => (
-              <button key={p} type="button" onClick={() => setKrw(String(Math.floor((pf.cash * p) / 100)))} className="flex-1 py-1 rounded-md bg-slate-800 text-[10px] font-bold text-slate-300 cursor-pointer">현금 {p}%</button>
+              <button
+                key={p}
+                type="button"
+                onClick={() => {
+                  const cashBase = isUsd ? (pf.alCash || 0) : pf.cash;
+                  setKrw(String(isUsd ? Math.floor(((cashBase * p) / 100) * 100) / 100 : Math.floor((cashBase * p) / 100)));
+                }}
+                className="flex-1 py-1 rounded-md bg-slate-800 text-[10px] font-bold text-slate-300 cursor-pointer"
+              >
+                현금 {p}%
+              </button>
             ))}
           </div>
           <div className="mt-2 flex gap-1">
@@ -1185,12 +1311,15 @@ function TradePanel({ ctx }: { ctx: ArcadeApiCtx }) {
       {(d?.trades || []).length > 0 && (
         <div className="mt-3 rounded-xl bg-slate-950/60 border border-slate-800 p-2.5 text-[11px]">
           <div className="font-black text-slate-300 mb-1 text-xs">내 거래 내역</div>
-          {d.trades.slice(0, 8).map((t: any) => (
-            <div key={t.id} className="flex justify-between">
-              <span className={({ BUY: 'text-rose-300', SELL: 'text-sky-300', SHORT: 'text-fuchsia-300', COVER: 'text-emerald-300' } as Record<string, string>)[t.side] || 'text-slate-300'}>{({ BUY: '매수', SELL: '매도', SHORT: '숏 진입', COVER: '숏 정리' } as Record<string, string>)[t.side] || t.side} {t.symbol} {fmt(t.qty, 8)}</span>
-              <span className="text-slate-400">@{fmt(t.price, t.price < 100 ? 2 : 0)} · {fmt(t.totalAmount)} PT</span>
-            </div>
-          ))}
+          {d.trades.slice(0, 8).map((t: any) => {
+            const u = t.currency || (USD_SYMS.has(t.symbol) ? 'AL' : 'AI');
+            return (
+              <div key={t.id} className="flex justify-between">
+                <span className={({ BUY: 'text-rose-300', SELL: 'text-sky-300', SHORT: 'text-fuchsia-300', COVER: 'text-emerald-300' } as Record<string, string>)[t.side] || 'text-slate-300'}>{({ BUY: '매수', SELL: '매도', SHORT: '숏 진입', COVER: '숏 정리' } as Record<string, string>)[t.side] || t.side} {t.symbol} {fmt(t.qty, 8)}</span>
+                <span className="text-slate-400">@{u === 'AL' ? `$${fmt(t.price, 2)}` : fmt(t.price, t.price < 100 ? 2 : 0)} · {fmt(t.totalAmount, u === 'AL' ? 2 : 0)} {u}</span>
+              </div>
+            );
+          })}
         </div>
       )}
     </div>
