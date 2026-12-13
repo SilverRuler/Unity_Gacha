@@ -1078,20 +1078,21 @@ function TradePanel({ ctx }: { ctx: ArcadeApiCtx }) {
     }
   }, [d?.nextPriceAt, nextLeft === 0, load]);
   const SIDE_TXT: Record<string, string> = { BUY: '🟥 매수', SELL: '🟦 매도', SHORT: '🟪 숏 진입', COVER: '🟩 숏 정리' };
-  const order = async (side: 'BUY' | 'SELL' | 'SHORT' | 'COVER', amount: number) => {
+  const order = async (side: 'BUY' | 'SELL' | 'SHORT' | 'COVER', amount: number, targetSym = sym) => {
     if (busy) return;
     setBusy(true);
-    const { ok, data } = await api.post('trade', side === 'BUY' || side === 'SHORT' ? { side, symbol: sym, krw: isUsd ? Math.floor(amount * 100) / 100 : Math.floor(amount) } : { side, symbol: sym, qty: amount });
+    const targetUsd = USD_SYMS.has(targetSym);
+    const { ok, data } = await api.post('trade', side === 'BUY' || side === 'SHORT' ? { side, symbol: targetSym, krw: targetUsd ? Math.floor(amount * 100) / 100 : Math.floor(amount) } : { side, symbol: targetSym, qty: amount });
     setBusy(false);
-    const u = data?.currency || unitLabel;
+    const u = data?.currency || (targetUsd ? 'AL' : 'AI');
     const pxStr = u === 'AL' ? `$${fmt(data?.price, 2)}` : `${fmt(data?.price)} AI`;
     setMsg({
       text: ok
-        ? `${SIDE_TXT[side]} 체결: ${sym} ${fmt(data.qty, 8)}개 @ ${pxStr} (수수료 ${fmt(data.fee, u === 'AL' ? 2 : 0)} ${u}${side === 'SELL' || side === 'COVER' ? ` · 받은 금액 ${fmt(data.total, u === 'AL' ? 2 : 0)} ${u}` : ''})`
+        ? `${SIDE_TXT[side]} 체결: ${targetSym} ${fmt(data.qty, 8)}개 @ ${pxStr} (수수료 ${fmt(data.fee, u === 'AL' ? 2 : 0)} ${u}${side === 'SELL' || side === 'COVER' ? ` · 받은 금액 ${fmt(data.total, u === 'AL' ? 2 : 0)} ${u}` : ''})`
         : data?.message || '주문 실패',
       ok,
     });
-    if (ok) setKrw('');
+    if (ok && targetSym === sym) setKrw('');
     load();
   };
   const exchange = async () => {
@@ -1324,6 +1325,68 @@ function TradePanel({ ctx }: { ctx: ArcadeApiCtx }) {
               </button>
             ))}
           </div>
+        </div>
+      )}
+      {ctx.member && pf && (
+        <div className="mt-3 rounded-xl border border-slate-800 bg-slate-950/60 p-3">
+          <div className="text-xs font-black text-emerald-200 mb-2">📊 {ctx.member}님의 보유 포지션 (원클릭 매도·정리)</div>
+          {(pf.holdings || []).length === 0 && (pf.shorts || []).length === 0 ? (
+            <div className="text-[11px] text-slate-500">현재 보유 중인 포지션이 없습니다.</div>
+          ) : (
+            <div className="space-y-1.5">
+              {[
+                ...(pf.holdings || []).map((h: any) => ({ ...h, posSide: 'long' as const })),
+                ...(pf.shorts || []).map((h: any) => ({ ...h, posSide: 'short' as const })),
+              ].map((h: any) => {
+                const u = h.currency || (USD_SYMS.has(h.symbol) ? 'AL' : 'AI');
+                const isLong = h.posSide === 'long';
+                const cd = Math.max(0, (d?.cooldownMs || 30000) - (Date.now() - (h.lastAt || 0)));
+                const pnlPct = h.cost ? ((h.value / h.cost) - 1) * 100 : 0;
+                return (
+                  <div key={`${h.posSide}_${h.symbol}`} className="rounded-lg border border-slate-800 bg-slate-900/70 px-2.5 py-2 flex items-center justify-between gap-2 flex-wrap text-[11px]">
+                    <div className="min-w-0">
+                      <div className="font-black text-white">
+                        {isLong ? '🟥 롱' : '🟪 숏'} · {h.symbol} ({SYM_NAMES[h.symbol] || h.symbol})
+                        <span className="ml-1.5 font-mono text-slate-300 font-normal">{fmt(h.qty, 8)}개</span>
+                      </div>
+                      <div className="text-[10px] text-slate-400">
+                        평가 {u === 'AL' ? `$${fmt(h.value, 2)} (${fmt(Math.round(h.value * fxRate))} AI)` : `${fmt(h.value)} AI`} ·{' '}
+                        <span className={`font-bold ${pctCls(h.value - h.cost)}`}>
+                          {pnlPct >= 0 ? '+' : ''}{pnlPct.toFixed(2)}%
+                        </span>
+                        {cd > 0 && <span className="ml-1.5 text-amber-300">⏱ {Math.ceil(cd / 1000)}s</span>}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => { setSym(h.symbol); setMode(h.posSide); setKrw(''); }}
+                        className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px] font-bold cursor-pointer"
+                      >
+                        선택
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy || d?.suspended || cd > 0}
+                        onClick={() => order(isLong ? 'SELL' : 'COVER', Math.floor(h.qty * 50 * 1e6) / 1e8, h.symbol)}
+                        className={`px-2 py-1 rounded text-white text-[10px] font-black disabled:opacity-35 cursor-pointer ${isLong ? 'bg-sky-700 hover:bg-sky-600' : 'bg-emerald-700 hover:bg-emerald-600'}`}
+                      >
+                        50% {isLong ? '매도' : '정리'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy || d?.suspended || cd > 0}
+                        onClick={() => order(isLong ? 'SELL' : 'COVER', h.qty, h.symbol)}
+                        className={`px-2 py-1 rounded text-white text-[10px] font-black disabled:opacity-35 cursor-pointer ${isLong ? 'bg-sky-600 hover:bg-sky-500' : 'bg-emerald-600 hover:bg-emerald-500'}`}
+                      >
+                        전량 {isLong ? '매도' : '정리'}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
       {msg && <Msg text={msg.text} ok={msg.ok} />}
