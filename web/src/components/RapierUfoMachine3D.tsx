@@ -41,6 +41,8 @@ import {
   isPlushSlot,
   isPusherSlot,
   isGimmickSlot,
+  isSeesawSlot,
+  isMagnetSlot,
   PLUSH_CHUTE_HOME_X,
   PLUSH_CHUTE_HOME_Z,
   PLUSH_CHUTE_WALL_HEIGHT,
@@ -3226,6 +3228,8 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
         const activeProfile = getMachineProfile(machineIndex);
         const isPlushMachine = isPlushSlot(machineIndex);
         const isPusherMachine = isPusherSlot(machineIndex);
+        const isSeesawMachine = isSeesawSlot(machineIndex);
+        const isMagnetMachine = isMagnetSlot(machineIndex);
         const isFourProngMachine = isPlushMachine || isPusherMachine;
         const headScale = activeProfile.headScale;
         const armPivotX = (isFourProngMachine ? 0.20 : 0.22) * headScale;
@@ -3708,6 +3712,34 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
         const backArmVisual = isFourProngMachine ? buildArmVisual(-1, 'z') : null;
         const frontArmVisual = isFourProngMachine ? buildArmVisual(1, 'z') : null;
 
+        let magnetCoilMat: THREE.MeshStandardMaterial | null = null;
+        if (isMagnetMachine) {
+          leftArmVisual.visible = false;
+          rightArmVisual.visible = false;
+          if (backArmVisual) backArmVisual.visible = false;
+          if (frontArmVisual) frontArmVisual.visible = false;
+
+          const magPlate = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.32, 0.34, 0.14, 24),
+            new THREE.MeshStandardMaterial({ color: '#334155', metalness: 0.9, roughness: 0.22 })
+          );
+          magPlate.position.set(0, -0.18, 0);
+          magPlate.castShadow = true;
+          ufoHeadGroup.add(magPlate);
+
+          magnetCoilMat = new THREE.MeshStandardMaterial({
+            color: '#f97316',
+            emissive: '#ea580c',
+            emissiveIntensity: 0.25,
+            metalness: 0.5,
+            roughness: 0.3,
+          });
+          const magCoil = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.045, 12, 24), magnetCoilMat);
+          magCoil.rotation.x = Math.PI / 2;
+          magCoil.position.set(0, -0.24, 0);
+          ufoHeadGroup.add(magCoil);
+        }
+
         const cableMesh = new THREE.Mesh(
           new THREE.CylinderGeometry(0.02, 0.02, 1, 8),
           new THREE.MeshStandardMaterial({ color: '#94a3b8', metalness: 0.85 })
@@ -3839,6 +3871,141 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
                 .setCollisionGroups(plushStageGroup),
               barBody
             );
+          }
+        }
+
+        // #20 아스카(시소): 시소 지렛대 + 뒤쪽 쇳덩이 선반 + 쇳덩이 5개
+        let seesawPlankBody: RAPIER.RigidBody | null = null;
+        let seesawPlankMesh: THREE.Mesh | null = null;
+        const seesawWeights: Array<{ body: RAPIER.RigidBody; mesh: THREE.Mesh; home: [number, number, number] }> = [];
+        if (isSeesawMachine) {
+          const propGroup = makeGroup(G_BAR, G_PRIZE | G_ARM | G_HEAD);
+          const pivotX = 0.58;
+          const pivotZ = 0.28;
+          const fulcrumY = PLUSH_FLOOR_Y + 0.14;
+          world.createCollider(
+            Rapier.ColliderDesc.cuboid(0.08, 0.14, 0.28)
+              .setTranslation(pivotX, fulcrumY, pivotZ)
+              .setFriction(0.4)
+              .setCollisionGroups(propGroup),
+            barBody
+          );
+          const fulcrumMesh = new THREE.Mesh(
+            new THREE.BoxGeometry(0.16, 0.28, 0.56),
+            new THREE.MeshStandardMaterial({ color: '#dc2626', metalness: 0.45, roughness: 0.35 })
+          );
+          fulcrumMesh.position.set(pivotX, fulcrumY, pivotZ);
+          fulcrumMesh.castShadow = true;
+          cabinetGroup.add(fulcrumMesh);
+
+          seesawPlankBody = world.createRigidBody(
+            Rapier.RigidBodyDesc.dynamic()
+              .setTranslation(pivotX, PLUSH_FLOOR_Y + 0.34, pivotZ)
+              .setLinearDamping(0.35)
+              .setAngularDamping(0.6)
+              .setCanSleep(false)
+          );
+          world.createCollider(
+            Rapier.ColliderDesc.cuboid(0.95, 0.04, 0.29)
+              .setMass(1.4)
+              .setFriction(0.45)
+              .setRestitution(0.15)
+              .setCollisionGroups(makeGroup(G_PRIZE, G_PRIZE | G_BAR | G_ARM | G_HEAD)),
+            seesawPlankBody
+          );
+          const plankJointData = Rapier.JointData.revolute(
+            { x: pivotX, y: PLUSH_FLOOR_Y + 0.30, z: pivotZ },
+            { x: 0, y: -0.04, z: 0 },
+            { x: 0, y: 0, z: 1 }
+          );
+          plankJointData.limitsEnabled = true;
+          plankJointData.limits = [-0.55, 0.55];
+          world.createImpulseJoint(plankJointData, barBody, seesawPlankBody, true);
+
+          seesawPlankMesh = new THREE.Mesh(
+            new THREE.BoxGeometry(1.90, 0.08, 0.58),
+            new THREE.MeshStandardMaterial({ color: '#f97316', emissive: '#7c2d12', emissiveIntensity: 0.25, metalness: 0.35, roughness: 0.4 })
+          );
+          seesawPlankMesh.castShadow = true;
+          seesawPlankMesh.receiveShadow = true;
+          scene.add(seesawPlankMesh);
+
+          // 뒤쪽 선반 (쇳덩이 대기 위치)
+          const shelfY = PLUSH_FLOOR_Y + 0.34;
+          world.createCollider(
+            Rapier.ColliderDesc.cuboid(0.85, 0.04, 0.36)
+              .setTranslation(0.45, shelfY, -1.15)
+              .setFriction(0.55)
+              .setCollisionGroups(propGroup),
+            barBody
+          );
+          const shelfMesh = new THREE.Mesh(
+            new THREE.BoxGeometry(1.70, 0.08, 0.72),
+            new THREE.MeshStandardMaterial({ color: '#475569', metalness: 0.5, roughness: 0.4 })
+          );
+          shelfMesh.position.set(0.45, shelfY, -1.15);
+          shelfMesh.receiveShadow = true;
+          cabinetGroup.add(shelfMesh);
+
+          const weightMat = new THREE.MeshStandardMaterial({ color: '#1e293b', metalness: 0.85, roughness: 0.28 });
+          const weightGeo = new THREE.CylinderGeometry(0.16, 0.18, 0.24, 16);
+          for (let wi = 0; wi < 5; wi++) {
+            const wx = -0.20 + wi * 0.33;
+            const wy = shelfY + 0.16;
+            const wz = -1.15;
+            const wb = world.createRigidBody(
+              Rapier.RigidBodyDesc.dynamic()
+                .setTranslation(wx, wy, wz)
+                .setLinearDamping(0.4)
+                .setAngularDamping(0.8)
+                .setCanSleep(false)
+            );
+            world.createCollider(
+              Rapier.ColliderDesc.cylinder(0.12, 0.17)
+                .setMass(2.6)
+                .setFriction(0.6)
+                .setRestitution(0.08)
+                .setCollisionGroups(makeGroup(G_PRIZE, G_PRIZE | G_BAR | G_ARM | G_HEAD)),
+              wb
+            );
+            const wm = new THREE.Mesh(weightGeo, weightMat);
+            wm.castShadow = true;
+            scene.add(wm);
+            seesawWeights.push({ body: wb, mesh: wm, home: [wx, wy, wz] });
+          }
+        }
+
+        // #21 오리히메(자석): 바닥 쇠구슬 함정 10개
+        const magnetBalls: Array<{ body: RAPIER.RigidBody; mesh: THREE.Mesh; mass: number }> = [];
+        let magnetOverloadTimer = 0;
+        if (isMagnetMachine) {
+          const ballGeo = new THREE.SphereGeometry(0.13, 18, 14);
+          const ballMat = new THREE.MeshStandardMaterial({ color: '#94a3b8', metalness: 0.94, roughness: 0.14 });
+          for (let bi = 0; bi < 10; bi++) {
+            const row = Math.floor(bi / 5);
+            const col = bi % 5;
+            const bx = -0.20 + col * 0.38 + (row % 2) * 0.16;
+            const bz = -0.65 + row * 0.72;
+            const by = PLUSH_FLOOR_Y + 0.14;
+            const bb = world.createRigidBody(
+              Rapier.RigidBodyDesc.dynamic()
+                .setTranslation(bx, by, bz)
+                .setLinearDamping(0.45)
+                .setAngularDamping(0.5)
+                .setCanSleep(false)
+            );
+            world.createCollider(
+              Rapier.ColliderDesc.ball(0.13)
+                .setMass(0.38)
+                .setFriction(0.4)
+                .setRestitution(0.15)
+                .setCollisionGroups(makeGroup(G_PRIZE, G_PRIZE | G_BAR | G_ARM | G_HEAD)),
+              bb
+            );
+            const bm = new THREE.Mesh(ballGeo, ballMat);
+            bm.castShadow = true;
+            scene.add(bm);
+            magnetBalls.push({ body: bb, mesh: bm, mass: 0.38 });
           }
         }
 
@@ -4036,7 +4203,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
                 .setMass(seg.mass)
                 .setFriction(tuningRef.current.clawTipFriction)
                 .setRestitution(0)
-                .setCollisionGroups(makeGroup(G_ARM, isFourProngMachine ? G_PRIZE | G_BAR : G_PRIZE)),
+                .setCollisionGroups(isMagnetMachine ? 0 : makeGroup(G_ARM, isFourProngMachine ? G_PRIZE | G_BAR : G_PRIZE)),
               armBody
             );
             armColliders.push(col);
@@ -5041,9 +5208,82 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
             const fixedStep = 1 / 120;
             let steps = 0;
             while (sim.stepAccum >= fixedStep && steps < 6) {
+              if (isMagnetMachine) {
+                const magActive = curPhase === 'closing' || curPhase === 'lifting' || curPhase === 'carrying';
+                const hpMag = headBody.translation();
+                const mp = { x: hpMag.x, y: hpMag.y - 0.28, z: hpMag.z };
+                if (magActive) {
+                  let attachedMass = 0;
+                  for (const ent of prizeEntities.values()) {
+                    if (sim.wonSet.has(ent.data.id)) continue;
+                    const p = ent.body.translation();
+                    const d = Math.hypot(mp.x - p.x, mp.y - p.y, mp.z - p.z);
+                    if (d < 0.36) attachedMass += getBoxDimensions(ent.data.slotIndex).mass;
+                  }
+                  for (const b of magnetBalls) {
+                    const p = b.body.translation();
+                    const d = Math.hypot(mp.x - p.x, mp.y - p.y, mp.z - p.z);
+                    if (d < 0.36) attachedMass += b.mass;
+                  }
+                  if (attachedMass > 1.35) magnetOverloadTimer = 0.45;
+                  if (magnetOverloadTimer > 0) magnetOverloadTimer = Math.max(0, magnetOverloadTimer - fixedStep);
+                  const forceMul = magnetOverloadTimer > 0 ? 0.12 : 1.0;
+
+                  const pullBody = (body: RAPIER.RigidBody, mass: number) => {
+                    const p = body.translation();
+                    const dx = mp.x - p.x;
+                    const dy = mp.y - p.y;
+                    const dz = mp.z - p.z;
+                    const dist = Math.hypot(dx, dy, dz);
+                    if (dist < 0.72 && dist > 0.001) {
+                      const pull = (1 - dist / 0.72) * 34 * mass * forceMul;
+                      body.applyImpulse(
+                        { x: (dx / dist) * pull * fixedStep, y: ((dy / dist) * pull + 9.81 * mass * forceMul) * fixedStep, z: (dz / dist) * pull * fixedStep },
+                        true
+                      );
+                      if (dist < 0.24 && magnetOverloadTimer <= 0) {
+                        const v = body.linvel();
+                        body.setLinvel({ x: v.x * 0.82, y: v.y * 0.82, z: v.z * 0.82 }, true);
+                      }
+                    }
+                  };
+                  for (const ent of prizeEntities.values()) {
+                    if (!sim.wonSet.has(ent.data.id)) pullBody(ent.body, getBoxDimensions(ent.data.slotIndex).mass);
+                  }
+                  for (const b of magnetBalls) {
+                    pullBody(b.body, b.mass);
+                  }
+                  if (magnetCoilMat) {
+                    magnetCoilMat.emissive.set(magnetOverloadTimer > 0 ? '#ef4444' : '#38bdf8');
+                    magnetCoilMat.emissiveIntensity = magnetOverloadTimer > 0 ? 1.6 : 1.25;
+                  }
+                } else if (magnetCoilMat) {
+                  magnetCoilMat.emissive.set('#ea580c');
+                  magnetCoilMat.emissiveIntensity = 0.25;
+                }
+              }
               world.step();
               sim.stepAccum -= fixedStep;
               steps++;
+            }
+
+            if (seesawPlankBody && seesawPlankMesh) {
+              const sp = seesawPlankBody.translation();
+              const sq = seesawPlankBody.rotation();
+              seesawPlankMesh.position.set(sp.x, sp.y, sp.z);
+              seesawPlankMesh.quaternion.set(sq.x, sq.y, sq.z, sq.w);
+            }
+            for (const w of seesawWeights) {
+              const wp = w.body.translation();
+              const wq = w.body.rotation();
+              w.mesh.position.set(wp.x, wp.y, wp.z);
+              w.mesh.quaternion.set(wq.x, wq.y, wq.z, wq.w);
+            }
+            for (const b of magnetBalls) {
+              const bp = b.body.translation();
+              const bq = b.body.rotation();
+              b.mesh.position.set(bp.x, bp.y, bp.z);
+              b.mesh.quaternion.set(bq.x, bq.y, bq.z, bq.w);
             }
 
             if (!isAimingPhase) {
@@ -5082,6 +5322,25 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
               world.step();
               sim.stepAccum -= fixedStep;
               steps++;
+            }
+
+            if (seesawPlankBody && seesawPlankMesh) {
+              const sp = seesawPlankBody.translation();
+              const sq = seesawPlankBody.rotation();
+              seesawPlankMesh.position.set(sp.x, sp.y, sp.z);
+              seesawPlankMesh.quaternion.set(sq.x, sq.y, sq.z, sq.w);
+            }
+            for (const w of seesawWeights) {
+              const wp = w.body.translation();
+              const wq = w.body.rotation();
+              w.mesh.position.set(wp.x, wp.y, wp.z);
+              w.mesh.quaternion.set(wq.x, wq.y, wq.z, wq.w);
+            }
+            for (const b of magnetBalls) {
+              const bp = b.body.translation();
+              const bq = b.body.rotation();
+              b.mesh.position.set(bp.x, bp.y, bp.z);
+              b.mesh.quaternion.set(bq.x, bq.y, bq.z, bq.w);
             }
             for (const ent of prizeEntities.values()) {
               const pp = ent.body.translation();

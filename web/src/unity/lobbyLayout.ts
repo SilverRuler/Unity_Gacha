@@ -40,6 +40,8 @@ export function cabinetPlace(key: string): LobbyPlace | null {
     case '14': return P(-1.2, -7.5, 0);    // 💊 캡슐토이
     case '15': return P(0.9, -6.6, 22);    // 🌀 회전판 — V 자로 마주 보게
     case '16': return P(3.0, -6.6, -22);   // 🌀 기믹
+    case '19': return P(4.4, -5.4, -28);   // ⚖️ 아스카(시소)
+    case '20': return P(-4.4, -5.4, 28);   // 🧲 오리히메(자석)
     // 🎰 뒤쪽 미니게임 카지노
     case 'holdem': return P(7.6, 0, -90);  // 무대 가운데, 입구를 바라봄
     case 'slot': return P(10.4, 3.6, -90);
