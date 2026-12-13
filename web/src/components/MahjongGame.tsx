@@ -62,13 +62,13 @@ export function MahjongTile({
   onClick?: () => void;
   disabled?: boolean;
 }) {
-  const w = small ? 28 : 40;
-  const h = small ? 39 : 56;
+  const sizeCls = small
+    ? 'w-[28px] h-[39px] sm:w-[42px] sm:h-[58px]'
+    : 'w-[40px] h-[56px] sm:w-[60px] sm:h-[84px]';
   if (back || !tile) {
     return (
       <div
-        style={{ width: w, height: h }}
-        className="rounded-md bg-gradient-to-b from-emerald-600 to-emerald-800 border border-emerald-300/60 shadow-sm shrink-0"
+        className={`${sizeCls} rounded-md bg-gradient-to-b from-emerald-600 to-emerald-800 border border-emerald-300/60 shadow-sm shrink-0`}
       />
     );
   }
@@ -130,7 +130,7 @@ export function MahjongTile({
 
   if (!onClick) {
     return (
-      <div style={{ width: w, height: h }} className="shrink-0 select-none drop-shadow">
+      <div className={`${sizeCls} shrink-0 select-none drop-shadow`}>
         {inner}
       </div>
     );
@@ -140,8 +140,7 @@ export function MahjongTile({
       type="button"
       disabled={disabled}
       onClick={onClick}
-      style={{ width: w, height: h }}
-      className={`shrink-0 select-none transition-transform cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+      className={`${sizeCls} shrink-0 select-none transition-transform cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
         highlight ? '-translate-y-1.5 ring-2 ring-amber-400 rounded-md' : 'hover:-translate-y-1'
       }`}
       title={`${tileLabel(tile)} 버리기`}
@@ -207,7 +206,7 @@ export function MahjongGame({ ctx, onClose }: { ctx: Ctx; onClose: () => void })
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-2 sm:p-4" onClick={onClose}>
-      <div className="w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-2xl border border-emerald-500/40 bg-slate-950 p-3 sm:p-5 text-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
+      <div className="w-full max-w-2xl sm:max-w-4xl lg:max-w-5xl max-h-[92vh] overflow-y-auto rounded-2xl border border-emerald-500/40 bg-slate-950 p-3 sm:p-5 text-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between gap-2 mb-3">
           <div>
             <h3 className="text-base sm:text-lg font-black text-emerald-300">🀄 미니 마작 (1:1 컴퓨터)</h3>
