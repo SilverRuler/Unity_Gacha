@@ -148,9 +148,9 @@ export const MACHINE_PROFILES: readonly MachineProfile[] = [
   { redBarHalfZ: 0.455, outerBarHalfZ: 1.02, outerBarY: 1.06, headScale: 1.0, armLengthScale: 1.0, armSizeScale: 1.0, closeTorque: 5.0, liftTorque: 5.0, clawTipFriction: 1.0, cut: { ax: 0.6, az: 0.95, zf: 0.61, period: 4.0, rz: -0.2, barSec: 1.9, perfect: 0.07, good: 0.2, cuts: 1 } }, // 핸콕: 좌우로만
   { redBarHalfZ: 0.455, outerBarHalfZ: 1.02, outerBarY: 1.06, headScale: 1.0, armLengthScale: 1.0, armSizeScale: 1.0, closeTorque: 5.0, liftTorque: 5.0, clawTipFriction: 1.0, cut: { ax: 0.55, az: 0.9, zf: 1.37, period: 5.2, rz: -0.25, barSec: 1.7, perfect: 0.065, good: 0.19, cuts: 1 } }, // 알베도: 타원(앞뒤로도)
   // #20 텐조인 아스카(시소) — 쇳덩이 들어올려 시소 지렛대 타격
-  { redBarHalfZ: 0.455, outerBarHalfZ: 1.02, outerBarY: 1.06, headScale: 1.0, armLengthScale: 1.0, armSizeScale: 1.0, closeTorque: 6.2, liftTorque: 6.2, clawTipFriction: 1.05 },
+  { redBarHalfZ: 0.455, outerBarHalfZ: 1.02, outerBarY: 1.06, headScale: 1.0, armLengthScale: 1.0, armSizeScale: 1.02, closeTorque: 7.5, liftTorque: 7.5, clawTipFriction: 1.15 },
   // #21 이노우에 오리히메(자석) — 전자석 자력 흡착 크레인
-  { redBarHalfZ: 0.455, outerBarHalfZ: 1.02, outerBarY: 1.06, headScale: 1.0, armLengthScale: 1.0, armSizeScale: 1.0, closeTorque: 5.0, liftTorque: 5.0, clawTipFriction: 0.92 },
+  { redBarHalfZ: 0.455, outerBarHalfZ: 1.02, outerBarY: 1.06, headScale: 1.04, armLengthScale: 1.0, armSizeScale: 1.0, closeTorque: 5.0, liftTorque: 5.0, clawTipFriction: 0.92 },
 ] as const;
 
 export function getMachineProfile(machineIndex: number): MachineProfile {
@@ -677,10 +677,10 @@ export const PRIZE_SPECS: PrizeSpec[] = [
     isSquare: true,
     isPlush: false,
     strategyTip: '⚖️ 시소 지렛대 크레인! 뒤쪽 선반 위의 쇳덩이를 집어 바닥 시소의 왼쪽 끝에 떨어뜨리세요. 지렛대 반동으로 오른쪽 텐조인 아스카 피규어가 튕겨 올라 투입구로 날아가면 GET!',
-    w: 0.56,
-    h: 0.50,
-    d: 0.56,
-    mass: 0.90,
+    w: 0.36,
+    h: 0.24,
+    d: 0.36,
+    mass: 0.85,
     friction: 0.55,
     comOffset: [0, -0.02, 0],
   },
@@ -699,11 +699,11 @@ export const PRIZE_SPECS: PrizeSpec[] = [
     isSquare: true,
     isPlush: false,
     strategyTip: '🧲 전자석 크레인! 집게 대신 전자석 헤드가 내려갑니다. 바닥에 흩어진 쇠구슬 함정을 피해 이노우에 오리히메 자석 캡슐 위로 정확히 내려 흡착시키세요! (쇠구슬을 너무 많이 붙이면 무게 초과로 떨어질 수 있어요)',
-    w: 0.42,
-    h: 0.42,
-    d: 0.42,
+    w: 0.40,
+    h: 0.36,
+    d: 0.40,
     mass: 0.55,
-    friction: 0.50,
+    friction: 0.45,
     comOffset: [0, -0.01, 0],
   },
 ];

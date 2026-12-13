@@ -21,6 +21,8 @@ import {
   isPusherSlot,
   isTurntableSlot,
   isGimmickSlot,
+  isSeesawSlot,
+  isMagnetSlot,
   getItemDimensions,
   getTurntableSkinSlot,
   getGimmickSeat,
@@ -35,8 +37,14 @@ import {
 /** RapierUfoMachine3D 내부의 GachaLiveFrame 과 호환되는 느슨한 타입 */
 type GachaLiveFrame = { effect?: any } & Record<string, any>;
 
-/** Unity 로 도는 가챠판: 캡슐토이(#15, 2D 연출)를 제외한 피규어·인형·밀판·회전판·기믹 전부 */
-export const isUnityMachine = (idx: number) => Number.isInteger(idx) && idx >= 0 && idx < GACHA_MACHINE_COUNT && !isCapsuleSlot(idx);
+/** Unity 로 도는 가챠판: 캡슐토이(#15, 2D 연출)·시소(#20)·자석(#21)(Three.js+Rapier3D 전용)을 제외한 피규어·인형·밀판·회전판·기믹 */
+export const isUnityMachine = (idx: number) =>
+  Number.isInteger(idx) &&
+  idx >= 0 &&
+  idx < GACHA_MACHINE_COUNT &&
+  !isCapsuleSlot(idx) &&
+  !isSeesawSlot(idx) &&
+  !isMagnetSlot(idx);
 /** gacha2 전용 빌드: 미니게임(777/가위바위보/파친코/룰렛) 버튼 숨김 */
 export const GACHA2_MODE = false;
 
