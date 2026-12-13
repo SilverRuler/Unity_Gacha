@@ -867,150 +867,155 @@ function createPokemonCapsuleGroup(seatIndex: number, label?: string): THREE.Gro
   return g;
 }
 
-const MAGNET_CAPSULE_RADIUS = 0.20;
-const MAGNET_CAPSULE_HEIGHT = 0.36;
+const MAGNET_BLOCK_W = 0.28;
+const MAGNET_BLOCK_H = 0.16;
+const MAGNET_BLOCK_D = 0.50;
 
-let sharedMagnetCapAssets: {
+let sharedMagnetBlockAssets: {
   geos: {
-    bottom: THREE.CylinderGeometry;
-    top: THREE.CylinderGeometry;
-    band: THREE.CylinderGeometry;
-    poleCap: THREE.CylinderGeometry;
-    topArt: THREE.CircleGeometry;
-    sideArt: THREE.CircleGeometry;
+    core: THREE.BoxGeometry;
+    poleCap: THREE.BoxGeometry;
+    band: THREE.BoxGeometry;
+    topArt: THREE.PlaneGeometry;
+    frontArt: THREE.PlaneGeometry;
   };
   mats: {
-    bottom: THREE.MeshStandardMaterial;
-    top: THREE.MeshStandardMaterial;
+    core: THREE.MeshStandardMaterial;
+    poleNorth: THREE.MeshStandardMaterial;
+    poleSouth: THREE.MeshStandardMaterial;
     band: THREE.MeshStandardMaterial;
-    poleCap: THREE.MeshStandardMaterial;
     art: THREE.MeshStandardMaterial;
   };
 } | null = null;
 
-function getMagnetCapsuleAssets() {
-  if (!sharedMagnetCapAssets) {
-    const r = MAGNET_CAPSULE_RADIUS;
-    const h = MAGNET_CAPSULE_HEIGHT;
+function getMagnetBlockAssets() {
+  if (!sharedMagnetBlockAssets) {
+    const w = MAGNET_BLOCK_W;
+    const h = MAGNET_BLOCK_H;
+    const d = MAGNET_BLOCK_D;
     const artCanvas = document.createElement('canvas');
-    artCanvas.width = 256;
-    artCanvas.height = 256;
+    artCanvas.width = 280;
+    artCanvas.height = 500;
     const artTex = new THREE.CanvasTexture(artCanvas);
     artTex.colorSpace = THREE.SRGBColorSpace;
-    const drawBadge = (img?: HTMLImageElement) => {
+    const drawMagnetCard = (img?: HTMLImageElement) => {
       const ctx = artCanvas.getContext('2d');
       if (!ctx) return;
-      ctx.clearRect(0, 0, 256, 256);
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(128, 128, 122, 0, Math.PI * 2);
-      ctx.clip();
       ctx.fillStyle = '#431407';
-      ctx.fillRect(0, 0, 256, 256);
+      ctx.fillRect(0, 0, 280, 500);
       if (img && img.width > 0 && img.height > 0) {
-        const sw = img.width;
-        const sh = Math.min(img.height, img.width * 1.05);
-        const sy = Math.max(0, img.height * 0.03);
-        ctx.drawImage(img, 0, sy, sw, sh, 4, 4, 248, 248);
+        const drawW = 264;
+        const drawH = 420;
+        const targetAspect = drawW / drawH;
+        const srcAspect = img.width / img.height;
+        let sx = 0, sy = 0, sw = img.width, sh = img.height;
+        if (srcAspect > targetAspect) {
+          sw = img.height * targetAspect;
+          sx = (img.width - sw) / 2;
+        } else {
+          sh = img.width / targetAspect;
+          sy = (img.height - sh) * 0.15;
+        }
+        ctx.drawImage(img, sx, sy, sw, sh, 8, 8, drawW, drawH);
       }
-      ctx.restore();
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+      ctx.fillRect(8, 428, 264, 64);
+      ctx.fillStyle = '#fdba74';
+      ctx.font = '900 24px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('ORIHIME 🧲', 140, 452);
+      ctx.fillStyle = '#fde047';
+      ctx.font = 'bold 15px monospace';
+      ctx.fillText('MAGNET BLOCK', 140, 477);
       ctx.strokeStyle = '#fbbf24';
-      ctx.lineWidth = 14;
-      ctx.beginPath();
-      ctx.arc(128, 128, 118, 0, Math.PI * 2);
-      ctx.stroke();
+      ctx.lineWidth = 10;
+      ctx.strokeRect(5, 5, 270, 490);
       artTex.needsUpdate = true;
     };
-    drawBadge();
+    drawMagnetCard();
     const img = new window.Image();
     img.crossOrigin = 'anonymous';
-    img.onload = () => drawBadge(img);
+    img.onload = () => drawMagnetCard(img);
     img.src = '/assets/orihime.png';
 
-    sharedMagnetCapAssets = {
+    sharedMagnetBlockAssets = {
       geos: {
-        bottom: new THREE.CylinderGeometry(r, r * 0.9, h * 0.46, 24),
-        top: new THREE.CylinderGeometry(r * 0.92, r, h * 0.44, 24),
-        band: new THREE.CylinderGeometry(r * 1.04, r * 1.04, h * 0.12, 24),
-        poleCap: new THREE.CylinderGeometry(r * 0.65, r * 0.72, 0.025, 20),
-        topArt: new THREE.CircleGeometry(r * 0.82, 24),
-        sideArt: new THREE.CircleGeometry(r * 0.62, 20),
+        core: new THREE.BoxGeometry(w, h * 0.86, d * 0.78),
+        poleCap: new THREE.BoxGeometry(w * 1.02, h * 0.94, d * 0.12),
+        band: new THREE.BoxGeometry(w * 1.04, h * 0.24, d * 0.80),
+        topArt: new THREE.PlaneGeometry(w * 0.92, d * 0.74),
+        frontArt: new THREE.PlaneGeometry(w * 0.76, h * 0.72),
       },
       mats: {
-        bottom: new THREE.MeshStandardMaterial({
-          color: '#ea580c',
-          emissive: '#9a3412',
-          emissiveIntensity: 0.25,
+        core: new THREE.MeshStandardMaterial({
+          color: '#334155',
           roughness: 0.24,
-          metalness: 0.68,
+          metalness: 0.88,
         }),
-        top: new THREE.MeshStandardMaterial({
-          color: '#f8fafc',
-          roughness: 0.2,
-          metalness: 0.82,
+        poleNorth: new THREE.MeshStandardMaterial({
+          color: '#dc2626',
+          emissive: '#991b1b',
+          emissiveIntensity: 0.25,
+          roughness: 0.25,
+          metalness: 0.65,
+        }),
+        poleSouth: new THREE.MeshStandardMaterial({
+          color: '#e2e8f0',
+          roughness: 0.18,
+          metalness: 0.92,
         }),
         band: new THREE.MeshStandardMaterial({
           color: '#fbbf24',
           emissive: '#d97706',
-          emissiveIntensity: 0.45,
+          emissiveIntensity: 0.42,
           roughness: 0.22,
           metalness: 0.85,
         }),
-        poleCap: new THREE.MeshStandardMaterial({
-          color: '#cbd5e1',
-          roughness: 0.16,
-          metalness: 0.95,
-        }),
         art: new THREE.MeshStandardMaterial({
           map: artTex,
-          roughness: 0.28,
-          metalness: 0.08,
+          roughness: 0.26,
+          metalness: 0.12,
         }),
       },
     };
   }
-  return sharedMagnetCapAssets;
+  return sharedMagnetBlockAssets;
 }
 
-function createMagnetCapsuleGroup(): THREE.Group {
-  const { geos, mats } = getMagnetCapsuleAssets();
-  const h = MAGNET_CAPSULE_HEIGHT;
-  const r = MAGNET_CAPSULE_RADIUS;
+function createMagnetBlockGroup(): THREE.Group {
+  const { geos, mats } = getMagnetBlockAssets();
+  const h = MAGNET_BLOCK_H;
+  const d = MAGNET_BLOCK_D;
   const g = new THREE.Group();
 
-  const bottomMesh = new THREE.Mesh(geos.bottom, mats.bottom);
-  bottomMesh.position.y = -h * 0.25;
-  bottomMesh.castShadow = true;
-  bottomMesh.receiveShadow = true;
-  g.add(bottomMesh);
+  const coreMesh = new THREE.Mesh(geos.core, mats.core);
+  coreMesh.castShadow = true;
+  coreMesh.receiveShadow = true;
+  g.add(coreMesh);
 
-  const topMesh = new THREE.Mesh(geos.top, mats.top);
-  topMesh.position.y = h * 0.24;
-  topMesh.castShadow = true;
-  topMesh.receiveShadow = true;
-  g.add(topMesh);
+  const northCap = new THREE.Mesh(geos.poleCap, mats.poleNorth);
+  northCap.position.set(0, 0, d * 0.44);
+  northCap.castShadow = true;
+  g.add(northCap);
+
+  const southCap = new THREE.Mesh(geos.poleCap, mats.poleSouth);
+  southCap.position.set(0, 0, -d * 0.44);
+  southCap.castShadow = true;
+  g.add(southCap);
 
   const bandMesh = new THREE.Mesh(geos.band, mats.band);
-  bandMesh.position.y = 0;
+  bandMesh.position.set(0, 0, 0);
   g.add(bandMesh);
-
-  const poleRing = new THREE.Mesh(geos.poleCap, mats.poleCap);
-  poleRing.position.y = h * 0.46;
-  g.add(poleRing);
 
   const topArt = new THREE.Mesh(geos.topArt, mats.art);
   topArt.rotation.x = -Math.PI / 2;
-  topArt.position.y = h * 0.478;
+  topArt.position.set(0, h * 0.44, 0);
   g.add(topArt);
 
-  const frontArt = new THREE.Mesh(geos.sideArt, mats.art);
-  frontArt.position.set(0, h * 0.14, r * 0.99);
+  const frontArt = new THREE.Mesh(geos.frontArt, mats.art);
+  frontArt.position.set(0, 0, d * 0.502);
   g.add(frontArt);
-
-  const backArt = new THREE.Mesh(geos.sideArt, mats.art);
-  backArt.rotation.y = Math.PI;
-  backArt.position.set(0, h * 0.14, -r * 0.99);
-  g.add(backArt);
 
   return g;
 }
@@ -2668,6 +2673,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
     resetClawToHome: () => void;
     prepareTurnStart: (nextItems: GachaBoxItem[]) => void;
     startDescending: () => void;
+    dropToLaunch?: () => void;
     cut?: () => void;
     setCutHp?: (hp: number) => void;
     stopDescending?: () => void;
@@ -2677,6 +2683,16 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
     rebuildPrizesForTuning: () => void;
     updateRedBarSpacing: (halfZ: number) => void;
   } | null>(null);
+
+  const [seesawHoldingPrize, setSeesawHoldingPrize] = useState(false);
+  const [seesawLaunchQueued, setSeesawLaunchQueued] = useState(false);
+  const seesawHoldingPrizeRef = useRef(false);
+  seesawHoldingPrizeRef.current = seesawHoldingPrize;
+  const seesawLaunchQueuedRef = useRef(false);
+  seesawLaunchQueuedRef.current = seesawLaunchQueued;
+  const handleSeesawDropToLaunch = useCallback(() => {
+    simControlRef.current?.dropToLaunch?.();
+  }, []);
 
   // 🔪 12-07 대형 뽑기 줄 끊기: CUT 버튼 하나로 조작 (천장 칼날 바가 자동 왕복)
   const isCutMachine = Boolean(getMachineProfile(machineIndex).cut);
@@ -3482,7 +3498,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
             }));
         const armBottomReach = (isFourProngMachine ? 0.462 : 0.935) * activeProfile.armLengthScale;
         const effectiveDropY = isMagnetMachine
-          ? Number((PLUSH_FLOOR_Y + 0.70).toFixed(3))
+          ? Number((PLUSH_FLOOR_Y + 0.56).toFixed(3))
           : isFourProngMachine
           ? Number((PLUSH_FLOOR_Y + armBottomReach + (isPusherMachine ? 0.03 : 0.045)).toFixed(3))
           : Number((GACHA_PHYSICS.CLAW_DROP_Y + (activeProfile.armLengthScale - 1.0) * 0.86).toFixed(3));
@@ -4240,10 +4256,19 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
         let seesawPlankMesh: THREE.Group | null = null;
         const seesawWeights: Array<{ body: RAPIER.RigidBody; mesh: THREE.Group; home: [number, number, number] }> = [];
         let hookedSeesawWeight: RAPIER.RigidBody | null = null;
+        let hookedSeesawPrize: PrizeEntity | null = null;
+        let seesawDropToLaunch = false;
+        let seesawCarryGoal: [number, number] = [0, 0];
+        let seesawPlacingOnLaunch = false;
         let seesawLaunchCooldown = 0;
 
         const resetSeesawState = () => {
           hookedSeesawWeight = null;
+          hookedSeesawPrize = null;
+          seesawDropToLaunch = false;
+          seesawPlacingOnLaunch = false;
+          setSeesawHoldingPrize(false);
+          setSeesawLaunchQueued(false);
           if (seesawPlankBody) {
             const halfAng = SEESAW_REST_ANGLE / 2;
             seesawPlankBody.setTranslation({ x: SEESAW_PIVOT_X, y: SEESAW_PIVOT_Y, z: SEESAW_PIVOT_Z }, true);
@@ -4319,7 +4344,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
           );
           const plankGroup = makeGroup(G_PRIZE, G_PRIZE | G_BAR | G_ARM | G_HEAD);
           world.createCollider(
-            Rapier.ColliderDesc.cuboid(0.98, 0.04, 0.46)
+            Rapier.ColliderDesc.cuboid(0.98, 0.04, 0.48)
               .setMass(1.6)
               .setFriction(0.50)
               .setRestitution(0.15)
@@ -4328,14 +4353,14 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
           );
           // 시소 오른쪽 끝 얕은 거치 턱(stopper) + 앞/뒤 낮은 가이드 레일 (아스카 피규어 미끄러짐 방지)
           world.createCollider(
-            Rapier.ColliderDesc.cuboid(0.025, 0.055, 0.45)
+            Rapier.ColliderDesc.cuboid(0.025, 0.055, 0.47)
               .setTranslation(0.955, 0.085, 0)
               .setMass(0.1)
               .setFriction(0.5)
               .setCollisionGroups(plankGroup),
             seesawPlankBody
           );
-          [-0.435, 0.435].forEach((rz) => {
+          [-0.455, 0.455].forEach((rz) => {
             world.createCollider(
               Rapier.ColliderDesc.cuboid(0.46, 0.035, 0.022)
                 .setTranslation(0.49, 0.065, rz)
@@ -4362,7 +4387,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
           const plankSideMat = new THREE.MeshStandardMaterial({ color: '#f97316', emissive: '#7c2d12', emissiveIntensity: 0.2, metalness: 0.45, roughness: 0.35 });
           const plankTopMat = new THREE.MeshStandardMaterial({ map: plankTopTex, roughness: 0.32, metalness: 0.18 });
           const plankBoard = new THREE.Mesh(
-            new THREE.BoxGeometry(1.96, 0.08, 0.92),
+            new THREE.BoxGeometry(1.96, 0.08, 0.96),
             [plankSideMat, plankSideMat, plankTopMat, plankSideMat, plankSideMat, plankSideMat]
           );
           plankBoard.castShadow = true;
@@ -4370,10 +4395,10 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
           seesawPlankMesh.add(plankBoard);
 
           const stopperMat = new THREE.MeshStandardMaterial({ color: '#ef4444', emissive: '#991b1b', emissiveIntensity: 0.3, metalness: 0.5, roughness: 0.35 });
-          const stopperMesh = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.11, 0.90), stopperMat);
+          const stopperMesh = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.11, 0.94), stopperMat);
           stopperMesh.position.set(0.955, 0.085, 0);
           seesawPlankMesh.add(stopperMesh);
-          [-0.435, 0.435].forEach((rz) => {
+          [-0.455, 0.455].forEach((rz) => {
             const rail = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.07, 0.044), stopperMat);
             rail.position.set(0.49, 0.065, rz);
             seesawPlankMesh!.add(rail);
@@ -4485,15 +4510,15 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
           const ballMat = new THREE.MeshStandardMaterial({ color: '#475569', metalness: 0.96, roughness: 0.12 });
           const ballCoords: Array<[number, number]> = [
             [-0.64, -1.18],
-            [-1.28, -0.70],
+            [-1.34, -0.72],
             [-0.14, -1.24],
             [0.58, -1.04],
             [0.78, -0.58],
-            [1.36, -0.22],
-            [-0.06, 0.08],
+            [1.42, -0.22],
+            [-0.08, 0.08],
             [0.64, 0.42],
-            [0.66, 1.04],
-            [1.34, 0.68],
+            [0.68, 1.04],
+            [1.40, 0.66],
           ];
           for (const [bx, bz] of ballCoords) {
             const by = PLUSH_FLOOR_Y + 0.14;
@@ -4819,11 +4844,11 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
                   body
                 );
               } else if (magnetItem) {
-                mesh = createMagnetCapsuleGroup();
+                mesh = createMagnetBlockGroup();
                 scene.add(mesh);
 
                 world.createCollider(
-                  Rapier.ColliderDesc.cylinder(MAGNET_CAPSULE_HEIGHT / 2, MAGNET_CAPSULE_RADIUS)
+                  Rapier.ColliderDesc.cuboid(MAGNET_BLOCK_W / 2, MAGNET_BLOCK_H / 2, MAGNET_BLOCK_D / 2)
                     .setMass(0.55)
                     .setFriction(0.45)
                     .setRestitution(0.05)
@@ -5226,6 +5251,38 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
             if (disposed) return;
             startDescending();
           },
+          dropToLaunch: () => {
+            if (disposed || !isSeesawMachine || !hookedSeesawPrize || seesawDropToLaunch) return;
+            const cur = phaseRef.current;
+            if (cur !== 'lifting' && cur !== 'carrying') return;
+            seesawDropToLaunch = true;
+            setSeesawLaunchQueued(true);
+            // LAUNCH 라인(0.85, 1.15, 1.45) 중 비어 있는 자리 선택
+            const launchSlots = [1.15, 0.85, 1.45];
+            let chosenX = 1.15;
+            let bestClear = -1;
+            for (const lx of launchSlots) {
+              let minD = Infinity;
+              for (const ent of prizeEntities.values()) {
+                if (ent === hookedSeesawPrize || sim.wonSet.has(ent.data.id)) continue;
+                const p = ent.body.translation();
+                if (Math.abs(p.z - SEESAW_PIVOT_Z) < 0.45) {
+                  minD = Math.min(minD, Math.abs(p.x - lx));
+                }
+              }
+              if (minD > bestClear) {
+                bestClear = minD;
+                chosenX = lx;
+              }
+            }
+            seesawCarryGoal = [chosenX, SEESAW_PIVOT_Z];
+            if (cur === 'carrying') {
+              sim.carryAxisStage = Math.abs(chosenX - sim.gantryX) > 0.03 ? 'x' : 'z';
+              sim.carryAxisPauseTimer = 0;
+              sim.carryStopHoldTimer = 0;
+            }
+            playTone(740, 0.08);
+          },
           applyLiveTuning: (t) => {
             if (disposed) return;
             applyLiveTuning(t);
@@ -5401,7 +5458,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
             const localDropY =
               isPusherMachine && sim.gantryX < PUSHER_BARRICADE_X + 0.08 && sim.gantryZ <= PUSHER_DECK_FRONT_Z
                 ? Number((PUSHER_DECK_Y + armBottomReach + 0.045).toFixed(3))
-                : isSeesawMachine && sim.gantryZ < -0.58
+                : isSeesawMachine && sim.gantryZ < -0.58 && sim.gantryX > -0.62
                 ? Number((SEESAW_SHELF_Y + armBottomReach + 0.04).toFixed(3))
                 : effectiveDropY;
             sim.targetHeadY = Math.max(localDropY, sim.targetHeadY - 0.64 * dt);
@@ -5457,6 +5514,26 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
                   }
                 }
                 hookedSeesawWeight = bestW;
+                hookedSeesawPrize = null;
+                seesawDropToLaunch = false;
+                seesawPlacingOnLaunch = false;
+                if (!bestW) {
+                  let bestEnt: PrizeEntity | null = null;
+                  let bestPDist = 0.36;
+                  for (const ent of prizeEntities.values()) {
+                    if (sim.wonSet.has(ent.data.id)) continue;
+                    const pp = ent.body.translation();
+                    const hd = Math.hypot(hpGrab.x - pp.x, hpGrab.z - pp.z);
+                    const vd = Math.abs((hpGrab.y - 0.36) - pp.y);
+                    if (hd < bestPDist && vd < 0.42) {
+                      bestPDist = hd;
+                      bestEnt = ent;
+                    }
+                  }
+                  hookedSeesawPrize = bestEnt;
+                }
+                setSeesawHoldingPrize(Boolean(hookedSeesawPrize));
+                setSeesawLaunchQueued(false);
               }
               setCranePhase('lifting');
               playTone(587.33, 0.12);
@@ -5549,7 +5626,13 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
             if ((reachedTop && sim.liftTopHoldTimer >= 0.22) || sim.phaseTimer >= 4.4) {
               sim.phaseTimer = 0;
               if (isFourProngMachine) {
-                const carryGoalX = isSeesawMachine ? SEESAW_DROP_X : homeX;
+                const carryGoalX = isSeesawMachine
+                  ? seesawDropToLaunch
+                    ? seesawCarryGoal[0]
+                    : hookedSeesawPrize
+                    ? homeX
+                    : SEESAW_DROP_X
+                  : homeX;
                 sim.carryStopHoldTimer = 0;
                 sim.carryTraveled = 0;
                 sim.carryAxisStage = Math.abs(carryGoalX - sim.gantryX) > 0.03 ? 'x' : 'z';
@@ -5584,8 +5667,20 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
           } else if (curPhase === 'carrying') {
             // 인형 가챠: 거리 비례 토크 감쇠 + 진동 / 밀판·시소·자석: 목표 지점까지 안정 운반
             sim.phaseTimer += dt;
-            const carryTargetX = isSeesawMachine ? SEESAW_DROP_X : homeX;
-            const carryTargetZ = isSeesawMachine ? SEESAW_DROP_Z : homeZ;
+            const carryTargetX = isSeesawMachine
+              ? seesawDropToLaunch
+                ? seesawCarryGoal[0]
+                : hookedSeesawPrize
+                ? homeX
+                : SEESAW_DROP_X
+              : homeX;
+            const carryTargetZ = isSeesawMachine
+              ? seesawDropToLaunch
+                ? seesawCarryGoal[1]
+                : hookedSeesawPrize
+                ? homeZ
+                : SEESAW_DROP_Z
+              : homeZ;
             const steadyCarry = isPusherMachine || isSeesawMachine || isMagnetMachine;
             const dRatio = Math.min(1, sim.carryTraveled / 1.05);
             const baseLift = tuningRef.current.liftTorque;
@@ -5604,10 +5699,20 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
             const railRipple = isMovingStage
               ? Math.sin(sim.phaseTimer * 28) * (steadyCarry ? 0.004 : sim.plushStrongGripTurn ? 0.008 : 0.052)
               : 0;
-            sim.targetHeadY = effectiveLiftY + railRipple;
+            if (!seesawPlacingOnLaunch) {
+              sim.targetHeadY = effectiveLiftY + railRipple;
+            }
             // force tuned by configureMotorPosition
             setArmTorques(Math.max(0.10, carryTorque));
             setArmTargets(relaxedTargetAng);
+
+            // 시소에서 흩뿌려진 아스카 박스를 들고 LAUNCH 투하 버튼을 누르지 않은 채 배출구 경계(x < 0.15)로 넘어가려 하면
+            // 시소 기믹 우회(공짜 직행)를 막기 위해 집게 힘이 풀려 중간에 떨어지도록 처리
+            if (isSeesawMachine && hookedSeesawPrize && !seesawDropToLaunch && sim.gantryX < 0.15) {
+              hookedSeesawPrize = null;
+              setSeesawHoldingPrize(false);
+              setArmTargets(0.45);
+            }
 
             const carrySpeed = 1.24;
             if (sim.carryAxisStage === 'x') {
@@ -5653,12 +5758,24 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
             } else {
               sim.gantryX = carryTargetX;
               sim.gantryZ = carryTargetZ;
-              sim.carryStopHoldTimer += dt;
+              if (isSeesawMachine && seesawDropToLaunch) {
+                seesawPlacingOnLaunch = true;
+                sim.targetHeadY = Math.max(1.06, sim.targetHeadY - 1.15 * dt);
+                if (sim.targetHeadY <= 1.08) {
+                  sim.carryStopHoldTimer += dt;
+                }
+              } else {
+                sim.carryStopHoldTimer += dt;
+              }
             }
 
-            if (sim.carryStopHoldTimer >= 0.22 || sim.phaseTimer >= 6.0) {
+            if (sim.carryStopHoldTimer >= 0.22 || sim.phaseTimer >= 7.5) {
               sim.phaseTimer = 0;
               sim.releaseClearTimer = 0;
+              seesawPlacingOnLaunch = false;
+              hookedSeesawPrize = null;
+              setSeesawHoldingPrize(false);
+              setSeesawLaunchQueued(false);
               setArmTorques(Math.max(12, tuningRef.current.liftTorque * 2.2));
               setCranePhase('releasing');
               playTone(392, 0.1);
@@ -5768,8 +5885,9 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
             let steps = 0;
             while (sim.stepAccum >= fixedStep && steps < 6) {
               if (isSeesawMachine && !isAimingPhase) {
-                // 집게가 쇳덩이 고리를 물고 들어올려 운반하는 동안 안정적으로 고리 중심 유지 (releasing 시 즉시 놓음)
-                if ((curPhase === 'lifting' || curPhase === 'carrying') && hookedSeesawWeight) {
+                const livePhase = phaseRef.current;
+                // 집게가 쇳덩이 고리/박스를 물고 들어올려 운반하는 동안 안정적으로 중심 유지 (releasing 시 즉시 놓음)
+                if ((livePhase === 'lifting' || livePhase === 'carrying') && hookedSeesawWeight) {
                   const hpHook = headBody.translation();
                   const hookTarget = { x: hpHook.x, y: hpHook.y - 0.40, z: hpHook.z };
                   const wp = hookedSeesawWeight.translation();
@@ -5788,8 +5906,29 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
                   );
                   const wvNow = hookedSeesawWeight.linvel();
                   hookedSeesawWeight.setLinvel({ x: wvNow.x * 0.80, y: wvNow.y * 0.80, z: wvNow.z * 0.80 }, true);
-                } else if (curPhase !== 'lifting' && curPhase !== 'carrying') {
+                } else if ((livePhase === 'lifting' || livePhase === 'carrying') && hookedSeesawPrize) {
+                  const hpHook = headBody.translation();
+                  const hookTarget = { x: hpHook.x, y: hpHook.y - 0.36, z: hpHook.z };
+                  const pb = hookedSeesawPrize.body;
+                  const pp = pb.translation();
+                  const dx = hookTarget.x - pp.x;
+                  const dy = hookTarget.y - pp.y;
+                  const dz = hookTarget.z - pp.z;
+                  const pm = pb.mass();
+                  pb.wakeUp();
+                  pb.applyImpulse(
+                    {
+                      x: dx * 45 * pm * fixedStep,
+                      y: (dy * 45 + 9.81) * pm * fixedStep,
+                      z: dz * 45 * pm * fixedStep,
+                    },
+                    true
+                  );
+                  const pvNow = pb.linvel();
+                  pb.setLinvel({ x: pvNow.x * 0.80, y: pvNow.y * 0.80, z: pvNow.z * 0.80 }, true);
+                } else if (livePhase !== 'lifting' && livePhase !== 'carrying') {
                   hookedSeesawWeight = null;
+                  hookedSeesawPrize = null;
                 }
                 if (seesawLaunchCooldown > 0) seesawLaunchCooldown = Math.max(0, seesawLaunchCooldown - fixedStep);
                 for (const w of seesawWeights) {
@@ -6444,6 +6583,17 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
       }
 
       if (e.repeat || isTyping) return;
+      if (
+        (phaseRef.current === 'lifting' || phaseRef.current === 'carrying') &&
+        isSeesawSlot(machineIndexRef.current) &&
+        seesawHoldingPrizeRef.current &&
+        !seesawLaunchQueuedRef.current &&
+        (e.key === ' ' || e.key === 'Enter')
+      ) {
+        e.preventDefault();
+        handleSeesawDropToLaunch();
+        return;
+      }
       if (phaseRef.current === 'descending' && (e.key === ' ' || e.key === 'Enter')) {
         e.preventDefault();
         handleStopDescend();
@@ -8160,6 +8310,12 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
           </div>
         ) : phase === 'idle' ? (
           <div className="space-y-2">
+          {isSeesawSlot(machineIndex) && (
+            <div className="px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-400/35 text-[11px] leading-snug text-amber-100 text-center md:text-left">
+              <div>⚖️ <strong className="text-amber-300">시소 공략 ①</strong> 뒤쪽 선반의 쇳덩이를 집으면 시소 왼쪽(DROP)에 떨어져 오른쪽(LAUNCH) 아스카 박스가 WIN으로 발사됩니다!</div>
+              <div>🚀 <strong className="text-amber-300">시소 공략 ②</strong> 바닥의 박스를 들어 올릴 때 <strong>가챠/Space</strong>를 한 번 더 누르면 LAUNCH 위로 옮겨 다음 판에 발사할 수 있어요!</div>
+            </div>
+          )}
           <div className="flex flex-col md:flex-row items-center justify-between gap-3">
             <div className="text-xs text-slate-300 text-center md:text-left space-y-0.5">
               <div>
@@ -8398,24 +8554,51 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
                 <ArrowLeft className="w-5 h-5 stroke-[3]" />
                 <span className="text-[10px] leading-none">좌</span>
               </button>
-              {/* 가챠/STOP 버튼을 4방향 가운데에 (모바일에서 한 손 조작 · 12-05) */}
+              {/* 가챠/STOP/LAUNCH투하 버튼을 4방향 가운데에 (모바일에서 한 손 조작 · 12-05) */}
+              {(() => {
+                const canDropToLaunchNow =
+                  isSeesawSlot(machineIndex) &&
+                  seesawHoldingPrize &&
+                  !seesawLaunchQueued &&
+                  (phase === 'lifting' || phase === 'carrying');
+                return (
               <button
                 type="button"
                 data-testid="plush-grab-btn"
-                onClick={() => (phase === 'descending' ? handleStopDescend() : handlePlushGrab())}
-                disabled={!(phase === 'free_move' || (phase === 'descending' && canStopDescend))}
+                onClick={() =>
+                  canDropToLaunchNow
+                    ? handleSeesawDropToLaunch()
+                    : phase === 'descending'
+                    ? handleStopDescend()
+                    : handlePlushGrab()
+                }
+                disabled={!(phase === 'free_move' || (phase === 'descending' && canStopDescend) || canDropToLaunchNow)}
                 className={`h-16 rounded-2xl font-black text-sm flex flex-col items-center justify-center gap-0.5 border-2 select-none transition-all ${
-                  phase === 'descending' && canStopDescend
+                  canDropToLaunchNow
+                    ? 'bg-gradient-to-b from-fuchsia-500 via-rose-500 to-amber-500 text-white border-yellow-200 shadow-xl shadow-rose-500/50 hover:brightness-110 active:scale-95 cursor-pointer animate-pulse'
+                    : phase === 'descending' && canStopDescend
                     ? 'bg-gradient-to-b from-red-500 via-rose-600 to-red-700 text-white border-red-200 shadow-xl shadow-red-500/50 hover:brightness-110 active:scale-95 cursor-pointer animate-pulse'
                     : phase === 'free_move'
                     ? 'bg-gradient-to-b from-amber-400 via-orange-500 to-rose-500 text-slate-950 border-yellow-200 shadow-xl shadow-orange-500/35 hover:brightness-110 active:scale-95 cursor-pointer animate-pulse'
                     : 'bg-slate-900 text-slate-500 border-slate-800 cursor-not-allowed'
                 }`}
-                title={phase === 'descending' && canStopDescend ? '지금 위치에서 바로 집기 (Space)' : '하강·집기 실행 (Space)'}
+                title={
+                  canDropToLaunchNow
+                    ? 'LAUNCH 발사대 위에 내려놓기 (Space)'
+                    : phase === 'descending' && canStopDescend
+                    ? '지금 위치에서 바로 집기 (Space)'
+                    : '하강·집기 실행 (Space)'
+                }
               >
-                <span className="text-lg leading-none">{phase === 'descending' && canStopDescend ? '🛑' : '🕹️'}</span>
-                <span className="leading-none">{phase === 'descending' && canStopDescend ? 'STOP' : '가챠'}</span>
+                <span className="text-lg leading-none">
+                  {canDropToLaunchNow ? '🚀' : phase === 'descending' && canStopDescend ? '🛑' : '🕹️'}
+                </span>
+                <span className="leading-none text-xs">
+                  {canDropToLaunchNow ? 'LAUNCH' : phase === 'descending' && canStopDescend ? 'STOP' : '가챠'}
+                </span>
               </button>
+                );
+              })()}
               <button
                 type="button"
                 aria-label="우측 이동"
@@ -8471,7 +8654,11 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
               <div />
             </div>
             <div className="text-[11px] font-bold text-slate-400">
-              {phase === 'descending' && canStopDescend
+              {isSeesawSlot(machineIndex) && seesawHoldingPrize && !seesawLaunchQueued && (phase === 'lifting' || phase === 'carrying')
+                ? '🚀 LAUNCH 버튼 또는 Space를 누르면 시소 발사대 위로 옮겨놓습니다!'
+                : isSeesawSlot(machineIndex) && seesawLaunchQueued
+                ? '🚀 시소 LAUNCH 발사대 위로 이동·투하 중...'
+                : phase === 'descending' && canStopDescend
                 ? '🛑 STOP: 지금 위치에서 바로 집기 (Space)'
                 : phase === 'free_move'
                 ? '상·하·좌·우로 옮기고 가운데 가챠 (Space)'
