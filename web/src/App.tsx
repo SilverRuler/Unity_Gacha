@@ -3340,8 +3340,11 @@ ${what} 할까요?${lockMember ? `
                     <p>• <strong className="text-cyan-300">모의투자 개편</strong>: 단위 PT → AI(원화) 변경 및 <strong className="text-cyan-200">AL(달러화, 기본 50,000,000 AL 지급)</strong> 도입, <strong className="text-white">AI ↔ AL 환전</strong> 기능 추가</p>
                     <p>• <strong className="text-emerald-300">모의투자 신규 5종목</strong> 추가: SOXL, TQQQ, ANT, CRWV, AAPL (달러 단위 매매)</p>
                     <p>• 모든 <strong className="text-amber-300">3D 인형뽑기 상품투입구(ㄱ자)</strong> 가로·세로를 10%씩 확대했습니다.</p>
-                    <p>• <strong className="text-violet-300">연속가챠</strong> 2회차 이후 크레인을 움직이기 전까지 <strong className="text-white">항공뷰·우측뷰</strong> 전환이 가능합니다.</p>
-                    <p>• 미니게임에 <strong className="text-emerald-300">마작(1:1 컴퓨터)</strong>이 신규 추가되었습니다.</p>
+                    <p>• <strong className="text-violet-300">연속가챠</strong> 2회차 이후 크레인을 움직이기 전까지 <strong className="text-white">항공뷰·우측뷰</strong> 전환이 가능하며, <strong className="text-slate-300">start.mp3</strong>는 첫 판에만 재생됩니다.</p>
+                    <p>• <strong className="text-pink-300">대형인형(란기쿠·수영복 레제)</strong> 품절 시 진열장 내부가 비어 보이도록 개선했습니다.</p>
+                    <p>• 미니게임에 <strong className="text-emerald-300">정식 4인 리치마작(1 vs 3 AI · 멤버 4인 멀티 테이블 · 룰/족보 가이드)</strong>이 추가되었습니다.</p>
+                    <p>• <strong className="text-amber-300">일일퀘스트(일퀘)</strong> 도입: 매일 랜덤 3종 완료 시 각 +1장 + 올클리어 보너스 +1장 (하루 최대 +4장)</p>
+                    <p>• 명예의 전당 도감에 <strong className="text-cyan-300">전 멤버 피규어·인형 도감 수집률 랭킹</strong>이 추가되었습니다.</p>
                   </div>
                 )}
               </div>
