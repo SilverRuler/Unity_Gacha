@@ -374,12 +374,22 @@ export function BigDollStage({ selectedMember, selectedMemberTickets, sandboxMod
             <div className="absolute inset-0 opacity-40 bg-[repeating-linear-gradient(90deg,rgba(255,255,255,0.05)_0_10px,transparent_10px_22px)]" />
             <div className="absolute inset-x-0 bottom-0 h-[14%] bg-gradient-to-b from-rose-900 to-rose-950 border-t border-rose-400/40" />
             <div className="absolute left-1/2 bottom-[9%] w-[62%] h-[5%] -translate-x-1/2 rounded-[50%] bg-black/45 blur-[3px]" />
-            {/* 인형 */}
-            {/* 3D 인형 — 좌우로 끌어서 360° 회전 */}
-            <div className="absolute inset-x-0 bottom-[6%] top-[3%]" style={{ animation: won && doorOpen ? 'bdDollOut 0.8s ease-out forwards' : undefined, transformOrigin: '50% 100%' }}>
-              <BigDoll3D key={D.base} base={D.base} className="absolute inset-0" />
-            </div>
-            <div className="absolute left-1/2 bottom-1 -translate-x-1/2 px-2 py-0.5 rounded-full bg-black/45 text-[9px] sm:text-[10px] font-bold text-pink-100 pointer-events-none whitespace-nowrap">↔ 좌우로 끌어서 돌려 보기</div>
+            {/* 인형 (품절 시 내부 비어있음) */}
+            {!(soldOut && !sandboxMode && !won) ? (
+              <>
+                {/* 3D 인형 — 좌우로 끌어서 360° 회전 */}
+                <div className="absolute inset-x-0 bottom-[6%] top-[3%]" style={{ animation: won && doorOpen ? 'bdDollOut 0.8s ease-out forwards' : undefined, transformOrigin: '50% 100%' }}>
+                  <BigDoll3D key={D.base} base={D.base} className="absolute inset-0" />
+                </div>
+                <div className="absolute left-1/2 bottom-1 -translate-x-1/2 px-2 py-0.5 rounded-full bg-black/45 text-[9px] sm:text-[10px] font-bold text-pink-100 pointer-events-none whitespace-nowrap">↔ 좌우로 끌어서 돌려 보기</div>
+              </>
+            ) : (
+              <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                <div className="px-3 py-1 rounded-full bg-black/55 border border-amber-400/40 text-[11px] sm:text-xs font-black text-amber-200/90 tracking-wide">
+                  EMPTY · 품절
+                </div>
+              </div>
+            )}
             {/* 위 조명 */}
             <div className="absolute inset-x-0 top-0 h-[28%] bg-gradient-to-b from-pink-200/25 to-transparent pointer-events-none" />
             {/* 유리문 2짝 (당첨 시 열림) */}

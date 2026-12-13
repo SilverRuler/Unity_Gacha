@@ -1414,14 +1414,25 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
 
         {/* 접속자 현황 (오른쪽 위) — 눌러서 목록 열기 */}
         <div className="absolute right-2 top-2 z-30 flex flex-col items-end gap-1">
-          <button
-            type="button"
-            onClick={() => setShowOnline((v) => !v)}
-            className="text-[11px] font-black text-emerald-200 px-2.5 py-1 rounded-xl bg-slate-950/85 border border-emerald-400/50 shadow-lg cursor-pointer hover:bg-slate-900"
-            title="접속자 목록 (이름을 누르면 그 사람 옆으로 순간이동)"
-          >
-            👥 {onlineCount}명 {showOnline ? '▲' : '▼'}
-          </button>
+          <div className="flex items-center gap-1.5">
+            {isAdminLobby && !room && !hockey.game && !hoops.game && !pool.game && (
+              <button
+                type="button"
+                onClick={() => treasure.relocateGift()}
+                className="rounded-xl bg-amber-600/90 hover:bg-amber-500 border border-amber-200 px-2.5 py-1 text-[11px] font-black text-white shadow-lg cursor-pointer"
+              >
+                🎁 상자 재위치
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowOnline((v) => !v)}
+              className="text-[11px] font-black text-emerald-200 px-2.5 py-1 rounded-xl bg-slate-950/85 border border-emerald-400/50 shadow-lg cursor-pointer hover:bg-slate-900"
+              title="접속자 목록 (이름을 누르면 그 사람 옆으로 순간이동)"
+            >
+              👥 {onlineCount}명 {showOnline ? '▲' : '▼'}
+            </button>
+          </div>
           {showOnline && (
             <div className="w-48 max-h-[220px] sm:max-h-[360px] overflow-y-auto rounded-xl bg-slate-950/92 border border-emerald-400/40 p-2 shadow-xl">
               {info.avatars.length === 0 && <div className="text-[11px] text-slate-500 px-1">접속자가 없어요</div>}
@@ -1533,15 +1544,6 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
           />
         )}
         {!room && !hockey.game && !hoops.game && <QuizOverlay q={quiz.q as any} recv={quiz.recv} me={selectedMember} isAdmin={isAdminLobby} onStart={startQuiz} onCancel={cancelQuiz} />}
-        {isAdminLobby && !room && !hockey.game && !hoops.game && !pool.game && (
-          <button
-            type="button"
-            onClick={() => treasure.relocateGift()}
-            className="absolute right-3 top-14 z-30 rounded-xl bg-amber-600/90 hover:bg-amber-500 border border-amber-200 px-2.5 py-1.5 text-[11px] font-black text-white shadow-lg cursor-pointer"
-          >
-            🎁 상자 재위치
-          </button>
-        )}
         {treasure.toast && (
           <div className="absolute inset-x-0 top-24 z-30 flex justify-center pointer-events-none px-3">
             <div className="px-4 py-2 rounded-full bg-gradient-to-r from-red-500/95 to-amber-500/95 text-white text-xs font-black shadow-lg animate-bounce text-center">{treasure.toast}</div>
