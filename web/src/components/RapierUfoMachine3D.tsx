@@ -3926,6 +3926,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
             new THREE.BoxGeometry(1.90, 0.08, 0.58),
             new THREE.MeshStandardMaterial({ color: '#f97316', emissive: '#7c2d12', emissiveIntensity: 0.25, metalness: 0.35, roughness: 0.4 })
           );
+          seesawPlankMesh.position.set(pivotX, PLUSH_FLOOR_Y + 0.34, pivotZ);
           seesawPlankMesh.castShadow = true;
           seesawPlankMesh.receiveShadow = true;
           scene.add(seesawPlankMesh);
@@ -3969,6 +3970,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
               wb
             );
             const wm = new THREE.Mesh(weightGeo, weightMat);
+            wm.position.set(wx, wy, wz);
             wm.castShadow = true;
             scene.add(wm);
             seesawWeights.push({ body: wb, mesh: wm, home: [wx, wy, wz] });
@@ -4003,6 +4005,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
               bb
             );
             const bm = new THREE.Mesh(ballGeo, ballMat);
+            bm.position.set(bx, by, bz);
             bm.castShadow = true;
             scene.add(bm);
             magnetBalls.push({ body: bb, mesh: bm, mass: 0.38 });
@@ -5312,7 +5315,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
                 }
               }
             }
-          } else if (isPusherMachine && pusherBody) {
+          } else if ((isPusherMachine && pusherBody) || isSeesawMachine || isMagnetMachine) {
             // 대기(idle) 중에도 밀대는 계속 왕복하므로, 밀판 위 캡슐이 실제로 밀려서 떨어지도록
             // 물리 스텝과 메쉬 동기화를 계속 돌려준다 (단, 턴이 시작된 게 아니므로 당첨 판정은 하지 않음)
             sim.stepAccum += dt;
