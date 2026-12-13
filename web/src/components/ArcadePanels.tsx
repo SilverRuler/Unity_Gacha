@@ -923,15 +923,30 @@ function FamePanel({ ctx, onTitleChanged }: { ctx: ArcadeApiCtx; onTitleChanged?
       )}
       {tab !== 'rank' && !prof && <div className="py-10 text-center text-slate-500 text-xs">불러오는 중...</div>}
       {tab === 'book' && prof && (
-        <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5">
-          {prof.collection.map((c: any) => (
-            <div key={c.key} className={`rounded-xl border p-2 text-center ${c.count ? (c.rainbow ? 'border-fuchsia-400 bg-fuchsia-500/10' : c.gold ? 'border-amber-400 bg-amber-500/10' : 'border-emerald-400/50 bg-emerald-500/5') : 'border-dashed border-slate-700 bg-slate-950/60'}`}>
-              {/* 미획득도 무엇인지 보여 줘서 도감 수집 목표가 되게 (12-05) */}
-              <div className={`text-xl ${c.count ? '' : 'grayscale opacity-60'}`}>{c.count ? (c.rainbow ? '🌈' : c.gold ? '🥇' : '✅') : '🎯'}</div>
-              <div className={`text-[10px] font-bold leading-tight mt-0.5 line-clamp-2 min-h-[2.4em] ${c.count ? '' : 'text-slate-400'}`}>{c.label}</div>
-              <div className={`text-[10px] mt-0.5 ${c.count ? 'text-slate-400' : 'text-slate-500 font-bold'}`}>{c.count ? `×${c.count}` : '🔒 미획득'}</div>
+        <div className="space-y-3">
+          {Array.isArray(prof.collectionRanking) && prof.collectionRanking.length > 0 && (
+            <div className="rounded-xl border border-amber-400/30 bg-slate-950/70 p-2.5">
+              <div className="text-[11px] font-black text-amber-200 mb-1.5">🏆 전 멤버 피규어·인형 도감 수집률 랭킹</div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 text-[11px]">
+                {prof.collectionRanking.slice(0, 8).map((r: any, idx: number) => (
+                  <div key={r.member} className={`flex items-center justify-between px-2 py-1 rounded-lg border ${r.member === who ? 'border-emerald-400/60 bg-emerald-500/10 font-black text-emerald-200' : 'border-slate-800 bg-slate-900/60 text-slate-300'}`}>
+                    <span className="truncate">{['🥇', '🥈', '🥉'][idx] || `${idx + 1}.`} {r.member}</span>
+                    <span className="font-mono text-[10px] text-amber-300 shrink-0 ml-1">{r.count}/{r.total} ({r.pct}%)</span>
+                  </div>
+                ))}
+              </div>
             </div>
-          ))}
+          )}
+          <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5">
+            {prof.collection.map((c: any) => (
+              <div key={c.key} className={`rounded-xl border p-2 text-center ${c.count ? (c.rainbow ? 'border-fuchsia-400 bg-fuchsia-500/10' : c.gold ? 'border-amber-400 bg-amber-500/10' : 'border-emerald-400/50 bg-emerald-500/5') : 'border-dashed border-slate-700 bg-slate-950/60'}`}>
+                {/* 미획득도 무엇인지 보여 줘서 도감 수집 목표가 되게 (12-05) */}
+                <div className={`text-xl ${c.count ? '' : 'grayscale opacity-60'}`}>{c.count ? (c.rainbow ? '🌈' : c.gold ? '🥇' : '✅') : '🎯'}</div>
+                <div className={`text-[10px] font-bold leading-tight mt-0.5 line-clamp-2 min-h-[2.4em] ${c.count ? '' : 'text-slate-400'}`}>{c.label}</div>
+                <div className={`text-[10px] mt-0.5 ${c.count ? 'text-slate-400' : 'text-slate-500 font-bold'}`}>{c.count ? `×${c.count}` : '🔒 미획득'}</div>
+              </div>
+            ))}
+          </div>
         </div>
       )}
       {tab === 'ach' && prof && (

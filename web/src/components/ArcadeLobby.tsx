@@ -8,6 +8,7 @@
  */
 import { GameChatToast } from '@/components/GameChatToast';
 import { NoticeBell } from './NoticeBell';
+import { DailyQuestButton } from './DailyQuestModal';
 import { rankIcon, type SeasonData } from './SeasonRankButton';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
@@ -1369,10 +1370,14 @@ export default function ArcadeLobby({ machines, reservations, viewers, suspended
               className="shrink-0 px-3 py-1.5 rounded-full border text-[11px] font-black cursor-pointer hover:brightness-125"
               style={{ borderColor: '#f59e0b99', background: '#f59e0b1a', color: '#fff' }}
             >
-              📡 관전(대기){liveCount > 0 ? ` (${liveCount})` : ''}
+              <span>📡 </span>
+              <span className="hidden sm:inline">관전(대기)</span>
+              <span className="sm:hidden">관전</span>
+              {liveCount > 0 ? ` (${liveCount})` : ''}
             </button>
           );
         })()}
+        <DailyQuestButton member={selectedMember} clientId={clientId} getAdminCreds={getAdminCreds} />
         <DressButton onClick={() => setDressOpen(true)} />
         {/* 12-05: 🏠 마이룸은 치장실 바로 오른쪽 */}
         {[...LOBBY_BOOTHS.filter((b) => b.kind === 'room'), ...LOBBY_BOOTHS.filter((b) => b.kind !== 'room' && !MINI_BOOTHS.has(b.key))].map((b) => (
@@ -2069,9 +2074,13 @@ export function ArcadeNavBar({ machines, reservations, viewers, suspendedMachine
             className="shrink-0 px-3 py-1.5 rounded-full border text-[11px] font-black cursor-pointer hover:brightness-125 disabled:opacity-40 disabled:cursor-not-allowed"
             style={{ borderColor: `${g.accent}99`, background: `${g.accent}1a`, color: '#fff' }}
           >
-            {g.icon} {g.title}{liveCount > 0 ? ` (${liveCount})` : ''}
+            <span>{g.icon} </span>
+            <span className="hidden sm:inline">{g.title}</span>
+            <span className="sm:hidden">관전</span>
+            {liveCount > 0 ? ` (${liveCount})` : ''}
           </button>
         ))}
+        <DailyQuestButton member={selectedMember} clientId={clientId} getAdminCreds={getAdminCreds} disabled={locked} />
         <DressButton onClick={() => setDressOpen(true)} />
         {/* 12-07: 로비와 같은 순서 — 마이룸은 치장실 오른쪽, 에어하키·농구슈팅은 맨 끝. 이 셋은 로비 안에서 열리므로 로비로 돌아가서 연다 */}
         {[...LOBBY_BOOTHS.filter((b) => b.kind === 'room'), ...LOBBY_BOOTHS.filter((b) => b.kind !== 'room' && !MINI_BOOTHS.has(b.key))].map((b) => {
