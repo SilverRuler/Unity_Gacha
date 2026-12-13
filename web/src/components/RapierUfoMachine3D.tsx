@@ -2545,9 +2545,9 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
       simControlRef.current?.prepareTurnStart(curItems);
       const isFreeMode = isPlushSlot(machineIndex) || isPusherSlot(machineIndex);
       setCranePhase(isFreeMode ? 'free_move' : 'ready_right');
-      // 12-07 줄 끊기: 연속 가챠는 첫 판에만 start.mp3 (칼날 바도 멈추지 않고 계속 왕복)
-      const cutContinue = isCutMachineRef.current && (sessionProgressRef.current?.current ?? 1) > 1;
-      triggerStartPopup((isInitialPoseOnly || isFreeMode) && !cutContinue);
+      // 연속 가챠는 첫 판(current === 1)에만 start.mp3 재생
+      const isSessionContinue = (sessionProgressRef.current?.current ?? 1) > 1;
+      triggerStartPopup((isInitialPoseOnly || isFreeMode) && !isSessionContinue);
     } else if (!isMyTurn && phaseRef.current !== 'idle') {
       clearFreeMove();
       setCranePhase('idle');
