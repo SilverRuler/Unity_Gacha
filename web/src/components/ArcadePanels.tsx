@@ -1041,7 +1041,7 @@ function TradePanel({ ctx }: { ctx: ArcadeApiCtx }) {
   const [d, setD] = useState<any>(null);
   const [sym, setSym] = useState('BTC');
   const [krw, setKrw] = useState('');
-  const [exDir, setExDir] = useState<'AI_TO_AL' | 'AL_TO_AI'>('AI_TO_AL');
+  const [exDir, setExDir] = useState<'AI_TO_AL' | 'AL_TO_AI' | 'SOL_TO_AI'>('AI_TO_AL');
   const [exAmt, setExAmt] = useState('');
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -1101,9 +1101,11 @@ function TradePanel({ ctx }: { ctx: ArcadeApiCtx }) {
     setBusy(false);
     setMsg({
       text: ok
-        ? exDir === 'AI_TO_AL'
-          ? `💱 환전 완료: ${fmt(data.spent)} AI → ${fmt(data.gained, 2)} AL (환율 1 AL = ${fmt(data.fxRate, 2)} AI)`
-          : `💱 환전 완료: ${fmt(data.spent, 2)} AL → ${fmt(data.gained)} AI (환율 1 AL = ${fmt(data.fxRate, 2)} AI)`
+        ? exDir === 'SOL_TO_AI'
+          ? `💱 SOL 환전 완료: ${data.spent} SOL → ${fmt(data.gained)} AI`
+          : exDir === 'AI_TO_AL'
+            ? `💱 환전 완료: ${fmt(data.spent)} AI → ${fmt(data.gained, 2)} AL (환율 1 AL = ${fmt(data.fxRate, 2)} AI)`
+            : `💱 환전 완료: ${fmt(data.spent, 2)} AL → ${fmt(data.gained)} AI (환율 1 AL = ${fmt(data.fxRate, 2)} AI)`
         : data?.message || '환전 실패',
       ok,
     });
@@ -1203,44 +1205,72 @@ function TradePanel({ ctx }: { ctx: ArcadeApiCtx }) {
           </div>
           <div className="flex gap-1 mb-2">
             {[
-              { k: 'AI_TO_AL', t: 'AI(원화) → AL(달러)' },
-              { k: 'AL_TO_AI', t: 'AL(달러) → AI(원화)' },
+              { k: 'AI_TO_AL', t: 'AI → AL' },
+              { k: 'AL_TO_AI', t: 'AL → AI' },
+              { k: 'SOL_TO_AI', t: 'SOL → AI (0.001=10만)' },
             ].map((x) => (
-              <button key={x.k} type="button" onClick={() => { setExDir(x.k as any); setExAmt(''); }} className={`flex-1 py-1.5 rounded-lg text-[11px] font-black border cursor-pointer ${exDir === x.k ? 'bg-cyan-600/30 border-cyan-400 text-cyan-100' : 'bg-slate-900 border-slate-700 text-slate-400'}`}>
+              <button key={x.k} type="button" onClick={() => { setExDir(x.k as any); setExAmt(''); }} className={`flex-1 py-1.5 rounded-lg text-[11px] font-black border cursor-pointer ${exDir === x.k ? (x.k === 'SOL_TO_AI' ? 'bg-amber-600/30 border-amber-400 text-amber-100' : 'bg-cyan-600/30 border-cyan-400 text-cyan-100') : 'bg-slate-900 border-slate-700 text-slate-400'}`}>
                 {x.t}
               </button>
             ))}
           </div>
+          {exDir === 'SOL_TO_AI' && (
+            <div className="text-[11px] text-amber-200 mb-1.5">
+              보유 사용 가능 SOL: <b>{Number(d?.availableSol || 0).toFixed(4)} SOL</b> (최대 {Math.floor((Number(d?.availableSol || 0) + 1e-9) / 0.001)}단위 = {fmt(Math.floor((Number(d?.availableSol || 0) + 1e-9) / 0.001) * 100_000)} AI)
+            </div>
+          )}
           <div className="flex gap-1.5">
             <input
               value={exAmt}
-              onChange={(e) => setExAmt(e.target.value.replace(/[^\d.]/g, '').slice(0, 12))}
-              inputMode="decimal"
-              placeholder={exDir === 'AI_TO_AL' ? '환전할 AI 금액' : '환전할 AL 금액'}
+              onChange={(e) => setExAmt((exDir === 'SOL_TO_AI' ? e.target.value.replace(/[^\d]/g, '') : e.target.value.replace(/[^\d.]/g, '')).slice(0, 12))}
+              inputMode={exDir === 'SOL_TO_AI' ? 'numeric' : 'decimal'}
+              placeholder={exDir === 'AI_TO_AL' ? '환전할 AI 금액' : exDir === 'AL_TO_AI' ? '환전할 AL 금액' : '0.001 SOL 단위 수 (예: 1 = 10만 AI)'}
               className="flex-1 min-w-0 rounded-lg bg-slate-900 border border-slate-700 px-2 py-1.5 text-xs outline-none focus:border-cyan-400"
             />
-            <button type="button" disabled={busy || !exAmt || d?.suspended} onClick={exchange} className="px-3 rounded-lg bg-cyan-600 text-white text-xs font-black disabled:opacity-40 cursor-pointer">
+            <button type="button" disabled={busy || !exAmt || d?.suspended} onClick={exchange} className={`px-3 rounded-lg text-white text-xs font-black disabled:opacity-40 cursor-pointer ${exDir === 'SOL_TO_AI' ? 'bg-amber-600' : 'bg-cyan-600'}`}>
               환전
             </button>
           </div>
-          <div className="mt-1.5 flex items-center justify-between gap-1">
-            {[10, 25, 50, 100].map((p) => (
+          {exDir === 'SOL_TO_AI' ? (
+            <div className="mt-1.5 flex items-center justify-between gap-1">
+              {[1, 5, 10].map((u) => (
+                <button key={u} type="button" onClick={() => setExAmt(String(u))} className="flex-1 py-1 rounded-md bg-slate-800 text-[10px] font-bold text-amber-200 cursor-pointer">
+                  {(u * 0.001).toFixed(3)} SOL ({u * 10}만)
+                </button>
+              ))}
               <button
-                key={p}
                 type="button"
-                onClick={() => {
-                  const base = exDir === 'AI_TO_AL' ? pf.cash : (pf.alCash || 0);
-                  setExAmt(String(exDir === 'AI_TO_AL' ? Math.floor((base * p) / 100) : Math.floor(((base * p) / 100) * 100) / 100));
-                }}
+                onClick={() => setExAmt(String(Math.max(0, Math.floor((Number(d?.availableSol || 0) + 1e-9) / 0.001))))}
                 className="flex-1 py-1 rounded-md bg-slate-800 text-[10px] font-bold text-slate-300 cursor-pointer"
               >
-                {p}%
+                최대
               </button>
-            ))}
-          </div>
+            </div>
+          ) : (
+            <div className="mt-1.5 flex items-center justify-between gap-1">
+              {[10, 25, 50, 100].map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => {
+                    const base = exDir === 'AI_TO_AL' ? pf.cash : (pf.alCash || 0);
+                    setExAmt(String(exDir === 'AI_TO_AL' ? Math.floor((base * p) / 100) : Math.floor(((base * p) / 100) * 100) / 100));
+                  }}
+                  className="flex-1 py-1 rounded-md bg-slate-800 text-[10px] font-bold text-slate-300 cursor-pointer"
+                >
+                  {p}%
+                </button>
+              ))}
+            </div>
+          )}
           {Number(exAmt) > 0 && (
             <div className="mt-1.5 text-[11px] text-cyan-200">
-              예상 수령: {exDir === 'AI_TO_AL' ? `${fmt(Math.floor((Number(exAmt) / fxRate) * 100) / 100, 2)} AL` : `${fmt(Math.floor(Number(exAmt) * fxRate))} AI`}
+              예상 수령:{' '}
+              {exDir === 'SOL_TO_AI'
+                ? `${fmt(Math.floor(Number(exAmt)) * 100_000)} AI (${(Math.floor(Number(exAmt)) * 0.001).toFixed(3)} SOL 사용)`
+                : exDir === 'AI_TO_AL'
+                  ? `${fmt(Math.floor((Number(exAmt) / fxRate) * 100) / 100, 2)} AL`
+                  : `${fmt(Math.floor(Number(exAmt) * fxRate))} AI`}
             </div>
           )}
         </div>
