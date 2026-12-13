@@ -133,7 +133,7 @@ export const GachaWinModal: React.FC<GachaWinModalProps> = ({
 
             {refundedTickets > 0 && (
               <div className="px-3 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-400/40 text-xs font-bold text-emerald-300">
-                🎟️ 연속 가챠 조기 당첨으로 남은 가챠권 {refundedTickets}장이 정상 반환되었습니다!
+                🎟️ 조기 종료(완판/추 소진)로 남은 유료 가챠권 {refundedTickets}장이 자동 반환되었습니다!
               </div>
             )}
 

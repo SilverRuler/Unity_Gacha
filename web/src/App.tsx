@@ -1194,6 +1194,10 @@ export default function App() {
       setStatusMessage(`예약자 ${reservedForOther}님의 차례입니다. 잠시만 기다려주세요!`);
       return;
     }
+    if (selectedMachineIndex === 19 && (machine?.seesawUsedWeights?.length ?? 0) >= 3) {
+      setStatusMessage('[20번 가챠판] 텐조인 아스카(시소)의 자석 추가 모두 소진되어 리필 대기 중입니다.');
+      return;
+    }
     if (selectedBalance.tickets < 1) {
       setStatusMessage(`${selectedMember}님의 보유 가챠권이 부족합니다.`);
       return;
@@ -1374,7 +1378,23 @@ export default function App() {
             }
           } else {
             if (!hasWon) {
-              setStatusMessage('상자가 이동되어 모든 플레이어에게 반영되었습니다!');
+              if (data.refundedTickets > 0) {
+                const reasonText = data.seesawOutOfWeights
+                  ? '시소 자석 추 3개를 모두 소진하여'
+                  : '남은 상품이 없어';
+                setStatusMessage(
+                  `⚖️ ${reasonText} 연속 가챠가 조기 종료되었습니다. 미사용 가챠권 ${data.refundedTickets}장이 자동 반환되었습니다!`
+                );
+                setTimeout(() => {
+                  alert(`${reasonText} 연속 가챠가 조기 종료되었습니다.\n미사용 가챠권 ${data.refundedTickets}장이 자동 반환되었습니다!`);
+                }, 80);
+              } else {
+                setStatusMessage('상자가 이동되어 모든 플레이어에게 반영되었습니다!');
+              }
+            } else if (data.seesawOutOfWeights && data.refundedTickets > 0) {
+              setStatusMessage(
+                `🎉 당첨! (시소 자석 추 모두 소진으로 조기 종료 · 미사용 가챠권 ${data.refundedTickets}장 자동 반환)`
+              );
             }
             await fetchState();
           }
@@ -2569,7 +2589,7 @@ ${what} 할까요?${lockMember ? `
           turnKey={activeTurnKey}
           onTurnFinish={handleTurnFinish}
           onStartTurnRequest={handleOpenStartModal}
-          canStartTurn={selectedBalance.tickets >= 1 && !activeTurnId && !isFinishing && !lockedByOther && !reservedForOther && !isMachineSuspended && !isSelectedMachineSuspended && !isResetLockdown}
+          canStartTurn={selectedBalance.tickets >= 1 && !(selectedMachineIndex === 19 && (machine?.seesawUsedWeights?.length ?? 0) >= 3) && !activeTurnId && !isFinishing && !lockedByOther && !reservedForOther && !isMachineSuspended && !isSelectedMachineSuspended && !isResetLockdown}
           reservedForOther={reservedForOther}
           myReservationHold={myHoldMachine && myHoldMachine.index === selectedMachineIndex ? myHoldMachine.until : null}
           onReserve={handleReserve}

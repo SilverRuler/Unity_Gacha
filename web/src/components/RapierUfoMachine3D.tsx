@@ -26,7 +26,7 @@ import {
   X,
   Ticket,
 } from 'lucide-react';
-import { GachaBoxItem } from '@/types/gacha';
+import { GachaBoxItem, GachaRarity } from '@/types/gacha';
 import { GachaWinRecord } from '@/types/gacha';
 import {
   GACHA_PHYSICS,
@@ -730,13 +730,110 @@ function createFigureFrontTexture(slotIndex: number, label: string): THREE.Canva
   return tex;
 }
 
-function createFigureBoxMaterials(slotIndex: number, label: string): THREE.MeshStandardMaterial[] {
+const rarityBadgeTexCache = new Map<'gold' | 'rainbow', THREE.CanvasTexture>();
+function getRarityBadgeTexture(rarity: 'gold' | 'rainbow'): THREE.CanvasTexture {
+  const hit = rarityBadgeTexCache.get(rarity);
+  if (hit) return hit;
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 96;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, 256, 96);
+    if (rarity === 'rainbow') {
+      const grad = ctx.createLinearGradient(0, 0, 256, 96);
+      grad.addColorStop(0, '#ec4899');
+      grad.addColorStop(0.35, '#eab308');
+      grad.addColorStop(0.7, '#22d3ee');
+      grad.addColorStop(1, '#a855f7');
+      ctx.fillStyle = grad;
+    } else {
+      const grad = ctx.createLinearGradient(0, 0, 256, 96);
+      grad.addColorStop(0, '#fef08a');
+      grad.addColorStop(0.5, '#facc15');
+      grad.addColorStop(1, '#f59e0b');
+      ctx.fillStyle = grad;
+    }
+    ctx.beginPath();
+    ctx.roundRect(8, 12, 240, 72, 24);
+    ctx.fill();
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = rarity === 'rainbow' ? '#ffffff' : '#78350f';
+    ctx.stroke();
+    ctx.fillStyle = rarity === 'rainbow' ? '#ffffff' : '#451a03';
+    ctx.font = '900 34px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    if (rarity === 'rainbow') {
+      ctx.shadowColor = 'rgba(0,0,0,0.7)';
+      ctx.shadowBlur = 6;
+    }
+    ctx.fillText(rarity === 'rainbow' ? '🌈 무지개 ×5' : '✨ 황금 ×2', 128, 49);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  rarityBadgeTexCache.set(rarity, tex);
+  return tex;
+}
+
+function attachRarityVisual(
+  parent: THREE.Object3D,
+  rarity: GachaRarity | undefined,
+  dims: { w: number; h: number; d: number }
+) {
+  if (rarity !== 'gold' && rarity !== 'rainbow') return;
+  const isRainbow = rarity === 'rainbow';
+  const baseColor = isRainbow ? '#e879f9' : '#facc15';
+  const shellGeo = new THREE.BoxGeometry(dims.w * 1.12, dims.h * 1.14, dims.d * 1.12);
+  const shellMat = new THREE.MeshBasicMaterial({
+    color: baseColor,
+    transparent: true,
+    opacity: 0.30,
+    depthWrite: false,
+  });
+  const shellMesh = new THREE.Mesh(shellGeo, shellMat);
+  shellMesh.userData.rarityAura = rarity;
+  parent.add(shellMesh);
+
+  const edgeGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(dims.w * 1.13, dims.h * 1.15, dims.d * 1.13));
+  const edgeMat = new THREE.LineBasicMaterial({ color: isRainbow ? '#f0abfc' : '#fef08a' });
+  const edgeLines = new THREE.LineSegments(edgeGeo, edgeMat);
+  edgeLines.userData.rarityEdge = rarity;
+  parent.add(edgeLines);
+
+  const badgeMat = new THREE.SpriteMaterial({
+    map: getRarityBadgeTexture(rarity),
+    transparent: true,
+    depthTest: false,
+  });
+  const badgeSprite = new THREE.Sprite(badgeMat);
+  badgeSprite.position.set(0, Math.max(0.24, dims.h / 2 + 0.18), 0);
+  badgeSprite.scale.set(0.46, 0.17, 1);
+  badgeSprite.renderOrder = 20;
+  parent.add(badgeSprite);
+}
+
+function createFigureBoxMaterials(slotIndex: number, label: string, rarity?: GachaRarity): THREE.MeshStandardMaterial[] {
   const spec = getSpecForSlot(slotIndex);
   const rewardSol = getBoxRewardAmount(slotIndex);
   const frontTex = createFigureFrontTexture(slotIndex, label);
   const sideTex = createSidePanelTexture(spec.title, spec.sideAccent, spec.sideBg, rewardSol);
-  const frontMat = new THREE.MeshStandardMaterial({ map: frontTex, roughness: 0.24, metalness: 0.14 });
-  const sideMat = new THREE.MeshStandardMaterial({ map: sideTex, roughness: 0.30, metalness: 0.22 });
+  const emissive = rarity === 'rainbow' ? '#a21caf' : rarity === 'gold' ? '#ca8a04' : '#000000';
+  const emissiveIntensity = rarity ? 0.32 : 0;
+  const frontMat = new THREE.MeshStandardMaterial({
+    map: frontTex,
+    roughness: rarity ? 0.16 : 0.24,
+    metalness: rarity ? 0.42 : 0.14,
+    emissive,
+    emissiveIntensity,
+  });
+  const sideMat = new THREE.MeshStandardMaterial({
+    map: sideTex,
+    roughness: rarity ? 0.18 : 0.30,
+    metalness: rarity ? 0.48 : 0.22,
+    emissive,
+    emissiveIntensity,
+  });
   if (isSeesawSlot(slotIndex)) {
     return [sideMat, sideMat, frontMat, frontMat, frontMat, sideMat];
   }
@@ -987,13 +1084,32 @@ function getMagnetBlockAssets() {
   return sharedMagnetBlockAssets;
 }
 
-function createMagnetBlockGroup(): THREE.Group {
+function createMagnetBlockGroup(rarity?: GachaRarity): THREE.Group {
   const { geos, mats } = getMagnetBlockAssets();
   const h = MAGNET_BLOCK_H;
   const d = MAGNET_BLOCK_D;
   const g = new THREE.Group();
 
-  const coreMesh = new THREE.Mesh(geos.core, mats.core);
+  const coreMat =
+    rarity === 'gold'
+      ? new THREE.MeshStandardMaterial({
+          color: '#facc15',
+          emissive: '#ca8a04',
+          emissiveIntensity: 0.48,
+          roughness: 0.16,
+          metalness: 0.92,
+        })
+      : rarity === 'rainbow'
+      ? new THREE.MeshStandardMaterial({
+          color: '#e879f9',
+          emissive: '#a855f7',
+          emissiveIntensity: 0.50,
+          roughness: 0.15,
+          metalness: 0.92,
+        })
+      : mats.core;
+
+  const coreMesh = new THREE.Mesh(geos.core, coreMat);
   coreMesh.castShadow = true;
   coreMesh.receiveShadow = true;
   g.add(coreMesh);
@@ -1008,7 +1124,26 @@ function createMagnetBlockGroup(): THREE.Group {
   southCap.castShadow = true;
   g.add(southCap);
 
-  const bandMesh = new THREE.Mesh(geos.band, mats.band);
+  const bandMat =
+    rarity === 'gold'
+      ? new THREE.MeshStandardMaterial({
+          color: '#fef08a',
+          emissive: '#eab308',
+          emissiveIntensity: 0.75,
+          roughness: 0.14,
+          metalness: 0.95,
+        })
+      : rarity === 'rainbow'
+      ? new THREE.MeshStandardMaterial({
+          color: '#67e8f9',
+          emissive: '#ec4899',
+          emissiveIntensity: 0.72,
+          roughness: 0.14,
+          metalness: 0.95,
+        })
+      : mats.band;
+
+  const bandMesh = new THREE.Mesh(geos.band, bandMat);
   bandMesh.position.set(0, 0, 0);
   g.add(bandMesh);
 
@@ -1020,6 +1155,10 @@ function createMagnetBlockGroup(): THREE.Group {
   const frontArt = new THREE.Mesh(geos.frontArt, mats.art);
   frontArt.position.set(0, 0, d * 0.502);
   g.add(frontArt);
+
+  if (rarity === 'gold' || rarity === 'rainbow') {
+    attachRarityVisual(g, rarity, { w: MAGNET_BLOCK_W, h: MAGNET_BLOCK_H, d: MAGNET_BLOCK_D });
+  }
 
   return g;
 }
@@ -4864,10 +5003,12 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
         const sharedPlushLoadingSrc = new Set<string>();
 
         const syncFromItems = (nextItems: GachaBoxItem[], forceRecreate = false) => {
-          const nextIds = new Set(nextItems.map((it) => it.id));
+          const nextMap = new Map(nextItems.map((it) => [it.id, it]));
 
           for (const [id, ent] of prizeEntities.entries()) {
-            if (forceRecreate || !nextIds.has(id)) {
+            const nextIt = nextMap.get(id);
+            const rarityChanged = Boolean(nextIt && (ent.data.rarity || undefined) !== (nextIt.rarity || undefined));
+            if (forceRecreate || !nextIt || rarityChanged) {
               world.removeRigidBody(ent.body);
               scene.remove(ent.mesh);
               if (!ent.sharedVisual && ent.mesh instanceof THREE.Mesh) {
@@ -4926,7 +5067,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
                   body
                 );
               } else if (magnetItem) {
-                mesh = createMagnetBlockGroup();
+                mesh = createMagnetBlockGroup(it.rarity);
                 scene.add(mesh);
 
                 world.createCollider(
@@ -5008,10 +5149,11 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
                   );
                 }
               } else {
-                const mats = createFigureBoxMaterials(it.slotIndex, it.label);
+                const mats = createFigureBoxMaterials(it.slotIndex, it.label, it.rarity);
                 mesh = new THREE.Mesh(new THREE.BoxGeometry(dims.w, dims.h, dims.d), mats);
                 mesh.castShadow = true;
                 mesh.receiveShadow = true;
+                attachRarityVisual(mesh, it.rarity, dims);
                 scene.add(mesh);
 
                 world.createCollider(
@@ -5040,6 +5182,9 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
                 );
               }
 
+              if (pusherItem || plushItem) {
+                attachRarityVisual(mesh, it.rarity, dims);
+              }
               ent = { data: { ...it }, mesh, body, sharedVisual: plushItem || pusherItem || magnetItem };
               prizeEntities.set(it.id, ent);
             }
@@ -6267,7 +6412,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
                 if (!sim.wonSet.has(ent.data.id) && pp.y < GACHA_PHYSICS.DROP_Y_THRESHOLD) {
                   sim.wonSet.add(ent.data.id);
                   setDroppedThisTurn(sim.wonSet.size);
-                  triggerFinishWin();
+                  triggerFinishWin(ent.data.rarity);
                 } else if (
                   !isFourProngMachine &&
                   !sim.wonSet.has(ent.data.id) &&
@@ -6410,6 +6555,21 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
           camera.position.lerp(desiredPose.pos, lerpAlpha);
           currentLookAt.lerp(desiredPose.look, lerpAlpha);
           camera.lookAt(currentLookAt);
+
+          for (const ent of prizeEntities.values()) {
+            const rarity = ent.data.rarity;
+            if (rarity !== 'gold' && rarity !== 'rainbow') continue;
+            for (const ch of ent.mesh.children) {
+              if (ch.userData.rarityAura && ch instanceof THREE.Mesh && ch.material instanceof THREE.MeshBasicMaterial) {
+                ch.material.opacity = 0.20 + 0.16 * (0.5 + 0.5 * Math.sin(now / 160));
+                if (rarity === 'rainbow') {
+                  ch.material.color.setHSL(((now / 1500) % 1), 0.92, 0.62);
+                }
+              } else if (ch.userData.rarityEdge === 'rainbow' && ch instanceof THREE.LineSegments && ch.material instanceof THREE.LineBasicMaterial) {
+                ch.material.color.setHSL((((now / 1500) + 0.5) % 1), 0.95, 0.72);
+              }
+            }
+          }
 
           // 실시간 관전 브로드캐스트 (~13fps, 비동기 non-blocking)
           if (
@@ -8533,7 +8693,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
 
               <button
                 type="button"
-                disabled={!engineReady || !canStartTurn || isStarting || isFinishing || !!lockedByOther || items.length === 0}
+                disabled={!engineReady || !canStartTurn || isStarting || isFinishing || !!lockedByOther || items.length === 0 || (isSeesawSlot(machineIndex) && (seesawUsedWeights?.length ?? 0) >= 3)}
                 onClick={() => {
                   if (cameraViewRef.current !== 'front') {
                     setCameraView('front');
@@ -8555,6 +8715,8 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
                   ? `⏳ 예약자 ${reservedForOther}님 차례 (${holdRemainSec}초)`
                   : items.length === 0
                   ? '📦 품절 (리필 대기)'
+                  : isSeesawSlot(machineIndex) && (seesawUsedWeights?.length ?? 0) >= 3
+                  ? '⚖️ 추 소진 (리필 대기)'
                   : selectedMemberTickets < 1
                   ? '가챠권 부족'
                   : myReservationHold
