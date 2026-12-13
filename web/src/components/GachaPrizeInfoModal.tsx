@@ -466,7 +466,7 @@ export const GachaPrizeInfoModal: React.FC<GachaPrizeInfoModalProps> = ({
     },
     { key: 'pusher', icon: '🪝', title: '밀판 뽑기', desc: '캡슐을 밀판 위로 올려 밀어내기', specs: specsOf('pusher') },
     { key: 'capsule', icon: '💊', title: '캡슐토이 가챠', desc: '레버 확률가챠', specs: specsOf('capsule') },
-    { key: 'special', icon: '🌀', title: '특수 크레인', desc: '회전판 · 기믹 상품', specs: specsOf('special') },
+    { key: 'special', icon: '🌀', title: '특수 크레인', desc: '회전판 · 기믹 · 시소 · 자석', specs: specsOf('special') },
     {
       key: 'mini', icon: '🎰', title: '미니게임', desc: '777 · 짱켄맨 · 파친코 · 룰렛 · 얼티밋 홀덤 · 다트 · 메달 푸셔', specs: [],
       extra: (

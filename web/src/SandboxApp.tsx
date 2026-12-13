@@ -53,6 +53,8 @@ export default function SandboxApp() {
   const [machineItems, setMachineItems] = useState<GachaBoxItem[][]>(() =>
     Array.from({ length: GACHA_MACHINE_COUNT }, (_, idx) => withSandboxRare(createSingleMachineItems(idx, Date.now() + idx)))
   );
+  const [sandboxUsedWeights, setSandboxUsedWeights] = useState<number[]>([]);
+  const [sandboxClearedBalls, setSandboxClearedBalls] = useState<number[]>([]);
   const [turnSeq, setTurnSeq] = useState(0);
   const [activeTurnKey, setActiveTurnKey] = useState<string | null>(null);
   const [tuning, setTuning] = useState<PhysicsTuning>(() => getDefaultTuningForMachine(SANDBOX_INITIAL_MACHINE));
@@ -119,6 +121,12 @@ export default function SandboxApp() {
           });
         return copy;
       });
+      if (Array.isArray(payload.seesawUsedWeights)) {
+        setSandboxUsedWeights(payload.seesawUsedWeights);
+      }
+      if (Array.isArray(payload.clearedMagnetBalls)) {
+        setSandboxClearedBalls(payload.clearedMagnetBalls);
+      }
       setActiveTurnKey(null);
     },
     [machineIndex]
@@ -131,13 +139,18 @@ export default function SandboxApp() {
       copy[machineIndex] = withSandboxRare(createSingleMachineItems(machineIndex, Date.now()));
       return copy;
     });
+    if (machineIndex === 19) setSandboxUsedWeights([]);
+    if (machineIndex === 20) setSandboxClearedBalls([]);
   }, [activeTurnKey, machineIndex]);
 
   const handleRefill = useCallback(() => {
     const fullCount = getMachineFullItemCount(machineIndex);
-    if (activeTurnKey || currentItems.length >= fullCount) return;
+    const hasConsumedProps =
+      (machineIndex === 19 && sandboxUsedWeights.length > 0) ||
+      (machineIndex === 20 && sandboxClearedBalls.length > 0);
+    if (activeTurnKey || (currentItems.length >= fullCount && !hasConsumedProps)) return;
     handleRealign();
-  }, [activeTurnKey, currentItems.length, handleRealign, machineIndex]);
+  }, [activeTurnKey, currentItems.length, handleRealign, machineIndex, sandboxUsedWeights.length, sandboxClearedBalls.length]);
 
   const machineSummaries = useMemo(
     () =>
@@ -215,6 +228,8 @@ export default function SandboxApp() {
           selectedMemberTickets={999}
           isStarting={false}
           isFinishing={false}
+          seesawUsedWeights={machineIndex === 19 ? sandboxUsedWeights : undefined}
+          clearedMagnetBalls={machineIndex === 20 ? sandboxClearedBalls : undefined}
           machineIndex={machineIndex}
           machineCount={GACHA_MACHINE_COUNT}
           machineLabel={GACHA_SLOT_LABELS[machineIndex] || getMachineLabel(machineIndex)}

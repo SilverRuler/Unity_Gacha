@@ -1327,6 +1327,8 @@ export default function App() {
             updatedItems: payload.updatedItems,
             wonItemIds: payload.wonItemIds,
             actionSummary: payload.actionSummary,
+            ...(Array.isArray(payload.seesawUsedWeights) ? { seesawUsedWeights: payload.seesawUsedWeights } : {}),
+            ...(Array.isArray(payload.clearedMagnetBalls) ? { clearedMagnetBalls: payload.clearedMagnetBalls } : {}),
           }),
         });
         const data = await resp.json();
@@ -1455,7 +1457,9 @@ export default function App() {
       const cur = machine?.items?.length ?? 0;
       const full = getMachineFullItemCount(idx);
       const lockMember = machine?.lock?.active ? machine.lock.member : null;
-      const needRefill = cur < full;
+      const hasUsedSeesawWeights = idx === 19 && Array.isArray(machine?.seesawUsedWeights) && machine.seesawUsedWeights.length > 0;
+      const hasClearedMagnetBalls = idx === 20 && Array.isArray(machine?.clearedMagnetBalls) && machine.clearedMagnetBalls.length > 0;
+      const needRefill = cur < full || hasUsedSeesawWeights || hasClearedMagnetBalls;
       const what = needRefill ? `리필 (${cur}/${full}개 → ${full}개, 처음 자리에 새로 배치)` : `원위치 정렬 (${cur}/${full}개 가득 참)`;
       if (!confirm(`[${idx + 1}번] ${label}
 ${what} 할까요?${lockMember ? `
@@ -1645,7 +1649,20 @@ ${what} 할까요?${lockMember ? `
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.isComposing) return;
-      if (e.key !== 'Enter' && e.key !== 'Escape') return;
+      const isStartModalNavKey =
+        isStartModalOpen &&
+        !isMachineSuspended &&
+        pendingMultiPlayCount === null &&
+        !isNickConfirmOpen &&
+        (e.key === 'ArrowLeft' ||
+          e.key === 'ArrowRight' ||
+          e.key === 'ArrowUp' ||
+          e.key === 'ArrowDown' ||
+          e.key === 'Home' ||
+          e.key === 'End' ||
+          e.key === ' ' ||
+          /^[1-9]$/.test(e.key));
+      if (e.key !== 'Enter' && e.key !== 'Escape' && !isStartModalNavKey) return;
       const target = e.target as HTMLElement | null;
       const inTextarea = Boolean(target && target.tagName === 'TEXTAREA');
 
@@ -1668,17 +1685,50 @@ ${what} 할까요?${lockMember ? `
         return;
       }
 
-      // 3) 가챠 시작 횟수 선택 모달
+      // 3) 가챠 시작 횟수 선택 모달 (Enter/Space 시작 · 방향키/숫자키로 횟수 이동 · Esc 취소)
       if (isStartModalOpen && !isMachineSuspended) {
+        const maxTickets = selectedBalance.tickets;
+        const parsedCur = parseInt(startPlayInput, 10);
+        const curCount = !isNaN(parsedCur) && parsedCur >= 1 && parsedCur <= maxTickets ? parsedCur : 1;
         if (e.key === 'Escape') {
           e.preventDefault();
           if (!isStarting) setIsStartModalOpen(false);
-        } else if (e.key === 'Enter' && !inTextarea && !isStarting) {
-          const parsed = parseInt(startPlayInput, 10);
-          const maxTickets = selectedBalance.tickets;
-          if (!isNaN(parsed) && parsed >= 1 && parsed <= maxTickets) {
+        } else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
+          e.preventDefault();
+          const next = Math.max(1, curCount - 1);
+          setStartPlayInput(String(next));
+          setStartModalError('');
+        } else if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
+          e.preventDefault();
+          const next = Math.min(Math.max(1, maxTickets), curCount + 1);
+          setStartPlayInput(String(next));
+          setStartModalError('');
+        } else if (e.key === 'Home') {
+          e.preventDefault();
+          setStartPlayInput('1');
+          setStartModalError('');
+        } else if (e.key === 'End') {
+          e.preventDefault();
+          setStartPlayInput(String(Math.max(1, maxTickets)));
+          setStartModalError('');
+        } else if (/^[1-9]$/.test(e.key) && target?.tagName !== 'INPUT' && !inTextarea) {
+          const digit = Number(e.key);
+          e.preventDefault();
+          if (digit <= maxTickets) {
+            setStartPlayInput(String(digit));
+            setStartModalError('');
+          } else {
+            setStartPlayInput(String(Math.max(1, maxTickets)));
+            setStartModalError(`보유 가챠권(${maxTickets}장)을 넘을 수 없습니다.`);
+          }
+        } else if (
+          (e.key === 'Enter' || (e.key === ' ' && target?.tagName !== 'INPUT' && target?.tagName !== 'BUTTON')) &&
+          !inTextarea &&
+          !isStarting
+        ) {
+          if (!isNaN(parsedCur) && parsedCur >= 1 && parsedCur <= maxTickets) {
             e.preventDefault();
-            handleStartTurn(parsed);
+            handleStartTurn(parsedCur);
           }
         }
         return;
@@ -2530,6 +2580,8 @@ ${what} 할까요?${lockMember ? `
           selectedMemberTickets={selectedBalance.tickets}
           isStarting={isStarting}
           isFinishing={isFinishing}
+          seesawUsedWeights={machine?.seesawUsedWeights}
+          clearedMagnetBalls={machine?.clearedMagnetBalls}
           sessionProgress={sessionProgress}
           otherSessionProgress={otherSessionProgress}
           machineIndex={selectedMachineIndex}
@@ -2950,7 +3002,9 @@ ${what} 할까요?${lockMember ? `
                   type="button"
                   disabled={isStarting}
                   onClick={() => handleStartTurn(5)}
-                  className="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 hover:from-amber-400 hover:to-rose-400 text-slate-950 font-black text-sm shadow-lg shadow-orange-500/25 transition-all active:scale-95 disabled:opacity-50 cursor-pointer flex flex-col items-center leading-tight gap-0.5"
+                  className={`w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 hover:from-amber-400 hover:to-rose-400 text-slate-950 font-black text-sm shadow-lg shadow-orange-500/25 transition-all active:scale-95 disabled:opacity-50 cursor-pointer flex flex-col items-center leading-tight gap-0.5 ${
+                    validCount === 5 ? 'ring-2 ring-yellow-300 scale-[1.01]' : ''
+                  }`}
                 >
                   <span>🔥 예! 연속 5가챠 진행 (총 6회)</span>
                   <span className="text-[11px] font-bold text-slate-900/90">
@@ -3000,7 +3054,7 @@ ${what} 할까요?${lockMember ? `
                 </div>
 
                 <div className="flex items-center gap-1.5 flex-wrap">
-                  {[1, 2, 3, 4].filter((n) => n <= maxTickets).map((n) => (
+                  {[1, 2, 3, 4, 5].filter((n) => n <= maxTickets).map((n) => (
                     <button
                       key={n}
                       type="button"
@@ -3008,9 +3062,9 @@ ${what} 할까요?${lockMember ? `
                         setStartPlayInput(String(n));
                         setStartModalError('');
                       }}
-                      className={`flex-1 min-w-[48px] py-1.5 rounded-lg border text-xs font-bold cursor-pointer transition-colors ${
+                      className={`flex-1 min-w-[44px] py-1.5 rounded-lg border text-xs font-bold cursor-pointer transition-colors ${
                         startPlayInput === String(n)
-                          ? 'bg-cyan-500/25 border-cyan-400 text-cyan-200'
+                          ? 'bg-cyan-500/25 border-cyan-400 text-cyan-200 ring-1 ring-cyan-400/50'
                           : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
                       }`}
                     >
@@ -3018,6 +3072,9 @@ ${what} 할까요?${lockMember ? `
                     </button>
                   ))}
                 </div>
+                <p className="text-[10px] text-slate-500 text-center">
+                  ⌨️ ←/→·↑/↓ (또는 숫자키) 횟수 이동 · Enter 시작 · Esc 취소
+                </p>
 
                 {validCount !== null && inputBonus > 0 && (
                   <p className="text-[11px] text-amber-300 font-bold text-center">

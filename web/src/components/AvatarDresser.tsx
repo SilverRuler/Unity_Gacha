@@ -52,6 +52,7 @@ const FIG_IMG: Record<string, string> = {
   m0: 'fern.png', m1: 'kitagawa_marine_plush.png', m2: 'rem.png', m3: 'frieren.png', m4: 'tayama_plush.png', m5: 'vanica.png', m6: 'lucy.png',
   m7: 'miku_plush.png', m8: 'nezuko.png', m9: 'reze.png', m10: 'sandrone_plush.png', m11: 'sinobu.png', m12: 'makima_plush.png',
   m17: 'hancock_plush.png', m18: 'albedo_plush.png', // 12-06 대형 인형 크레인
+  m19: 'asuka.png', m20: 'orihime.png', // 12-13 시소 · 자석 크레인
 };
 export function petVisual(key?: string): { kind: 'stand' | 'capsule' | 'jackpot' | 'bigdoll'; img?: string; color?: string } | null {
   if (!key) return null;

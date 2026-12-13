@@ -112,6 +112,8 @@ export interface TurnFinishPayload {
     isInitialState?: boolean;
   }[];
   actionSummary: string;
+  seesawUsedWeights?: number[];
+  clearedMagnetBalls?: number[];
 }
 
 interface RapierUfoMachine3DProps {
@@ -141,6 +143,8 @@ interface RapierUfoMachine3DProps {
   selectedMemberTickets: number;
   isStarting: boolean;
   isFinishing?: boolean;
+  seesawUsedWeights?: number[];
+  clearedMagnetBalls?: number[];
   sessionProgress?: { current: number; total: number; bonusPlays: number } | null;
   otherSessionProgress?: { current: number; total: number } | null;
   machineIndex: number;
@@ -1132,6 +1136,8 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
   selectedMemberTickets,
   isStarting,
   isFinishing = false,
+  seesawUsedWeights,
+  clearedMagnetBalls,
   reservedForOther = null,
   myReservationHold = null,
   onReserve,
@@ -1183,6 +1189,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
   const [showFinishWin, setShowFinishWin] = useState(false);
   const [finishRarity, setFinishRarity] = useState<'' | 'gold' | 'rainbow'>('');
   const [showStrongGrip, setShowStrongGrip] = useState(false);
+  const [showMagnetOverload, setShowMagnetOverload] = useState(false);
   const [spectateLiveActive, setSpectateLiveActive] = useState(false);
   const [spectatePhase, setSpectatePhase] = useState<string>('');
 
@@ -2389,6 +2396,9 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
   const nearTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const finishTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const strongGripTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const magnetOverloadTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const seesawUsedWeightsRef = useRef<number[]>(seesawUsedWeights ?? []);
+  const clearedMagnetBallsRef = useRef<number[]>(clearedMagnetBalls ?? []);
 
   itemsRef.current = items;
   tuningRef.current = tuning;
@@ -2399,6 +2409,8 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
   selectedMemberRef.current = selectedMember;
   turnKeyRef.current = turnKey;
   sandboxModeRef.current = sandboxMode;
+  seesawUsedWeightsRef.current = seesawUsedWeights ?? [];
+  clearedMagnetBallsRef.current = clearedMagnetBalls ?? [];
 
   useEffect(() => {
     soundEnabledRef.current = soundEnabled;
@@ -2438,7 +2450,14 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
       if (nearTimeoutRef.current) clearTimeout(nearTimeoutRef.current);
       if (finishTimeoutRef.current) clearTimeout(finishTimeoutRef.current);
       if (strongGripTimeoutRef.current) clearTimeout(strongGripTimeoutRef.current);
+      if (magnetOverloadTimeoutRef.current) clearTimeout(magnetOverloadTimeoutRef.current);
     };
+  }, []);
+
+  const triggerMagnetOverload = useCallback(() => {
+    setShowMagnetOverload(true);
+    if (magnetOverloadTimeoutRef.current) clearTimeout(magnetOverloadTimeoutRef.current);
+    magnetOverloadTimeoutRef.current = setTimeout(() => setShowMagnetOverload(false), 1800);
   }, []);
 
   const setCranePhase = useCallback((next: CranePhase) => {
@@ -2794,7 +2813,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
     if (engineReady && !isMyTurn && !isFinishing && phaseRef.current === 'idle') {
       simControlRef.current?.syncFromItems(items);
     }
-  }, [items, engineReady, isMyTurn, isFinishing]);
+  }, [items, seesawUsedWeights, clearedMagnetBalls, engineReady, isMyTurn, isFinishing]);
 
   useEffect(() => {
     if (engineReady) {
@@ -4254,19 +4273,56 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
         const SEESAW_DROP_Z = SEESAW_PIVOT_Z;
         let seesawPlankBody: RAPIER.RigidBody | null = null;
         let seesawPlankMesh: THREE.Group | null = null;
-        const seesawWeights: Array<{ body: RAPIER.RigidBody; mesh: THREE.Group; home: [number, number, number] }> = [];
+        const seesawWeights: Array<{ body: RAPIER.RigidBody; mesh: THREE.Group; home: [number, number, number]; colliders: RAPIER.Collider[]; consumed: boolean }> = [];
         let hookedSeesawWeight: RAPIER.RigidBody | null = null;
         let hookedSeesawPrize: PrizeEntity | null = null;
         let seesawDropToLaunch = false;
         let seesawCarryGoal: [number, number] = [0, 0];
         let seesawPlacingOnLaunch = false;
         let seesawLaunchCooldown = 0;
+        const seesawDropHitWeights = new Set<number>();
 
-        const resetSeesawState = () => {
+        const isWeightInDropZone = (wp: { x: number; y: number; z: number }) =>
+          wp.x >= SEESAW_PIVOT_X - 1.12 &&
+          wp.x <= SEESAW_PIVOT_X - 0.10 &&
+          Math.abs(wp.z - SEESAW_PIVOT_Z) < 0.60 &&
+          wp.y > PLUSH_FLOOR_Y + 0.10 &&
+          wp.y < PLUSH_FLOOR_Y + 0.95;
+
+        const syncSeesawWeightsState = (usedIndices?: number[], resetAllNonConsumed = true) => {
+          const usedSet = new Set(usedIndices ?? seesawUsedWeightsRef.current ?? []);
+          const wColGroup = makeGroup(G_PRIZE, G_PRIZE | G_BAR | G_ARM | G_HEAD);
+          for (let wi = 0; wi < seesawWeights.length; wi++) {
+            const w = seesawWeights[wi];
+            const wasConsumed = w.consumed;
+            w.consumed = usedSet.has(wi);
+            if (w.consumed) {
+              w.mesh.visible = false;
+              w.colliders.forEach((c) => c.setCollisionGroups(0));
+              w.body.setTranslation({ x: 0, y: -12 - wi * 2, z: 0 }, true);
+              w.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+              w.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+            } else {
+              w.mesh.visible = true;
+              w.colliders.forEach((c) => c.setCollisionGroups(wColGroup));
+              if (resetAllNonConsumed || wasConsumed) {
+                w.body.setTranslation({ x: w.home[0], y: w.home[1], z: w.home[2] }, true);
+                w.body.setRotation({ x: 0, y: 0, z: 0, w: 1 }, true);
+                w.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+                w.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+                w.mesh.position.set(w.home[0], w.home[1], w.home[2]);
+                w.mesh.quaternion.set(0, 0, 0, 1);
+              }
+            }
+          }
+        };
+
+        const resetSeesawState = (syncFromProp = true) => {
           hookedSeesawWeight = null;
           hookedSeesawPrize = null;
           seesawDropToLaunch = false;
           seesawPlacingOnLaunch = false;
+          seesawDropHitWeights.clear();
           setSeesawHoldingPrize(false);
           setSeesawLaunchQueued(false);
           if (seesawPlankBody) {
@@ -4276,12 +4332,10 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
             seesawPlankBody.setLinvel({ x: 0, y: 0, z: 0 }, true);
             seesawPlankBody.setAngvel({ x: 0, y: 0, z: 0 }, true);
           }
-          for (const w of seesawWeights) {
-            w.body.setTranslation({ x: w.home[0], y: w.home[1], z: w.home[2] }, true);
-            w.body.setRotation({ x: 0, y: 0, z: 0, w: 1 }, true);
-            w.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
-            w.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
-          }
+          const activeUsed = syncFromProp
+            ? seesawUsedWeightsRef.current
+            : seesawWeights.map((w, i) => (w.consumed ? i : -1)).filter((i) => i >= 0);
+          syncSeesawWeightsState(activeUsed, true);
         };
 
         if (isSeesawMachine) {
@@ -4456,7 +4510,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
                 .setCanSleep(false)
             );
             const wColGroup = makeGroup(G_PRIZE, G_PRIZE | G_BAR | G_ARM | G_HEAD);
-            world.createCollider(
+            const c1 = world.createCollider(
               Rapier.ColliderDesc.cylinder(0.14, 0.165)
                 .setMass(2.6)
                 .setFriction(0.75)
@@ -4465,7 +4519,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
               wb
             );
             // 상단 플랜지 칼라(집게가 걸리기 쉬운 턱)
-            world.createCollider(
+            const c2 = world.createCollider(
               Rapier.ColliderDesc.cylinder(0.035, 0.20)
                 .setTranslation(0, 0.11, 0)
                 .setMass(0.25)
@@ -4485,40 +4539,67 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
             wRing.position.y = 0.20;
             wg.add(wRing);
             scene.add(wg);
-            seesawWeights.push({ body: wb, mesh: wg, home: [wx, wy, wz] });
+            seesawWeights.push({ body: wb, mesh: wg, home: [wx, wy, wz], colliders: [c1, c2], consumed: false });
             seesawAimMeshes.push(wg);
           }
+          syncSeesawWeightsState(seesawUsedWeightsRef.current, true);
         }
 
-        // #21 오리히메(자석): 바닥 쇠구슬 함정 10개 (5개 오리히메 자석 캡슐 주변에 전략 배치)
-        const magnetBalls: Array<{ body: RAPIER.RigidBody; mesh: THREE.Mesh; mass: number; home: [number, number, number] }> = [];
+        // #21 오리히메(자석): 바닥 쇠구슬 함정 10개 (5개 오리히메 자석 주변에 각각 2개씩 밀착 배치)
+        const magnetBalls: Array<{ body: RAPIER.RigidBody; mesh: THREE.Mesh; mass: number; home: [number, number, number]; collider: RAPIER.Collider; cleared: boolean }> = [];
         let magnetOverloadTimer = 0;
-        const resetMagnetBallsIfLost = () => {
-          for (const b of magnetBalls) {
-            const p = b.body.translation();
-            const inChute = p.y < -0.15 || (p.x < -0.42 && p.z > 0.22);
-            if (inChute) {
-              b.body.setTranslation({ x: b.home[0], y: b.home[1], z: b.home[2] }, true);
-              b.body.setRotation({ x: 0, y: 0, z: 0, w: 1 }, true);
+        let magnetOverloadDropped = false;
+        const magnetBallColGroup = makeGroup(G_PRIZE, G_PRIZE | G_BAR | G_ARM | G_HEAD);
+
+        const isBallInChute = (p: { x: number; y: number; z: number }) =>
+          (p.y < -0.10 && p.x < -0.32 && p.z > 0.15) || p.y < -0.30;
+
+        const syncMagnetBallsState = (clearedIndices?: number[], resetUnCleared = false) => {
+          const prevClearedCount = magnetBalls.filter((b) => b.cleared).length;
+          const nextSet = new Set(clearedIndices ?? clearedMagnetBallsRef.current ?? []);
+          const isRefillReset = resetUnCleared || (prevClearedCount > 0 && nextSet.size === 0);
+          for (let bi = 0; bi < magnetBalls.length; bi++) {
+            const b = magnetBalls[bi];
+            const wasCleared = b.cleared;
+            if (clearedIndices !== undefined) {
+              b.cleared = nextSet.has(bi);
+            }
+            if (b.cleared) {
+              b.mesh.visible = false;
+              b.collider.setCollisionGroups(0);
+              b.body.setTranslation({ x: 0, y: -14 - bi * 2, z: 0 }, true);
               b.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
               b.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+            } else {
+              b.mesh.visible = true;
+              b.collider.setCollisionGroups(magnetBallColGroup);
+              const p = b.body.translation();
+              if (isRefillReset || wasCleared || p.y < -0.5) {
+                b.body.setTranslation({ x: b.home[0], y: b.home[1], z: b.home[2] }, true);
+                b.body.setRotation({ x: 0, y: 0, z: 0, w: 1 }, true);
+                b.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+                b.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+                b.mesh.position.set(b.home[0], b.home[1], b.home[2]);
+                b.mesh.quaternion.set(0, 0, 0, 1);
+              }
             }
           }
         };
+
         if (isMagnetMachine) {
           const ballGeo = new THREE.SphereGeometry(0.135, 20, 16);
           const ballMat = new THREE.MeshStandardMaterial({ color: '#475569', metalness: 0.96, roughness: 0.12 });
           const ballCoords: Array<[number, number]> = [
             [-0.64, -1.18],
-            [-1.34, -0.72],
+            [-1.32, -0.80],
             [-0.14, -1.24],
             [0.58, -1.04],
             [0.78, -0.58],
-            [1.42, -0.22],
+            [1.40, -0.32],
             [-0.08, 0.08],
             [0.64, 0.42],
             [0.68, 1.04],
-            [1.40, 0.66],
+            [1.36, 0.74],
           ];
           for (const [bx, bz] of ballCoords) {
             const by = PLUSH_FLOOR_Y + 0.14;
@@ -4529,21 +4610,22 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
                 .setAngularDamping(0.5)
                 .setCanSleep(false)
             );
-            world.createCollider(
+            const bCol = world.createCollider(
               Rapier.ColliderDesc.ball(0.135)
                 .setMass(0.38)
                 .setFriction(0.4)
                 .setRestitution(0.15)
-                .setCollisionGroups(makeGroup(G_PRIZE, G_PRIZE | G_BAR | G_ARM | G_HEAD)),
+                .setCollisionGroups(magnetBallColGroup),
               bb
             );
             const bm = new THREE.Mesh(ballGeo, ballMat);
             bm.position.set(bx, by, bz);
             bm.castShadow = true;
             scene.add(bm);
-            magnetBalls.push({ body: bb, mesh: bm, mass: 0.38, home: [bx, by, bz] });
+            magnetBalls.push({ body: bb, mesh: bm, mass: 0.38, home: [bx, by, bz], collider: bCol, cleared: false });
             magnetBallAimMeshes.push(bm);
           }
+          syncMagnetBallsState(clearedMagnetBallsRef.current, true);
         }
 
         let pusherBody: RAPIER.RigidBody | null = null;
@@ -4991,6 +5073,12 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
               ent.mesh.quaternion.set(it.quaternion[0], it.quaternion[1], it.quaternion[2], it.quaternion[3]);
             }
           }
+          if (isSeesawMachine && phaseRef.current === 'idle') {
+            syncSeesawWeightsState(seesawUsedWeightsRef.current, (seesawUsedWeightsRef.current?.length ?? 0) === 0);
+          }
+          if (isMagnetMachine && phaseRef.current === 'idle') {
+            syncMagnetBallsState(clearedMagnetBallsRef.current, false);
+          }
         };
 
         const tmpThreePosA = new THREE.Vector3();
@@ -5103,11 +5191,13 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
           setArmTargets(CLAW_OPEN_ANGLE);
           if (isSeesawMachine) {
             seesawLaunchCooldown = 0;
-            resetSeesawState();
+            resetSeesawState(true);
           }
           if (isMagnetMachine) {
             magnetOverloadTimer = 0;
-            resetMagnetBallsIfLost();
+            magnetOverloadDropped = false;
+            setShowMagnetOverload(false);
+            syncMagnetBallsState(clearedMagnetBallsRef.current, false);
           }
         };
 
@@ -5125,6 +5215,11 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
         let upLimitTimer = 0;
         const startDescending = () => {
           clearFreeMove();
+          if (isMagnetMachine) {
+            magnetOverloadTimer = 0;
+            magnetOverloadDropped = false;
+            setShowMagnetOverload(false);
+          }
           sim.phaseTimer = 0;
           sim.descendStallTimer = 0;
           sim.lastHeadYForStall = headBody.translation().y;
@@ -5203,6 +5298,35 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
             };
           });
 
+          let seesawUsedWeights: number[] | undefined;
+          if (isSeesawMachine) {
+            for (let wi = 0; wi < seesawWeights.length; wi++) {
+              const w = seesawWeights[wi];
+              if (w.consumed) continue;
+              const wp = w.body.translation();
+              if (seesawDropHitWeights.has(wi) || isWeightInDropZone(wp)) {
+                w.consumed = true;
+              }
+            }
+            seesawUsedWeights = seesawWeights.map((w, i) => (w.consumed ? i : -1)).filter((i) => i >= 0);
+            resetSeesawState(false);
+          }
+
+          let clearedMagnetBalls: number[] | undefined;
+          if (isMagnetMachine) {
+            for (const b of magnetBalls) {
+              if (b.cleared) continue;
+              if (isBallInChute(b.body.translation())) {
+                b.cleared = true;
+              }
+            }
+            syncMagnetBallsState(
+              magnetBalls.map((b, i) => (b.cleared ? i : -1)).filter((i) => i >= 0),
+              false
+            );
+            clearedMagnetBalls = magnetBalls.map((b, i) => (b.cleared ? i : -1)).filter((i) => i >= 0);
+          }
+
           setCranePhase('idle');
           if (!sandboxModeRef.current) {
             fetch('/api/gacha/live', {
@@ -5215,6 +5339,8 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
             wonItemIds,
             updatedItems,
             actionSummary: wonItemIds.length > 0 ? `${wonItemIds.length}개 획득` : '위치 이동',
+            ...(seesawUsedWeights !== undefined ? { seesawUsedWeights } : {}),
+            ...(clearedMagnetBalls !== undefined ? { clearedMagnetBalls } : {}),
           });
         };
 
@@ -5505,6 +5631,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
                 let bestW: RAPIER.RigidBody | null = null;
                 let bestDist = 0.38;
                 for (const w of seesawWeights) {
+                  if (w.consumed) continue;
                   const wp = w.body.translation();
                   const hd = Math.hypot(hpGrab.x - wp.x, hpGrab.z - wp.z);
                   const vd = Math.abs((hpGrab.y - 0.36) - wp.y);
@@ -5769,7 +5896,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
               }
             }
 
-            if (sim.carryStopHoldTimer >= 0.22 || sim.phaseTimer >= 7.5) {
+            if (sim.carryStopHoldTimer >= (isSeesawMachine && hookedSeesawWeight && !seesawDropToLaunch ? 2.0 : 0.22) || sim.phaseTimer >= (isSeesawMachine && hookedSeesawWeight && !seesawDropToLaunch ? 11.5 : 7.5)) {
               sim.phaseTimer = 0;
               sim.releaseClearTimer = 0;
               seesawPlacingOnLaunch = false;
@@ -5889,7 +6016,18 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
                 // 집게가 쇳덩이 고리/박스를 물고 들어올려 운반하는 동안 안정적으로 중심 유지 (releasing 시 즉시 놓음)
                 if ((livePhase === 'lifting' || livePhase === 'carrying') && hookedSeesawWeight) {
                   const hpHook = headBody.translation();
-                  const hookTarget = { x: hpHook.x, y: hpHook.y - 0.40, z: hpHook.z };
+                  const settlingOverDrop = livePhase === 'carrying' && sim.carryAxisStage === 'done';
+                  if (settlingOverDrop) {
+                    const hv = headBody.linvel();
+                    headBody.setLinvel({ x: hv.x * 0.86, y: hv.y, z: hv.z * 0.86 }, true);
+                    const ha = headBody.angvel();
+                    headBody.setAngvel({ x: ha.x * 0.82, y: ha.y * 0.82, z: ha.z * 0.82 }, true);
+                  }
+                  const hookTarget = {
+                    x: settlingOverDrop ? SEESAW_DROP_X : hpHook.x,
+                    y: hpHook.y - 0.40,
+                    z: settlingOverDrop ? SEESAW_DROP_Z : hpHook.z,
+                  };
                   const wp = hookedSeesawWeight.translation();
                   const dx = hookTarget.x - wp.x;
                   const dy = hookTarget.y - wp.y;
@@ -5905,7 +6043,14 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
                     true
                   );
                   const wvNow = hookedSeesawWeight.linvel();
-                  hookedSeesawWeight.setLinvel({ x: wvNow.x * 0.80, y: wvNow.y * 0.80, z: wvNow.z * 0.80 }, true);
+                  hookedSeesawWeight.setLinvel(
+                    {
+                      x: wvNow.x * (settlingOverDrop ? 0.65 : 0.80),
+                      y: wvNow.y * 0.80,
+                      z: wvNow.z * (settlingOverDrop ? 0.65 : 0.80),
+                    },
+                    true
+                  );
                 } else if ((livePhase === 'lifting' || livePhase === 'carrying') && hookedSeesawPrize) {
                   const hpHook = headBody.translation();
                   const hookTarget = { x: hpHook.x, y: hpHook.y - 0.36, z: hpHook.z };
@@ -5931,7 +6076,9 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
                   hookedSeesawPrize = null;
                 }
                 if (seesawLaunchCooldown > 0) seesawLaunchCooldown = Math.max(0, seesawLaunchCooldown - fixedStep);
-                for (const w of seesawWeights) {
+                for (let wi = 0; wi < seesawWeights.length; wi++) {
+                  const w = seesawWeights[wi];
+                  if (w.consumed) continue;
                   const wp = w.body.translation();
                   const wv = w.body.linvel();
                   const hitLeftPlank =
@@ -5941,6 +6088,9 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
                     wp.y > PLUSH_FLOOR_Y + 0.18 &&
                     wp.y < PLUSH_FLOOR_Y + 0.85 &&
                     wv.y < -1.1;
+                  if (hitLeftPlank) {
+                    seesawDropHitWeights.add(wi);
+                  }
                   if (hitLeftPlank && seesawLaunchCooldown <= 0) {
                     seesawLaunchCooldown = 1.0;
                     const lever = Math.max(0.55, Math.min(1.25, (SEESAW_PIVOT_X - wp.x) / 0.66));
@@ -5976,36 +6126,55 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
                 }
               }
               if (isMagnetMachine) {
-                const magActive = curPhase === 'closing' || curPhase === 'lifting' || curPhase === 'carrying';
+                const livePhase = phaseRef.current;
+                const magActive = livePhase === 'closing' || livePhase === 'lifting' || livePhase === 'carrying';
                 const hpMag = headBody.translation();
                 const mp = { x: hpMag.x, y: hpMag.y - 0.34, z: hpMag.z };
                 if (magActive) {
-                  let attachedMass = 0;
+                  const attachedBodies: RAPIER.RigidBody[] = [];
                   for (const ent of prizeEntities.values()) {
                     if (sim.wonSet.has(ent.data.id)) continue;
                     const p = ent.body.translation();
                     const d = Math.hypot(mp.x - p.x, mp.y - p.y, mp.z - p.z);
-                    if (d < 0.42) attachedMass += ent.body.mass();
+                    if (d < 0.44) attachedBodies.push(ent.body);
                   }
                   for (const b of magnetBalls) {
+                    if (b.cleared) continue;
                     const p = b.body.translation();
                     const d = Math.hypot(mp.x - p.x, mp.y - p.y, mp.z - p.z);
-                    if (d < 0.42) attachedMass += b.mass;
+                    if (d < 0.44) attachedBodies.push(b.body);
                   }
-                  if (attachedMass > 1.38) magnetOverloadTimer = 0.55;
-                  if (magnetOverloadTimer > 0) magnetOverloadTimer = Math.max(0, magnetOverloadTimer - fixedStep);
-                  const overloaded = magnetOverloadTimer > 0;
-                  const forceMul = overloaded ? 0.05 : 1.0;
 
-                  const pullBody = (body: RAPIER.RigidBody, mass: number) => {
+                  // 오리히메 단독(1개) 또는 검은 쇠구슬 단독(1개)만 자력 유지 · 2개 이상 함께 붙으면 도중 과부하 낙하
+                  if (!magnetOverloadDropped && (livePhase === 'lifting' || livePhase === 'carrying') && attachedBodies.length >= 2) {
+                    magnetOverloadTimer = 0.65;
+                    const liftHeight = sim.targetHeadY - effectiveDropY;
+                    if (liftHeight >= 0.50 || livePhase === 'carrying') {
+                      magnetOverloadDropped = true;
+                      magnetOverloadTimer = 1.6;
+                      for (const body of attachedBodies) {
+                        body.wakeUp();
+                        body.applyImpulse({ x: (Math.random() - 0.5) * 0.25, y: -0.35, z: (Math.random() - 0.5) * 0.25 }, true);
+                      }
+                      playTone(210, 0.18, 'sawtooth', 0.08);
+                      triggerMagnetOverload();
+                    }
+                  }
+                  if (magnetOverloadTimer > 0) magnetOverloadTimer = Math.max(0, magnetOverloadTimer - fixedStep);
+                  const forceMul = magnetOverloadDropped ? 0 : magnetOverloadTimer > 0 ? 0.78 : 1.0;
+
+                  const pullBody = (body: RAPIER.RigidBody, mass: number, maxRange: number, maxHoriz?: number) => {
+                    if (forceMul <= 0) return;
                     const p = body.translation();
                     const targetY = mp.y - 0.12;
                     const dx = mp.x - p.x;
                     const dy = targetY - p.y;
                     const dz = mp.z - p.z;
+                    const horiz = Math.hypot(dx, dz);
+                    if (maxHoriz !== undefined && horiz > maxHoriz) return;
                     const dist = Math.hypot(dx, dy, dz);
-                    if (dist < 0.78 && dist > 0.001) {
-                      const pull = (1 - dist / 0.78) * 46 * mass * forceMul;
+                    if (dist < maxRange && dist > 0.001) {
+                      const pull = (1 - dist / maxRange) * 44 * mass * forceMul;
                       body.wakeUp();
                       body.applyImpulse(
                         {
@@ -6015,7 +6184,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
                         },
                         true
                       );
-                      if (dist < 0.28 && !overloaded) {
+                      if (dist < 0.28 && magnetOverloadTimer <= 0) {
                         const v = body.linvel();
                         body.setLinvel({ x: v.x * 0.76, y: v.y * 0.76, z: v.z * 0.76 }, true);
                         const av = body.angvel();
@@ -6024,10 +6193,10 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
                     }
                   };
                   for (const ent of prizeEntities.values()) {
-                    if (!sim.wonSet.has(ent.data.id)) pullBody(ent.body, ent.body.mass());
+                    if (!sim.wonSet.has(ent.data.id)) pullBody(ent.body, ent.body.mass(), 0.52, 0.34);
                   }
                   for (const b of magnetBalls) {
-                    pullBody(b.body, b.mass);
+                    if (!b.cleared) pullBody(b.body, b.mass, 0.46, 0.46);
                   }
                 }
               }
@@ -7787,6 +7956,14 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
           </div>
         )}
 
+        {showMagnetOverload && (
+          <div className="absolute inset-0 z-30 flex items-center justify-center pointer-events-none">
+            <div className="px-5 py-2.5 rounded-2xl bg-gradient-to-r from-rose-600 via-red-500 to-orange-500 border-2 border-amber-200 text-white font-black text-base sm:text-xl tracking-tight shadow-[0_0_35px_rgba(239,68,68,0.9)] animate-bounce text-center">
+              ⚡ 자석 힘 부족! (쇠구슬을 먼저 투입구로 치우세요!)
+            </div>
+          </div>
+        )}
+
         {showBalanceCatch && (
           <div className="absolute inset-0 z-30 flex items-center justify-center pointer-events-none">
             <div className="px-6 py-3 rounded-2xl bg-gradient-to-r from-cyan-500 via-emerald-500 to-teal-500 border-2 border-cyan-100 text-white font-black text-xl sm:text-3xl tracking-tight shadow-[0_0_40px_rgba(16,185,129,0.85)] animate-bounce">
@@ -8312,8 +8489,14 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
           <div className="space-y-2">
           {isSeesawSlot(machineIndex) && (
             <div className="px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-400/35 text-[11px] leading-snug text-amber-100 text-center md:text-left">
-              <div>⚖️ <strong className="text-amber-300">시소 공략 ①</strong> 뒤쪽 선반의 쇳덩이를 집으면 시소 왼쪽(DROP)에 떨어져 오른쪽(LAUNCH) 아스카 박스가 WIN으로 발사됩니다!</div>
+              <div>⚖️ <strong className="text-amber-300">시소 공략 ①</strong> 뒤 선반의 자석 추를 집으면 DROP 위에서 2초 정지 후 낙하해 LAUNCH 박스를 날립니다! (DROP 적중 시 추 소진 · 빗나가면 원위치 · 정기 리필)</div>
               <div>🚀 <strong className="text-amber-300">시소 공략 ②</strong> 바닥의 박스를 들어 올릴 때 <strong>가챠/Space</strong>를 한 번 더 누르면 LAUNCH 위로 옮겨 다음 판에 발사할 수 있어요!</div>
+            </div>
+          )}
+          {isMagnetSlot(machineIndex) && (
+            <div className="px-3 py-1.5 rounded-xl bg-orange-500/10 border border-orange-400/35 text-[11px] leading-snug text-orange-100 text-center md:text-left">
+              <div>🧲 <strong className="text-orange-300">자석 공략 ①</strong> 전자석 힘이 약해 오리히메와 검은 쇠구슬을 같이 잡으면 도중에 떨어집니다!</div>
+              <div>🧹 <strong className="text-orange-300">자석 공략 ②</strong> 먼저 검은 쇠구슬을 하나씩 투입구로 옮겨 주변을 치운 뒤, 오리히메만 단독으로 집어 획득하세요!</div>
             </div>
           )}
           <div className="flex flex-col md:flex-row items-center justify-between gap-3">
