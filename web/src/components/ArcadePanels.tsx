@@ -1119,7 +1119,7 @@ function TradePanel({ ctx }: { ctx: ArcadeApiCtx }) {
   return (
     <div>
       <div className="text-xs text-slate-400 mb-3">
-        가상 모의투자. 시세는 <b className="text-slate-200">5분마다</b> 갱신되고 그 가격으로 바로 체결돼요. 매주 월요일 00:00에 {d?.seedAi ? fmt(d.seedAi) : '500,000'} AI로 시작해서 <b className="text-slate-200">일요일 24시(월요일 00:00)</b> 평가액으로 순위를 매겨요. (AL은 환전 또는 SOL 교환으로 충당)
+        가상 모의투자. 시세는 <b className="text-slate-200">5분마다</b> 갱신되고 그 가격으로 바로 체결돼요. 12/14(월) 00:00에 <b className="text-slate-200">500,000 AI (0 AL)</b>로 초기화되어 시작하며, 이후부터는 현금과 보유 포지션이 매주 이어집니다. (매주 일요일 24시 주간 수익률 정산)
         그 주에 1번 이상 거래한 사람 중 <b className="text-amber-200">1·2·3위에게 가챠권 10·5·3장</b>. 수수료 0.05%, 같은 종목은 30초에 1번.
         <b className="text-fuchsia-200"> 숏(공매도)</b>은 가격이 내려가면 이익, 올라가면 손해예요 (최대 손실 = 넣은 금액).
         <div className="mt-1.5 text-sm font-black text-cyan-200">AI(원화), AL(달러화) 개념을 도입했습니다.</div>
