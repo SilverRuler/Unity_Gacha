@@ -1116,7 +1116,7 @@ function TradePanel({ ctx }: { ctx: ArcadeApiCtx }) {
   return (
     <div>
       <div className="text-xs text-slate-400 mb-3">
-        가상 모의투자. 시세는 <b className="text-slate-200">5분마다</b> 갱신되고 그 가격으로 바로 체결돼요. 매주 월요일 1,000만 AI + 50,000,000 AL로 시작해서 <b className="text-slate-200">일요일 24시</b> 평가액으로 순위를 매겨요.
+        가상 모의투자. 시세는 <b className="text-slate-200">5분마다</b> 갱신되고 그 가격으로 바로 체결돼요. 매주 월요일 00:00에 1,000만 AI + {d?.seedAl ? fmt(d.seedAl) : '500,000'} AL로 시작해서 <b className="text-slate-200">일요일 24시(월요일 00:00)</b> 평가액으로 순위를 매겨요.
         그 주에 1번 이상 거래한 사람 중 <b className="text-amber-200">1·2·3위에게 가챠권 10·5·3장</b>. 수수료 0.05%, 같은 종목은 30초에 1번.
         <b className="text-fuchsia-200"> 숏(공매도)</b>은 가격이 내려가면 이익, 올라가면 손해예요 (최대 손실 = 넣은 금액).
         <div className="mt-1.5 text-sm font-black text-cyan-200">AI(원화), AL(달러화) 개념을 도입했습니다.</div>
@@ -1195,9 +1195,11 @@ function TradePanel({ ctx }: { ctx: ArcadeApiCtx }) {
       )}
       {ctx.member && pf && (
         <div className="rounded-xl border border-cyan-500/30 bg-slate-950/60 p-3 mb-3">
-          <div className="flex items-center justify-between text-xs font-black text-cyan-200 mb-2">
-            <span>💱 환전 (AI ↔ AL)</span>
-            <span className="text-[11px] font-normal text-slate-400">1 AL = {fmt(fxRate, 2)} AI</span>
+          <div className="flex items-center justify-between gap-2 flex-wrap text-xs font-black text-cyan-200 mb-2">
+            <span>💱 환전 (AI 원화 ↔ AL 달러)</span>
+            <span className="px-2 py-0.5 rounded-lg bg-cyan-500/15 border border-cyan-400/40 text-[11px] font-bold text-cyan-100">
+              실시간 원/달러 환율: 1 AL($1) = {fmt(fxRate, 2)} AI(원)
+            </span>
           </div>
           <div className="flex gap-1 mb-2">
             {[
