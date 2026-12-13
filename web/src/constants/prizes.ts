@@ -147,6 +147,10 @@ export const MACHINE_PROFILES: readonly MachineProfile[] = [
   // #18 보아 핸콕 · #19 알베도 — 12-07 줄 끊기: 매달린 대형 인형 1개의 줄을 천장 칼날 바로 끊기
   { redBarHalfZ: 0.455, outerBarHalfZ: 1.02, outerBarY: 1.06, headScale: 1.0, armLengthScale: 1.0, armSizeScale: 1.0, closeTorque: 5.0, liftTorque: 5.0, clawTipFriction: 1.0, cut: { ax: 0.6, az: 0.95, zf: 0.61, period: 4.0, rz: -0.2, barSec: 1.9, perfect: 0.07, good: 0.2, cuts: 1 } }, // 핸콕: 좌우로만
   { redBarHalfZ: 0.455, outerBarHalfZ: 1.02, outerBarY: 1.06, headScale: 1.0, armLengthScale: 1.0, armSizeScale: 1.0, closeTorque: 5.0, liftTorque: 5.0, clawTipFriction: 1.0, cut: { ax: 0.55, az: 0.9, zf: 1.37, period: 5.2, rz: -0.25, barSec: 1.7, perfect: 0.065, good: 0.19, cuts: 1 } }, // 알베도: 타원(앞뒤로도)
+  // #20 텐조인 아스카(시소) — 쇳덩이 들어올려 시소 지렛대 타격
+  { redBarHalfZ: 0.455, outerBarHalfZ: 1.02, outerBarY: 1.06, headScale: 1.0, armLengthScale: 1.0, armSizeScale: 1.0, closeTorque: 6.2, liftTorque: 6.2, clawTipFriction: 1.05 },
+  // #21 이노우에 오리히메(자석) — 전자석 자력 흡착 크레인
+  { redBarHalfZ: 0.455, outerBarHalfZ: 1.02, outerBarY: 1.06, headScale: 1.0, armLengthScale: 1.0, armSizeScale: 1.0, closeTorque: 5.0, liftTorque: 5.0, clawTipFriction: 0.92 },
 ] as const;
 
 export function getMachineProfile(machineIndex: number): MachineProfile {
