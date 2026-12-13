@@ -238,6 +238,13 @@ export default function App() {
 
   const [isLeaderboardOpen, setIsLeaderboardOpen] = useState<boolean>(false);
   const [isUfoNoticeOpen, setIsUfoNoticeOpen] = useState<boolean>(false);
+  const [noticeExpanded, setNoticeExpanded] = useState<Record<'261213' | '261210' | '261203', boolean>>({
+    '261213': true,
+    '261210': false,
+    '261203': false,
+  });
+  const toggleNoticeCard = (k: '261213' | '261210' | '261203') =>
+    setNoticeExpanded((prev) => ({ ...prev, [k]: !prev[k] }));
   const [isWalletOpen, setIsWalletOpen] = useState<boolean>(false);
   const [gachaSeason, setGachaSeason] = useState<{ season: number; startAt: number; prevSeasonWinStats: MemberWinStats[] } | null>(null);
   const [isPrizeInfoOpen, setIsPrizeInfoOpen] = useState<boolean>(false);
@@ -3312,60 +3319,104 @@ ${what} 할까요?${lockMember ? `
                   전 가챠판 상품이 처음 배치로 재정렬되고 빈 자리가 채워집니다. (메달 푸셔 캡슐도 같은 시간에 리필 · 리필 직전 몇 초 동안은 가챠 시작이 잠시 막힙니다)
                 </p>
               </div>
+              <div className="bg-slate-950/90 rounded-2xl border border-cyan-400/60 overflow-hidden shadow-[0_0_24px_rgba(34,211,238,0.14)]">
+                <button
+                  type="button"
+                  onClick={() => toggleNoticeCard('261213')}
+                  className="w-full px-4 py-3.5 flex items-center justify-between gap-2 border-b border-slate-800/80 hover:bg-slate-900/60 transition-colors cursor-pointer text-left"
+                >
+                  <div className="flex items-center gap-2 min-w-0 overflow-x-auto no-scrollbar touch-pan-x">
+                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-cyan-400/20 text-cyan-200 border border-cyan-400/50 shrink-0">📌 261213 공지</span>
+                    <span className="text-xs sm:text-sm font-bold text-white whitespace-nowrap shrink-0 pr-1">모의투자·인형뽑기·마작 업데이트</span>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="text-[11px] text-slate-400 font-mono hidden sm:inline">2026-12-13</span>
+                    {noticeExpanded['261213'] ? <ChevronUp className="w-4 h-4 text-slate-400" /> : <ChevronDown className="w-4 h-4 text-slate-400" />}
+                  </div>
+                </button>
+                {noticeExpanded['261213'] && (
+                  <div className="px-4 pb-4 pt-3 space-y-2 text-slate-200 leading-relaxed font-medium text-xs">
+                    <p>• 명예의 전당 <strong className="text-slate-300">리워드 신청 버튼</strong>이 임시 비활성화(리워드 준비중입니다)되었습니다.</p>
+                    <p>• <strong className="text-cyan-300">모의투자 개편</strong>: 단위 PT → AI(원화) 변경 및 <strong className="text-cyan-200">AL(달러화, 기본 50,000,000 AL 지급)</strong> 도입, <strong className="text-white">AI ↔ AL 환전</strong> 기능 추가</p>
+                    <p>• <strong className="text-emerald-300">모의투자 신규 5종목</strong> 추가: SOXL, TQQQ, ANT, CRWV, AAPL (달러 단위 매매)</p>
+                    <p>• 모든 <strong className="text-amber-300">3D 인형뽑기 상품투입구(ㄱ자)</strong> 가로·세로를 10%씩 확대했습니다.</p>
+                    <p>• <strong className="text-violet-300">연속가챠</strong> 2회차 이후 크레인을 움직이기 전까지 <strong className="text-white">항공뷰·우측뷰</strong> 전환이 가능합니다.</p>
+                    <p>• 미니게임에 <strong className="text-emerald-300">마작(1:1 컴퓨터)</strong>이 신규 추가되었습니다.</p>
+                  </div>
+                )}
+              </div>
               <div className="bg-slate-950/90 rounded-2xl border border-emerald-400/50 overflow-hidden shadow-[0_0_24px_rgba(16,185,129,0.12)]">
-                <div className="px-4 py-3.5 flex items-center justify-between gap-2 border-b border-slate-800/80">
+                <button
+                  type="button"
+                  onClick={() => toggleNoticeCard('261210')}
+                  className="w-full px-4 py-3.5 flex items-center justify-between gap-2 border-b border-slate-800/80 hover:bg-slate-900/60 transition-colors cursor-pointer text-left"
+                >
                   <div className="flex items-center gap-2 min-w-0 overflow-x-auto no-scrollbar touch-pan-x">
                     <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-400/20 text-emerald-200 border border-emerald-400/50 shrink-0">📌 261210 공지</span>
                     <span className="text-xs sm:text-sm font-bold text-white whitespace-nowrap shrink-0 pr-1">로비·미니게임 업데이트 안내</span>
                   </div>
-                  <span className="text-[11px] text-slate-400 font-mono hidden sm:inline shrink-0">2026-12-10</span>
-                </div>
-                <div className="px-4 pb-4 pt-3 space-y-2 text-slate-200 leading-relaxed font-medium text-xs">
-                  <p>• <strong className="text-amber-300">맞고 폭탄</strong> 도입(3장+바닥 1장 → 4장 쓸이·피 1장 뺏기·×2·폭탄 패스권 +2) 및 맞고·섯다 <strong className="text-white">실제 화투 이미지</strong> 적용</p>
-                  <p>• <strong className="text-white">맞고·섯다 다이</strong> 시 일일 플레이 횟수 차감 제외 (전체 횟수 제한 게임 관리자 초기화 추가)</p>
-                  <p>• <strong className="text-pink-300">대형인형(란기쿠·레제 수영복)</strong> 당첨 시 품절 처리 (정기 리필 10:30·14:00·23:00 및 관리자 리필)</p>
-                  <p>• <strong className="text-cyan-300">리플레이</strong> 게임별 필터 탭 추가 (기본: 전체)</p>
-                  <p>• 로비 <strong className="text-emerald-300">선물 상자</strong> 사각지대 드랍 좌표 개선 및 관리자 재위치 기능 추가</p>
-                </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="text-[11px] text-slate-400 font-mono hidden sm:inline">2026-12-10</span>
+                    {noticeExpanded['261210'] ? <ChevronUp className="w-4 h-4 text-slate-400" /> : <ChevronDown className="w-4 h-4 text-slate-400" />}
+                  </div>
+                </button>
+                {noticeExpanded['261210'] && (
+                  <div className="px-4 pb-4 pt-3 space-y-2 text-slate-200 leading-relaxed font-medium text-xs">
+                    <p>• <strong className="text-amber-300">맞고 폭탄</strong> 도입(3장+바닥 1장 → 4장 쓸이·피 1장 뺏기·×2·폭탄 패스권 +2) 및 맞고·섯다 <strong className="text-white">실제 화투 이미지</strong> 적용</p>
+                    <p>• <strong className="text-white">맞고·섯다 다이</strong> 시 일일 플레이 횟수 차감 제외 (전체 횟수 제한 게임 관리자 초기화 추가)</p>
+                    <p>• <strong className="text-pink-300">대형인형(란기쿠·레제 수영복)</strong> 당첨 시 품절 처리 (정기 리필 10:30·14:00·23:00 및 관리자 리필)</p>
+                    <p>• <strong className="text-cyan-300">리플레이</strong> 게임별 필터 탭 추가 (기본: 전체)</p>
+                    <p>• 로비 <strong className="text-emerald-300">선물 상자</strong> 사각지대 드랍 좌표 개선 및 관리자 재위치 기능 추가</p>
+                  </div>
+                )}
               </div>
               <div className="bg-slate-950/90 rounded-2xl border border-yellow-400/60 overflow-hidden shadow-[0_0_24px_rgba(250,204,21,0.12)]">
-                <div className="px-4 py-3.5 flex items-center justify-between gap-2 border-b border-slate-800/80">
+                <button
+                  type="button"
+                  onClick={() => toggleNoticeCard('261203')}
+                  className="w-full px-4 py-3.5 flex items-center justify-between gap-2 border-b border-slate-800/80 hover:bg-slate-900/60 transition-colors cursor-pointer text-left"
+                >
                   <div className="flex items-center gap-2 min-w-0 overflow-x-auto no-scrollbar touch-pan-x">
                     <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-yellow-400/20 text-yellow-200 border border-yellow-400/50 shrink-0">📌 261203 공지</span>
                     <span className="text-xs sm:text-sm font-bold text-white whitespace-nowrap shrink-0 pr-1">가챠 강제 시즌2 진행 안내</span>
                   </div>
-                  <span className="text-[11px] text-slate-400 font-mono hidden sm:inline shrink-0">2026-12-03</span>
-                </div>
-                <div className="px-4 pb-4 pt-3 space-y-2.5 text-slate-200 leading-relaxed font-medium">
-                  <p className="flex items-start gap-2">
-                    <Megaphone className="w-4 h-4 text-yellow-300 shrink-0 mt-0.5" />
-                    <span>운영 미스(리워드 정책)로 인한 <strong className="text-yellow-200">강제 시즌2</strong>를 진행합니다.</span>
-                  </p>
-                  <p className="flex items-start gap-2">
-                    <Sparkles className="w-4 h-4 text-violet-300 shrink-0 mt-0.5" />
-                    <span>가챠의 재미 특성상 실제 리워드가 없으면 안된다는 것이 운영자의 생각.</span>
-                  </p>
-                  <p className="flex items-start gap-2">
-                    <Clock className="w-4 h-4 text-cyan-300 shrink-0 mt-0.5" />
-                    <span>모든 지급은 <strong className="text-white">'선착순'</strong>으로 이루어 지며, 어떠한 꼼수, 얌시, 버그 모두 혼용 사용 가능.</span>
-                  </p>
-                  <p className="flex items-start gap-2">
-                    <Coins className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
-                    <span>모든 SOL 리워드는 시즌1의 <strong className="text-amber-300">1/10</strong>로 축소합니다.</span>
-                  </p>
-                  <p className="flex items-start gap-2">
-                    <Info className="w-4 h-4 text-rose-300 shrink-0 mt-0.5" />
-                    <span>가챠 지갑이 오링 나면 새로 잔고 채울 때까지 <strong className="text-rose-300">무기한 무보상 SOL 정책</strong>으로 전환하며 지갑 채워지면 시즌3으로 전환합니다.</span>
-                  </p>
-                  <p className="flex items-start gap-2">
-                    <Trophy className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-                    <span>가챠 시즌1의 상위 1,2,3 등에게 가챠권 <strong className="text-amber-300">30, 20, 10</strong>을 지급했습니다.</span>
-                  </p>
-                  <p className="flex items-start gap-2">
-                    <Gift className="w-4 h-4 text-emerald-300 shrink-0 mt-0.5" />
-                    <span><span className="block">버그바운티 : <strong className="text-emerald-300">+5 가챠권</strong></span><span className="block">적당하고 합당한 건의 및 요청 : <strong className="text-emerald-300">+3 가챠권</strong></span></span>
-                  </p>
-                </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="text-[11px] text-slate-400 font-mono hidden sm:inline">2026-12-03</span>
+                    {noticeExpanded['261203'] ? <ChevronUp className="w-4 h-4 text-slate-400" /> : <ChevronDown className="w-4 h-4 text-slate-400" />}
+                  </div>
+                </button>
+                {noticeExpanded['261203'] && (
+                  <div className="px-4 pb-4 pt-3 space-y-2.5 text-slate-200 leading-relaxed font-medium">
+                    <p className="flex items-start gap-2">
+                      <Megaphone className="w-4 h-4 text-yellow-300 shrink-0 mt-0.5" />
+                      <span>운영 미스(리워드 정책)로 인한 <strong className="text-yellow-200">강제 시즌2</strong>를 진행합니다.</span>
+                    </p>
+                    <p className="flex items-start gap-2">
+                      <Sparkles className="w-4 h-4 text-violet-300 shrink-0 mt-0.5" />
+                      <span>가챠의 재미 특성상 실제 리워드가 없으면 안된다는 것이 운영자의 생각.</span>
+                    </p>
+                    <p className="flex items-start gap-2">
+                      <Clock className="w-4 h-4 text-cyan-300 shrink-0 mt-0.5" />
+                      <span>모든 지급은 <strong className="text-white">'선착순'</strong>으로 이루어 지며, 어떠한 꼼수, 얌시, 버그 모두 혼용 사용 가능.</span>
+                    </p>
+                    <p className="flex items-start gap-2">
+                      <Coins className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+                      <span>모든 SOL 리워드는 시즌1의 <strong className="text-amber-300">1/10</strong>로 축소합니다.</span>
+                    </p>
+                    <p className="flex items-start gap-2">
+                      <Info className="w-4 h-4 text-rose-300 shrink-0 mt-0.5" />
+                      <span>가챠 지갑이 오링 나면 새로 잔고 채울 때까지 <strong className="text-rose-300">무기한 무보상 SOL 정책</strong>으로 전환하며 지갑 채워지면 시즌3으로 전환합니다.</span>
+                    </p>
+                    <p className="flex items-start gap-2">
+                      <Trophy className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                      <span>가챠 시즌1의 상위 1,2,3 등에게 가챠권 <strong className="text-amber-300">30, 20, 10</strong>을 지급했습니다.</span>
+                    </p>
+                    <p className="flex items-start gap-2">
+                      <Gift className="w-4 h-4 text-emerald-300 shrink-0 mt-0.5" />
+                      <span><span className="block">버그바운티 : <strong className="text-emerald-300">+5 가챠권</strong></span><span className="block">적당하고 합당한 건의 및 요청 : <strong className="text-emerald-300">+3 가챠권</strong></span></span>
+                    </p>
+                  </div>
+                )}
               </div>
               <div className="pt-1 flex justify-end">
                 <button type="button" onClick={() => setIsUfoNoticeOpen(false)} className="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs sm:text-sm font-bold cursor-pointer transition-colors">
