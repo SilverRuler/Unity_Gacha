@@ -179,6 +179,7 @@ public partial class CraneGame
         BuildCapsulePoolVisual(vis, isMiss, ringHex, rarity, imgUrl);
 
         var p = new Prize { id = id, kind = Kind.Capsule, slot = 14, rb = rb, dims = Vector3.one * (CP_BALL_R * 2f) };
+        prizes[id] = p;
         if (!isMiss && (rarity == "gold" || rarity == "rainbow"))
             AttachRareGlow(p, rarity);
         return p;
