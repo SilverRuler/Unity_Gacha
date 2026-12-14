@@ -553,20 +553,23 @@ public partial class CraneGame : MonoBehaviour
         Vector3 pos, look;
         if (IsCapsule)
         {
+            float halfTanV = Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad);
+            float fitHorizZ = 0.80f + 0.96f / Mathf.Max(0.25f, halfTanV * aspect);
+            float frontZ = Mathf.Max(4.50f, fitHorizZ);
             if (camView == "top")
             {
-                pos = R(0, 3.65f * Mathf.Max(1f, scale * 0.85f), 1.15f);
-                look = R(0, 1.55f, 0f);
+                pos = R(0, 4.10f * Mathf.Max(1f, scale * 0.72f), 1.45f);
+                look = R(0, 1.45f, 0f);
             }
             else if (camView == "right")
             {
-                pos = R(2.90f * Mathf.Max(1f, scale * 0.85f), 1.58f, 0.25f);
-                look = R(0, 1.42f, 0f);
+                pos = R(Mathf.Max(3.60f, fitHorizZ), 1.45f, 0.35f);
+                look = R(0, 1.32f, 0f);
             }
             else
             {
-                pos = R(0, 1.58f, 3.25f * scale);
-                look = R(0, 1.38f, 0f);
+                pos = R(0, 1.36f, frontZ);
+                look = R(0, 1.26f, 0f);
             }
             ApplyCameraFeel(pos, Quaternion.LookRotation(look - pos), fov, snap);
             return;

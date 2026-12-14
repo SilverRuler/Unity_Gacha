@@ -62,6 +62,11 @@ public partial class CraneGame
         topGlow.type = LightType.Point; topGlow.range = 4.5f; topGlow.intensity = 1.7f; topGlow.color = Hex("#e0f2fe");
         topGlow.transform.position = R(0, 1.95f, 0.10f);
 
+        var trayGlow = new GameObject("Tray Light").AddComponent<Light>();
+        trayGlow.transform.SetParent(stageRoot, false);
+        trayGlow.type = LightType.Point; trayGlow.range = 2.6f; trayGlow.intensity = 1.6f; trayGlow.color = Hex("#fde68a");
+        trayGlow.transform.position = R(0, 0.42f, 1.05f);
+
         // 바닥 & 배경 (어두운 아케이드 존)
         V(stageVis, MeshGen.BoxSingle(6f, 0.1f, 6f), Std("#0f172a", 0.2f, 0.75f), new Vector3(0, -0.05f, 0), name: "Floor");
         V(stageVis, MeshGen.BoxSingle(5.6f, 3.8f, 0.12f), Std("#1e1b4b", 0.2f, 0.7f), new Vector3(0, 1.85f, -1.65f), name: "Back Wall");
