@@ -29,6 +29,9 @@ import {
 import { GachaBoxItem, GachaRarity } from '@/types/gacha';
 import { GachaWinRecord } from '@/types/gacha';
 import {
+  CAPSULE_POOL_PRIZES,
+  getCapsulePoolInfo,
+  getCapsulePoolStats,
   GACHA_PHYSICS,
   GachaMachineCategory,
   getBoxDimensions,
@@ -85,7 +88,7 @@ import { DartsRules, DartsStage, type DartHit } from '@/components/DartsStage';
 import { LobbyBackButton } from '@/components/LobbyBackButton';
 import { CheerLayer } from '@/components/CheerLayer';
 import { GACHA2_MODE, isUnityMachine, startUnityCraneEngine } from '@/unity/unityCraneEngine';
-import { CapsuleMachine, JankenCabinet, ROULETTE_SPIN_MS, RouletteCabinet, SlotCabinet } from './ArcadeMinigames';
+import { JankenCabinet, ROULETTE_SPIN_MS, RouletteCabinet, SlotCabinet } from './ArcadeMinigames';
 
 type CameraView = 'front' | 'top' | 'right';
 
@@ -222,7 +225,7 @@ interface RapierUfoMachine3DProps {
   pachinkoDailyLaunchFromServer?: { used: number; limit: number } | null;
 }
 
-const CAPSULE_WIN_RATES: Record<number, number> = { 1: 10, 2: 25, 3: 40 };
+const CAPSULE_WEIGHTS: Record<number, number> = { 1: 1, 2: 2.5, 3: 4 };
 interface CapsuleVisual {
   key: string;
   label: string;
@@ -230,11 +233,12 @@ interface CapsuleVisual {
   ring: string;
 }
 
-const CAPSULE_PRIZES: CapsuleVisual[] = [
-  { key: 'zerotwo', label: '제로투', img: '/assets/capsule_zerotwo.png', ring: '#fb7185' },
-  { key: 'nami', label: '나미', img: '/assets/capsule_nami.png', ring: '#f59e0b' },
-  { key: 'yor', label: '요르 포져', img: '/assets/capsule_yor.png', ring: '#60a5fa' },
-];
+const CAPSULE_PRIZES: CapsuleVisual[] = CAPSULE_POOL_PRIZES.map((p) => ({
+  key: p.key,
+  label: p.name,
+  img: p.imgSrc,
+  ring: p.ring,
+}));
 
 const MISS_CAPSULE: CapsuleVisual = { key: 'miss', label: '꽝', ring: '#64748b' };
 
@@ -1337,10 +1341,9 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
   const [capsuleTicketsUsed, setCapsuleTicketsUsed] = useState<1 | 2 | 3>(1);
   const [capsuleSpinning, setCapsuleSpinning] = useState(false);
   const [capsuleReadyToPull, setCapsuleReadyToPull] = useState(false);
-  const [capsuleResult, setCapsuleResult] = useState<{ won: boolean; capsule: CapsuleVisual; rewardAmount: number } | null>(null);
+  const [capsuleResult, setCapsuleResult] = useState<{ won: boolean; capsule: CapsuleVisual; rewardAmount: number; rarity?: string | null } | null>(null);
   const [capsuleError, setCapsuleError] = useState('');
-  const [capsuleTravel, setCapsuleTravel] = useState<{ capsule: CapsuleVisual; phase: 'start' | 'end'; startLeft: string; startTop: string } | null>(null);
-  const [capsuleSelectedDotIndex, setCapsuleSelectedDotIndex] = useState<number | null>(null);
+  const capsuleStats = isCapsuleSlot(machineIndex) ? getCapsulePoolStats(items) : null;
 
   // 🎬 미니게임 리플레이 (12-05): 서버에 저장된 결과로 같은 화면·같은 연출을 다시 재생 (입력은 막음)
   const [miniReplay, setMiniReplay] = useState<{ game: string; member: string; boxLabel: string; createdAt: number; done: boolean } | null>(null);
@@ -1354,16 +1357,20 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
   const medalReplayDoneRef = useRef<(() => void) | null>(null);
   const handleCapsuleStart = useCallback(() => {
     if (miniReplayRef.current) return; // 🎬 리플레이 재생 중
+    if (!sandboxMode && capsuleStats && capsuleStats.prizeCount <= 0) {
+      setCapsuleError('당첨 상품이 모두 소진되었습니다! 리필을 기다려 주세요.');
+      return;
+    }
     setCapsuleError('');
     setCapsuleResult(null);
     setCapsuleReadyToPull(true);
-  }, []);
+  }, [sandboxMode, capsuleStats]);
 
   const handleCapsulePull = useCallback(async () => {
     if (!capsuleReadyToPull || capsuleSpinning) return;
     if (miniReplayRef.current) return; // 🎬 리플레이 재생 중
 
-    if (!selectedMember || selectedMemberTickets < capsuleTicketsUsed) return;
+    if (!sandboxMode && (!selectedMember || selectedMemberTickets < capsuleTicketsUsed)) return;
     setCapsuleError('');
     setCapsuleSpinning(true);
     if (soundEnabledRef.current) {
@@ -1381,15 +1388,33 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
     try {
       let won: boolean;
       let capsuleKey: string;
+      let pickedId = '';
+      let rarity: string | null = null;
+      let rewardAmount = scaleGachaSol(0.005);
       let winRecord: GachaWinRecord | null = null;
       let ticketsByMember: Record<string, any> = {};
 
       if (sandboxMode) {
-        // 연습실: 실제 DB/가챠권에 영향 없이 동일한 확률만 재현
-        await new Promise((r) => setTimeout(r, 1600));
-        const winRate = CAPSULE_WIN_RATES[capsuleTicketsUsed] ?? CAPSULE_WIN_RATES[1];
-        won = Math.random() * 100 < winRate;
-        capsuleKey = won ? CAPSULE_PRIZES[Math.floor(Math.random() * CAPSULE_PRIZES.length)].key : 'miss';
+        const w = CAPSULE_WEIGHTS[capsuleTicketsUsed] ?? 1;
+        const pool = itemsRef.current.length > 0 ? itemsRef.current : [];
+        if (pool.length > 0) {
+          const totalW = pool.reduce((acc, it) => acc + (getCapsulePoolInfo(it).isMiss ? 1 : w), 0);
+          let r = Math.random() * totalW;
+          let picked = pool[pool.length - 1];
+          for (const it of pool) {
+            r -= getCapsulePoolInfo(it).isMiss ? 1 : w;
+            if (r <= 0) { picked = it; break; }
+          }
+          const info = getCapsulePoolInfo(picked);
+          won = !info.isMiss;
+          capsuleKey = info.key;
+          pickedId = picked.id;
+          rarity = won ? (picked.rarity || null) : null;
+        } else {
+          won = Math.random() * 100 < (capsuleTicketsUsed === 3 ? 40 : capsuleTicketsUsed === 2 ? 25 : 10);
+          capsuleKey = won ? CAPSULE_PRIZES[Math.floor(Math.random() * CAPSULE_PRIZES.length)].key : 'miss';
+        }
+        rewardAmount = won ? Number((scaleGachaSol(0.005) * (rarity === 'rainbow' ? 5 : rarity === 'gold' ? 2 : 1)).toFixed(6)) : 0;
       } else {
         const resp = await fetch('/api/gacha/capsule', {
           method: 'POST',
@@ -1397,13 +1422,15 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
           body: JSON.stringify({ member: selectedMember, machineIndex, ticketsUsed: capsuleTicketsUsed }),
         });
         const data = await resp.json();
-        await new Promise((r) => setTimeout(r, 1600));
         if (!resp.ok || !data.success) {
           setCapsuleError(data.message || '캡슐 가챠 실패');
           return;
         }
         won = !!data.won;
-        capsuleKey = data.capsule?.key;
+        capsuleKey = data.capsule?.key || 'miss';
+        pickedId = data.capsule?.id || '';
+        rarity = data.capsule?.rarity || null;
+        rewardAmount = Number(data.rewardAmount) || 0;
         winRecord = data.winRecord || null;
         ticketsByMember = data.ticketsByMember || {};
       }
@@ -1411,28 +1438,31 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
       const capsule = capsuleKey === 'miss'
         ? MISS_CAPSULE
         : CAPSULE_PRIZES.find((c) => c.key === capsuleKey) || MISS_CAPSULE;
-      const rewardAmount = scaleGachaSol(0.005);
 
-      // 드럼 안에 실제로 섞여있던 캡슐들 중, 결과와 같은 종류(당첨=같은 캐릭터 이미지 / 꽝=일반 캡슐) 하나를 골라
-      // 그 위치에서부터 배출구로 떨어지게 해서 "그 무더기 중 하나가 진짜로 뽑힌" 느낌을 줌
-      const matching = CAPSULE_FILL_DOTS.map((d, idx) => ({ d, idx })).filter(({ d }) =>
-        capsule.img ? d.img === capsule.img : !d.img
-      );
-      const pickedPool = matching.length > 0 ? matching : CAPSULE_FILL_DOTS.map((d, idx) => ({ d, idx }));
-      const picked = pickedPool[Math.floor(Math.random() * pickedPool.length)];
+      // Unity 3D 캡슐 머신 회전 + 당첨/꽝 구슬 배출 + 레어도 개봉 연출 대기
+      await new Promise<void>((resolve) => {
+        let settled = false;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          window.removeEventListener('aial-capsule-done', onDone);
+          resolve();
+        };
+        const onDone = () => finish();
+        window.addEventListener('aial-capsule-done', onDone);
+        setTimeout(finish, 2900);
+        simControlRef.current?.spinCapsule?.({
+          pickedId,
+          key: capsule.key,
+          label: capsule.label,
+          img: capsule.img ? new URL(capsule.img, window.location.origin).toString() : undefined,
+          ring: capsule.ring,
+          rarity,
+          won,
+        });
+      });
 
-      // 흔들림이 멈춘 뒤: 고른 캡슐을 잠깐 반짝이게 강조 → 그 위치에서 배출구로 흘러나오는 모션
-      setCapsuleSpinning(false);
-      setCapsuleSelectedDotIndex(picked.idx);
-      await new Promise((r) => setTimeout(r, 260));
-      setCapsuleTravel({ capsule, phase: 'start', startLeft: picked.d.left, startTop: picked.d.top });
-      await new Promise((r) => setTimeout(r, 40));
-      setCapsuleTravel({ capsule, phase: 'end', startLeft: picked.d.left, startTop: picked.d.top });
-      await new Promise((r) => setTimeout(r, 820));
-      setCapsuleTravel(null);
-      setCapsuleSelectedDotIndex(null);
-
-      setCapsuleResult({ won, capsule, rewardAmount });
+      setCapsuleResult({ won, capsule, rewardAmount, rarity });
       if (won && soundEnabledRef.current) {
         const pick = Math.random() < 0.5 ? finishAudioRef.current : finish2AudioRef.current;
         try {
@@ -1443,14 +1473,15 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
         } catch {}
       }
       if (!sandboxMode) {
-      onCapsulePlayed?.({
-        won,
-        winRecord,
-        ticketsByMember,
-        message: won
-          ? `🎁 ${capsule.label} 당첨! +${rewardAmount} SOL`
-          : `꽝... (${CAPSULE_WIN_RATES[capsuleTicketsUsed]}% 도전)`,
-      });
+        const rarityText = rarity === 'rainbow' ? '🌈 무지개 ' : rarity === 'gold' ? '✨ 황금 ' : '';
+        onCapsulePlayed?.({
+          won,
+          winRecord,
+          ticketsByMember,
+          message: won
+            ? `🎁 ${rarityText}${capsule.label} 당첨! +${rewardAmount} SOL`
+            : `💨 꽝... 남은 캡슐이 줄어들었습니다!`,
+        });
       }
     } catch (e: any) {
       setCapsuleError(e?.message || '네트워크 오류');
@@ -2837,6 +2868,15 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
     setCutHp?: (hp: number) => void;
     stopDescending?: () => void;
     playWinFx?: (rarity: string) => void;
+    spinCapsule?: (payload: {
+      pickedId: string;
+      key: string;
+      label: string;
+      img?: string;
+      ring: string;
+      rarity?: string | null;
+      won: boolean;
+    }) => void;
     loadReplayItems?: (list: GachaBoxItem[]) => void;
     applyLiveTuning: (t: PhysicsTuning) => void;
     rebuildPrizesForTuning: () => void;
@@ -3011,8 +3051,6 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
     setSlotSpinning(false);
     setRouletteSpinning(false);
     setCapsuleSpinning(false);
-    setCapsuleTravel(null);
-    setCapsuleSelectedDotIndex(null);
     setJankenPhase('idle');
     setJankenResult(null);
     setJankenWinFlash(false);
@@ -3131,24 +3169,20 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
         setCapsuleResult(null);
         setCapsuleTicketsUsed((Math.min(3, Math.max(1, Number(d.ticketsUsed) || 1)) as 1 | 2 | 3));
         setCapsuleSpinning(true);
-        await wait(1600);
-        if (!alive()) return;
         const capsule = d.prizeKey === 'miss' || !d.won ? MISS_CAPSULE : CAPSULE_PRIZES.find((c) => c.key === d.prizeKey) || MISS_CAPSULE;
-        const matching = CAPSULE_FILL_DOTS.map((dd, idx) => ({ d: dd, idx })).filter(({ d: dd }) => (capsule.img ? dd.img === capsule.img : !dd.img));
-        const pool = matching.length > 0 ? matching : CAPSULE_FILL_DOTS.map((dd, idx) => ({ d: dd, idx }));
-        const picked = pool[Math.floor(Math.random() * pool.length)];
+        simControlRef.current?.spinCapsule?.({
+          pickedId: String(d.pickedId || ''),
+          key: capsule.key,
+          label: capsule.label,
+          img: capsule.img ? new URL(capsule.img, window.location.origin).toString() : undefined,
+          ring: capsule.ring,
+          rarity: d.rarity || null,
+          won: !!d.won,
+        });
+        await wait(2400);
+        if (!alive()) return;
         setCapsuleSpinning(false);
-        setCapsuleSelectedDotIndex(picked.idx);
-        await wait(260);
-        if (!alive()) return;
-        setCapsuleTravel({ capsule, phase: 'start', startLeft: picked.d.left, startTop: picked.d.top });
-        await wait(40);
-        setCapsuleTravel({ capsule, phase: 'end', startLeft: picked.d.left, startTop: picked.d.top });
-        await wait(820);
-        if (!alive()) return;
-        setCapsuleTravel(null);
-        setCapsuleSelectedDotIndex(null);
-        setCapsuleResult({ won: !!d.won, capsule, rewardAmount: Number(d.rewardAmount) || 0 });
+        setCapsuleResult({ won: !!d.won, capsule, rewardAmount: Number(d.rewardAmount) || 0, rarity: d.rarity || null });
         sound(!!d.won);
         done();
       } else if (game === 'pachinko') {
@@ -7875,49 +7909,103 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
           />
           {renderMiniCorner(21, isRouletteSuspended, 0)}
         </div>
-      ) : isCapsuleSlot(machineIndex) ? (
-        <div key="stage-capsule" className="relative w-full h-full">
-          <CapsuleMachine
-            dots={CAPSULE_FILL_DOTS}
-            selectedIndex={capsuleSelectedDotIndex}
-            travel={capsuleTravel}
-            spinning={capsuleSpinning}
-            ready={capsuleReadyToPull}
-            result={capsuleResult}
-            ticketsUsed={capsuleTicketsUsed}
-            onPull={handleCapsulePull}
-            renderBall={(color, img, glow) => <CapsuleBall color={color} img={img} size="100%" glow={glow} />}
-            caption="제로투 · 나미 · 요르 포져 + 다수의 꽝 캡슐"
-            overlay={<>
-            </>}
-          />
-        {onAdminRestock && !sandboxMode && (
-            <button
-              type="button"
-              disabled={isRestocking}
-              onClick={() => onAdminRestock('machine')}
-              className="absolute bottom-[96px] right-2.5 z-30 inline-flex items-center gap-1 h-9 px-2.5 rounded-2xl bg-emerald-600/90 hover:bg-emerald-500 border border-emerald-300/60 text-white text-[11px] font-black shadow-lg cursor-pointer disabled:opacity-50"
-              title="관리자: 모자라면 리필, 가득 차 있으면 원위치 정렬"
-            >
-              📦 상품 리필
-            </button>
-          )}
-          {/* 2026-12-04: 캡슐토이에도 응원 · 로비로 나가기 (오른쪽 아래) */}
-          {!isMachineSuspended && <CheerLayer machineIndex={machineCheerChannel(machineIndex)} member={selectedMember} sandbox={sandboxMode} />}
-          {onBackToLobby && (
-            <button
-              type="button"
-              onClick={onBackToLobby}
-              className="absolute bottom-[52px] right-2.5 z-30 inline-flex items-center gap-1 h-9 px-2.5 rounded-2xl bg-violet-600/90 hover:bg-violet-500 border border-violet-300/60 text-white text-[11px] font-black shadow-lg cursor-pointer"
-              title="3D 오락실 로비로"
-            >
-              🏛️ 로비로 나가기
-            </button>
-          )}
-        </div>
       ) : (
         <React.Fragment key="stage-crane">
         <div ref={mountRef} className="w-full h-full" />
+
+        {isCapsuleSlot(machineIndex) && capsuleStats && (
+          <>
+            {/* 캡슐통 남은 수량 / 레어(황금·무지개) 현황 HUD */}
+            <div className="pointer-events-none absolute left-2.5 top-12 z-20 flex flex-col gap-1.5 max-w-[260px]">
+              <div className="rounded-2xl bg-slate-950/88 border border-pink-400/50 px-3 py-2 shadow-xl backdrop-blur-sm text-[11px] space-y-1">
+                <div className="flex items-center justify-between gap-3 font-black">
+                  <span className="text-pink-200">🎲 투명 캡슐통 현황</span>
+                  <span className="text-slate-300 tabular-nums">{capsuleStats.total}개 남음</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className={`px-2 py-0.5 rounded-full font-black tabular-nums ${capsuleStats.prizeCount > 0 ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/40' : 'bg-rose-500/20 text-rose-200 border border-rose-400/40'}`}>
+                    🎁 당첨 상품 {capsuleStats.prizeCount}개
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full font-black tabular-nums bg-slate-800/90 text-slate-300 border border-slate-600/60">
+                    💨 꽝 {capsuleStats.missCount}개
+                  </span>
+                </div>
+                {(capsuleStats.goldCount > 0 || capsuleStats.rainbowCount > 0) && (
+                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                    {capsuleStats.rainbowCount > 0 && (
+                      <span className="px-2 py-0.5 rounded-full font-black text-[10px] bg-gradient-to-r from-pink-500/30 via-amber-400/30 to-cyan-400/30 text-white border border-fuchsia-300/60 animate-pulse">
+                        🌈 무지개 ×5배 ({capsuleStats.rainbowCount}개)
+                      </span>
+                    )}
+                    {capsuleStats.goldCount > 0 && (
+                      <span className="px-2 py-0.5 rounded-full font-black text-[10px] bg-amber-500/25 text-amber-200 border border-amber-300/60">
+                        ✨ 황금 ×2배 ({capsuleStats.goldCount}개)
+                      </span>
+                    )}
+                  </div>
+                )}
+                <div className="flex flex-wrap gap-1 pt-0.5">
+                  {items
+                    .filter((it) => !getCapsulePoolInfo(it).isMiss)
+                    .map((it) => {
+                      const ci = getCapsulePoolInfo(it);
+                      return (
+                        <span
+                          key={it.id}
+                          className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold border ${
+                            it.rarity === 'rainbow'
+                              ? 'bg-fuchsia-500/25 border-fuchsia-300 text-white'
+                              : it.rarity === 'gold'
+                              ? 'bg-amber-500/25 border-amber-300 text-amber-100'
+                              : 'bg-slate-900/80 border-slate-600 text-slate-200'
+                          }`}
+                        >
+                          {it.rarity === 'rainbow' ? '🌈' : it.rarity === 'gold' ? '✨' : '💊'} {ci.name}
+                        </span>
+                      );
+                    })}
+                </div>
+              </div>
+              {capsuleStats.prizeCount === 0 && (
+                <div className="rounded-xl bg-rose-950/90 border-2 border-rose-400/70 px-3 py-1.5 text-xs font-black text-rose-100 shadow-lg">
+                  🚫 당첨 상품 모두 소진 — 리필 대기 중
+                </div>
+              )}
+            </div>
+
+            {capsuleReadyToPull && !capsuleSpinning && (
+              <div className="absolute inset-x-0 bottom-4 z-25 flex justify-center pointer-events-none">
+                <button
+                  type="button"
+                  onClick={handleCapsulePull}
+                  className="pointer-events-auto px-6 py-3 rounded-2xl bg-gradient-to-r from-yellow-300 via-amber-400 to-rose-400 text-slate-950 font-black text-sm shadow-2xl border-2 border-white animate-bounce cursor-pointer"
+                >
+                  🕹️ 핸들 돌리기! ({capsuleTicketsUsed}장)
+                </button>
+              </div>
+            )}
+
+            {capsuleResult && !capsuleSpinning && !capsuleReadyToPull && (
+              <div className="pointer-events-none absolute inset-x-0 bottom-4 z-25 flex justify-center">
+                <div
+                  className={`px-4 py-2 rounded-2xl border-2 font-black text-xs sm:text-sm shadow-2xl ${
+                    capsuleResult.won
+                      ? capsuleResult.rarity === 'rainbow'
+                        ? 'bg-fuchsia-950/95 border-fuchsia-300 text-white'
+                        : capsuleResult.rarity === 'gold'
+                        ? 'bg-amber-950/95 border-amber-300 text-amber-100'
+                        : 'bg-emerald-950/95 border-emerald-300 text-emerald-100'
+                      : 'bg-slate-900/95 border-slate-500 text-slate-200'
+                  }`}
+                >
+                  {capsuleResult.won
+                    ? `🎉 ${capsuleResult.rarity === 'rainbow' ? '🌈 무지개 ' : capsuleResult.rarity === 'gold' ? '✨ 황금 ' : ''}${capsuleResult.capsule.label} 당첨! +${capsuleResult.rewardAmount} SOL`
+                    : `💨 꽝... 남은 당첨 ${capsuleStats.prizeCount} · 남은 꽝 ${capsuleStats.missCount}`}
+                </div>
+              </div>
+            )}
+          </>
+        )}
 
         {isUnityMachine(machineIndex) && !isMachineSuspended && (
           <CheerLayer machineIndex={machineCheerChannel(machineIndex)} member={selectedMember} sandbox={sandboxMode} />
@@ -8656,36 +8744,47 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
 
             <div className="flex items-center gap-2 w-full sm:w-auto">
               <div className="grid grid-cols-3 gap-1.5 shrink-0">
-                {([1, 2, 3] as const).map((n) => (
-                  <button
-                    key={n}
-                    type="button"
-                    onClick={() => setCapsuleTicketsUsed(n)}
-                    disabled={capsuleSpinning || capsuleReadyToPull}
-                    className={`px-2.5 py-2 rounded-xl border text-[11px] font-black cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
-                      capsuleTicketsUsed === n
-                        ? 'bg-rose-500/20 border-rose-400 text-rose-200'
-                        : 'bg-slate-950 border-slate-700 text-slate-300 hover:border-slate-500'
-                    }`}
-                  >
-                    {n}장 걸기
-                    <div className="text-[9px] opacity-80">({CAPSULE_WIN_RATES[n]}%)</div>
-                  </button>
-                ))}
+                {([1, 2, 3] as const).map((n) => {
+                  const w = CAPSULE_WEIGHTS[n] ?? 1;
+                  const pCnt = capsuleStats?.prizeCount ?? 3;
+                  const mCnt = capsuleStats?.missCount ?? 15;
+                  const pct = pCnt <= 0 ? 0 : Math.round(((pCnt * w) / (pCnt * w + mCnt)) * 100);
+                  return (
+                    <button
+                      key={n}
+                      type="button"
+                      onClick={() => setCapsuleTicketsUsed(n)}
+                      disabled={capsuleSpinning || capsuleReadyToPull}
+                      className={`px-2.5 py-2 rounded-xl border text-[11px] font-black cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                        capsuleTicketsUsed === n
+                          ? 'bg-rose-500/20 border-rose-400 text-rose-200'
+                          : 'bg-slate-950 border-slate-700 text-slate-300 hover:border-slate-500'
+                      }`}
+                    >
+                      {n}장 걸기
+                      <div className="text-[9px] opacity-80">({pct}%)</div>
+                    </button>
+                  );
+                })}
               </div>
               <button
                 type="button"
-                disabled={capsuleReadyToPull || capsuleSpinning || !selectedMember || selectedMemberTickets < capsuleTicketsUsed}
-                onClick={handleCapsuleStart}
+                disabled={
+                  capsuleSpinning ||
+                  (!sandboxMode && (!selectedMember || selectedMemberTickets < capsuleTicketsUsed || (capsuleStats ? capsuleStats.prizeCount <= 0 : false)))
+                }
+                onClick={capsuleReadyToPull ? handleCapsulePull : handleCapsuleStart}
                 className="flex-1 sm:flex-none px-5 sm:px-6 py-3 rounded-2xl bg-gradient-to-r from-rose-400 via-fuchsia-400 to-amber-400 hover:from-rose-300 hover:to-amber-300 text-slate-950 font-black text-xs sm:text-sm shadow-lg transition-all active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
               >
                 {capsuleSpinning
                   ? '🌀 섞는 중...'
                   : capsuleReadyToPull
-                  ? '🕹️ 레버를 돌려주세요!'
-                  : !selectedMember
+                  ? '🕹️ 핸들 돌리기!'
+                  : !sandboxMode && capsuleStats && capsuleStats.prizeCount <= 0
+                  ? '🚫 상품 소진 (리필 대기)'
+                  : !sandboxMode && !selectedMember
                   ? '유저를 먼저 선택하세요'
-                  : selectedMemberTickets < capsuleTicketsUsed
+                  : !sandboxMode && selectedMemberTickets < capsuleTicketsUsed
                   ? '가챠권 부족'
                   : `🎲 가챠 시작 (${capsuleTicketsUsed}장)`}
               </button>

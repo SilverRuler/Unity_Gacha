@@ -1479,7 +1479,11 @@ export default function App() {
       const lockMember = machine?.lock?.active ? machine.lock.member : null;
       const hasUsedSeesawWeights = idx === 19 && Array.isArray(machine?.seesawUsedWeights) && machine.seesawUsedWeights.length > 0;
       const hasClearedMagnetBalls = idx === 20 && Array.isArray(machine?.clearedMagnetBalls) && machine.clearedMagnetBalls.length > 0;
-      const needRefill = cur < full || hasUsedSeesawWeights || hasClearedMagnetBalls;
+      const emptyCapsulePrizes =
+        idx === 14 &&
+        Array.isArray(machine?.items) &&
+        !machine.items.some((it) => !String(it?.label || '').includes('꽝'));
+      const needRefill = cur < full || hasUsedSeesawWeights || hasClearedMagnetBalls || emptyCapsulePrizes;
       const what = needRefill ? `리필 (${cur}/${full}개 → ${full}개, 처음 자리에 새로 배치)` : `원위치 정렬 (${cur}/${full}개 가득 참)`;
       if (!confirm(`[${idx + 1}번] ${label}
 ${what} 할까요?${lockMember ? `

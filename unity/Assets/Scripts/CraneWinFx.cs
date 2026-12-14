@@ -59,11 +59,12 @@ public partial class CraneGame
             float r0 = PUSHER_CAPSULE_RADIUS, h0 = PUSHER_CAPSULE_HEIGHT;
             mn = new Vector3(-r0, -h0 * 0.5f, -r0); mx = new Vector3(r0, h0 * 0.5f, r0);
         }
-        float pad = p.kind == Kind.Pusher ? 0.02f : 0.035f;
+        bool compactRare = p.kind == Kind.Pusher || p.kind == Kind.Capsule;
+        float pad = compactRare ? 0.02f : 0.035f;
         mn -= Vector3.one * pad; mx += Vector3.one * pad;
         var size = mx - mn; var ctr = (mn + mx) * 0.5f;
         g.frameMat = GlowMat(rarity == "gold" ? GoldA : Color.HSVToRGB(0f, 0.8f, 1f), 2.4f);
-        float th = p.kind == Kind.Pusher ? 0.02f : p.kind == Kind.Plush ? 0.032f : 0.042f;
+        float th = compactRare ? 0.02f : p.kind == Kind.Plush ? 0.032f : 0.042f;
         var frame = new GameObject("Rare Frame").transform;
         frame.SetParent(p.rb.transform, false);
         frame.localPosition = ctr;
@@ -88,7 +89,7 @@ public partial class CraneGame
         for (int i = 0; i < n; i++)
         {
             var m = GlowMat(rarity == "gold" ? (i % 2 == 0 ? GoldA : GoldB) : Color.HSVToRGB(i / (float)n, 0.8f, 1f), 3.2f);
-            float s = p.kind == Kind.Pusher ? 0.035f : 0.06f;
+            float s = (p.kind == Kind.Pusher || p.kind == Kind.Capsule) ? 0.035f : 0.06f;
             var t = V(root, MeshGen.BoxSingle(s, s, s), m, Vector3.zero, name: "Rare Spark").transform;
             g.sparks[i] = t; g.sparkMats[i] = m;
         }

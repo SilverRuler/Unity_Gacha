@@ -14,6 +14,7 @@ import { PRIZE_SPECS, getMachineProfile, type PhysicsTuning } from '../constants
 import {
   getBoxDimensions,
   getBoxRewardAmount,
+  getCapsulePoolInfo,
   getPokemonCapsuleInfo,
   isBoxAtInitialPose,
   isCapsuleSlot,
@@ -37,12 +38,11 @@ import {
 /** RapierUfoMachine3D 내부의 GachaLiveFrame 과 호환되는 느슨한 타입 */
 type GachaLiveFrame = { effect?: any } & Record<string, any>;
 
-/** Unity 로 도는 가챠판: 캡슐토이(#15, 2D 연출)·시소(#20)·자석(#21)(Three.js+Rapier3D 전용)을 제외한 피규어·인형·밀판·회전판·기믹 */
+/** Unity 로 도는 가챠판: 시소(#20)·자석(#21)(Three.js+Rapier3D 전용)을 제외한 피규어·인형·밀판·캡슐토이·회전판·기믹 */
 export const isUnityMachine = (idx: number) =>
   Number.isInteger(idx) &&
   idx >= 0 &&
   idx < GACHA_MACHINE_COUNT &&
-  !isCapsuleSlot(idx) &&
   !isSeesawSlot(idx) &&
   !isMagnetSlot(idx);
 /** gacha2 전용 빌드: 미니게임(777/가위바위보/파친코/룰렛) 버튼 숨김 */
@@ -60,6 +60,15 @@ export interface UnitySimControl {
   /** 12-07 서버 줄 체력 → Unity (줄 색) */
   setCutHp?: (hp: number) => void;
   playWinFx: (rarity: string) => void;
+  spinCapsule?: (payload: {
+    pickedId: string;
+    key: string;
+    label: string;
+    img?: string;
+    ring: string;
+    rarity?: string | null;
+    won: boolean;
+  }) => void;
   stopDescending: () => void;
   applyLiveTuning: (t: PhysicsTuning) => void;
   rebuildPrizesForTuning: () => void;
@@ -491,7 +500,7 @@ export function serializeItems(items: GachaBoxItem[], onFigureTex: (key: string,
       // 회전판: 자리별 인형 스킨(기존 인형 기계의 모델/이미지) · 기믹: 자리별 기믹 규격
       const spec = getSpec(isTurntableSlot(slot) ? getTurntableSkinSlot(seat) : slot);
       const dims = getItemDimensions(slot, seat);
-      const kind = isPusherSlot(slot) ? 'pusher' : isPlushSlot(slot) ? 'plush' : 'figure';
+      const kind = isCapsuleSlot(slot) ? 'capsule' : isPusherSlot(slot) ? 'pusher' : isPlushSlot(slot) ? 'plush' : 'figure';
       const base: Record<string, unknown> = {
         id: it.id,
         kind,
@@ -507,7 +516,13 @@ export function serializeItems(items: GachaBoxItem[], onFigureTex: (key: string,
         isInitial: isBoxAtInitialPose(it),
         rarity: it.rarity || null,
       };
-      if (kind === 'figure') {
+      if (kind === 'capsule') {
+        const capInfo = getCapsulePoolInfo(it);
+        base.isMiss = capInfo.isMiss;
+        base.key = capInfo.key;
+        base.ring = capInfo.ring;
+        if (capInfo.imgSrc) base.img = abs(capInfo.imgSrc);
+      } else if (kind === 'figure') {
         const key = `${slot}|${it.label}`;
         const ready = figureTexReady.get(key);
         base.texKey = key;
@@ -711,7 +726,7 @@ export function startUnityCraneEngine(o: UnityEngineOptions): { control: UnitySi
     if (configured || disposed) return;
     configured = true;
     const idx = o.machineIndex;
-    const kind = isPusherSlot(idx) ? 'pusher' : isPlushSlot(idx) ? 'plush' : 'figure';
+    const kind = isCapsuleSlot(idx) ? 'capsule' : isPusherSlot(idx) ? 'pusher' : isPlushSlot(idx) ? 'plush' : 'figure';
     const t = o.tuningRef.current;
     lastTuning = t;
     lastRedBar = o.redBarHalfZRef.current;
@@ -732,14 +747,16 @@ export function startUnityCraneEngine(o: UnityEngineOptions): { control: UnitySi
       pushTop: kind === 'pusher' ? drawPushTop() : undefined,
     }));
     // 큰 이미지는 blob URL 로 (Unity System.Uri 는 긴 data URL 을 거부)
-    const artKey = `${kind}|${idx}`;
-    const art = cabinetArt.get(artKey) || Promise.all([
-      canvasToBlobUrl(drawBackboard(kind, getSpec(idx).title || 'AIAL', getSpec(idx).frontAccent || '#22d3ee',
-        isTurntableSlot(idx) ? ['SPIN &', 'CATCH!'] : isGimmickSlot(idx) ? ['GIMMICK', 'CHALLENGE'] : undefined)),
-      canvasToBlobUrl(drawFloorMat(kind)),
-    ]);
-    cabinetArt.set(artKey, art);
-    art.then(([backboard, floorMat]) => send('JsSetCabinetArt', JSON.stringify({ backboard, floorMat })));
+    if (kind !== 'capsule') {
+      const artKey = `${kind}|${idx}`;
+      const art = cabinetArt.get(artKey) || Promise.all([
+        canvasToBlobUrl(drawBackboard(kind, getSpec(idx).title || 'AIAL', getSpec(idx).frontAccent || '#22d3ee',
+          isTurntableSlot(idx) ? ['SPIN &', 'CATCH!'] : isGimmickSlot(idx) ? ['GIMMICK', 'CHALLENGE'] : undefined)),
+        canvasToBlobUrl(drawFloorMat(kind)),
+      ]);
+      cabinetArt.set(artKey, art);
+      art.then(([backboard, floorMat]) => send('JsSetCabinetArt', JSON.stringify({ backboard, floorMat })));
+    }
     send('JsSetItems', items(o.itemsRef.current));
     lastCam = '';
     lastSentPhase = '';
@@ -789,6 +806,9 @@ export function startUnityCraneEngine(o: UnityEngineOptions): { control: UnitySi
       case 'cut':
         // 12-07 줄 끊기: 판정·줄 체력 → 화면 HUD (CUT 버튼 위)
         window.dispatchEvent(new CustomEvent('aial-crane-cut', { detail: data }));
+        break;
+      case 'capsule_done':
+        window.dispatchEvent(new CustomEvent('aial-capsule-done', { detail: data }));
         break;
       case 'dropped':
         o.setDroppedThisTurn(Number(data?.count) || 1);
@@ -923,6 +943,7 @@ export function startUnityCraneEngine(o: UnityEngineOptions): { control: UnitySi
     cut: () => send('JsCut', ''),
     setCutHp: (hp: number) => send('JsCutHp', String(hp)),
     playWinFx: (rarity: string) => send('JsWinFx', rarity || ''),
+    spinCapsule: (payload) => send('JsCapsuleSpin', JSON.stringify(payload)),
     loadReplayItems: (list) => {
       lastSpectateFrame = null;
       send('JsSetItems', items(list));

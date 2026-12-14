@@ -10,13 +10,13 @@ using static GachaConfig;
 /// </summary>
 public partial class CraneGame
 {
-    const float UNSTICK_SEC = 1.5f;
-    // 밀대 뒤 경사판 (Rapier 좌표) — 12-08 완만하게
-    const float PR_Z_BACK = -1.84f, PR_Z_FRONT = -1.36f, PR_Y_LOW = 0.665f, PR_Y_HIGH = 0.845f;
-    const float RAMP_MAX_V = 0.35f, RAMP_MAX_W = 2.5f;
+    const float UNSTICK_SEC = 2.4f;
+    // 밀대 뒤 경사판(삼각대) — 앞 끝 yLow(0.58)가 밀대 윗면(0.625) 아래로 매끈하게 파고들어 끼임/폭발 틈새 제거
+    const float PR_Z_BACK = -1.86f, PR_Z_FRONT = -1.08f, PR_Y_LOW = 0.58f, PR_Y_HIGH = 0.85f;
+    const float RAMP_MAX_V = 0.38f, RAMP_MAX_W = 2.4f;
     [System.NonSerialized] public bool simNoRampDamp; // 에디터 비교 테스트용
 
-    /// 12-08 경사판 위·바로 앞에서는 캡슐 속도를 제한 → 스르르 미끄러져 내려와 조용히 내려앉게 (대포처럼 튀어나가 앞 상품을 쓸어내던 문제)
+    /// 12-08 경사판·밀대 위에서는 캡슐 속도와 반발력을 부드럽게 제한 → 천천히 공 굴러가듯이 앞으로 흘러내림
     void PusherRampDamp()
     {
         if (!IsPusher || simNoRampDamp) return;
@@ -25,11 +25,11 @@ public partial class CraneGame
             if (!p.rb || p.rb.isKinematic || wonSet.Contains(p.id)) continue;
             var pp = R(p.rb.position);
             if (ClawHoldPhases.Contains(phase) && headRb && (p.rb.position - headRb.position).magnitude < 0.55f) continue; // 집게에 잡힌 캡슐은 제외
-            if (pp.x > PUSHER_BARRICADE_X || pp.z > PR_Z_FRONT + 0.45f || pp.y < PUSHER_DECK_Y + PUSHER_CAPSULE_RADIUS + 0.06f) continue;
+            if (pp.x > PUSHER_BARRICADE_X || pp.z > PUSHER_DECK_FRONT_Z || pp.y < PUSHER_DECK_Y + PUSHER_CAPSULE_RADIUS + 0.03f) continue;
             var v = p.rb.linearVelocity;
             var hv = new Vector3(v.x, 0f, v.z);
             if (hv.magnitude > RAMP_MAX_V) hv = hv.normalized * RAMP_MAX_V;
-            float vy = Mathf.Max(v.y, -1.6f);
+            float vy = Mathf.Clamp(v.y, -1.6f, 0.30f); // 위로 튀어오름/폭발 억제
             p.rb.linearVelocity = new Vector3(hv.x, vy, hv.z);
             if (p.rb.angularVelocity.magnitude > RAMP_MAX_W) p.rb.angularVelocity = p.rb.angularVelocity.normalized * RAMP_MAX_W;
         }
@@ -46,7 +46,7 @@ public partial class CraneGame
             if (!p.rb || p.rb.isKinematic || wonSet.Contains(p.id)) continue;
             var pp = R(p.rb.position);
             bool onDeckSide = pp.x < PUSHER_BARRICADE_X;
-            bool raised = onDeckSide && pp.y > restY + 0.2f;             // 밀대 위(≈0.78) 또는 캡슐 위(≈0.77~0.85)에 얹힘 · 비스듬히 선 캡슐(≈0.69)은 제외
+            bool raised = onDeckSide && pp.z < -1.32f && pp.y > restY + 0.26f;             // 뒷벽·삼각대 깊숙이 실제로 낀 경우만 복구
             float t = raised ? (pusherStuckT.TryGetValue(p.id, out var v) ? v : 0f) + dt : 0f;
             pusherStuckT[p.id] = t;
             if (t < UNSTICK_SEC) continue;
@@ -68,8 +68,8 @@ public partial class CraneGame
         float y = PUSHER_DECK_Y + PUSHER_CAPSULE_RADIUS + 0.06f;
         float best = -1f; spot = default;
         // 밀대가 가장 앞으로 나왔을 때의 앞면(≈ -0.51) 보다 앞 ~ 덱 앞끝 조금 안쪽까지, 촘촘한 격자에서 가장 한적한 자리
-        for (float x = -1.66f; x <= PUSHER_BARRICADE_X - 0.2f; x += 0.12f)
-            for (float z = PUSHER_SLIDER_Z_FRONT + PUSHER_SLIDER_DEPTH / 2f + 0.12f; z <= PUSHER_DECK_FRONT_Z - 0.12f; z += 0.12f)
+        for (float x = -1.52f; x <= PUSHER_BARRICADE_X - 0.28f; x += 0.14f)
+            for (float z = PUSHER_SLIDER_Z_FRONT + PUSHER_SLIDER_DEPTH / 2f + 0.14f; z <= PUSHER_DECK_FRONT_Z - 0.28f; z += 0.14f)
             {
                 float nearest = 99f;
                 foreach (var o in prizes.Values)

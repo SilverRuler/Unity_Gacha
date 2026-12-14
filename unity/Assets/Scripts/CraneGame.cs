@@ -21,7 +21,7 @@ public partial class CraneGame : MonoBehaviour
     // ---- 레이어 (원본 충돌 그룹) ----
     public const int L_ARM = 8, L_BAR = 9, L_PRIZE = 10, L_STAGE = 11, L_ENV = 12, L_HEAD = 13, L_INTERNAL = 14;
 
-    enum Kind { Figure, Plush, Pusher }
+    enum Kind { Figure, Plush, Pusher, Capsule }
 
 #if UNITY_WEBGL && !UNITY_EDITOR
     [DllImport("__Internal")] static extern int AialIsEmbedded();
@@ -64,9 +64,10 @@ public partial class CraneGame : MonoBehaviour
     Vector3 simLastDrop;          // 시뮬레이터: 마지막으로 떨어진 위치
     string winSignUrl, pushTopUrl;
 
-    bool FourProng => kind != Kind.Figure;
+    bool FourProng => kind == Kind.Plush || kind == Kind.Pusher;
     bool IsPlush => kind == Kind.Plush;
     bool IsPusher => kind == Kind.Pusher;
+    bool IsCapsule => kind == Kind.Capsule;
     // 12-07 인형 기계별 배출구 (conf "chute": {inX, backZ, wallH}) — 없으면 기본 (안쪽 x -0.56, 뒤 z 0.40, 가드 1.55)
     bool chuteCustom; float chInX = -0.56f, chBackZ = 0.40f, chWallH = PLUSH_CHUTE_WALL_HEIGHT;
     float ChuteInX => chInX;
@@ -186,7 +187,7 @@ public partial class CraneGame : MonoBehaviour
         JsLobbyExit();
         var o = JObject.Parse(json);
         string k = (string)o["kind"] ?? "figure";
-        kind = k == "plush" ? Kind.Plush : k == "pusher" ? Kind.Pusher : Kind.Figure;
+        kind = k == "capsule" ? Kind.Capsule : k == "plush" ? Kind.Plush : k == "pusher" ? Kind.Pusher : Kind.Figure;
         machineIndex = (int?)o["machineIndex"] ?? machineIndex;
         redBarHalfZ = F(o["redBarHalfZ"], 0.455f);
         outerBarHalfZ = F(o["outerBarHalfZ"], 1.02f);
@@ -389,6 +390,12 @@ public partial class CraneGame : MonoBehaviour
         stageVis = Mirror(stageRoot, "Visual (Three coords)");
         dynVis = Mirror(stageRoot, "Dynamic Visual (Three coords)");
 
+        if (IsCapsule)
+        {
+            BuildCapsuleStage();
+            return;
+        }
+
         headScale = Mathf.Max(0.5f, headScale);
         segs = FourProng ? PLUSH_ARM_SEGMENTS : ARM_SEGMENTS;
         armPivotX = (FourProng ? 0.20f : 0.22f) * headScale;
@@ -544,6 +551,26 @@ public partial class CraneGame : MonoBehaviour
         float scale = aspect < 1.48f ? Mathf.Min(1.95f, 1.52f / aspect) : 1f;
         float fov = aspect < 1.15f ? 48f : 42f;
         Vector3 pos, look;
+        if (IsCapsule)
+        {
+            if (camView == "top")
+            {
+                pos = R(0, 3.65f * Mathf.Max(1f, scale * 0.85f), 1.15f);
+                look = R(0, 1.55f, 0f);
+            }
+            else if (camView == "right")
+            {
+                pos = R(2.90f * Mathf.Max(1f, scale * 0.85f), 1.58f, 0.25f);
+                look = R(0, 1.42f, 0f);
+            }
+            else
+            {
+                pos = R(0, 1.58f, 3.25f * scale);
+                look = R(0, 1.38f, 0f);
+            }
+            ApplyCameraFeel(pos, Quaternion.LookRotation(look - pos), fov, snap);
+            return;
+        }
         if (camView == "top")
         {
             pos = R(0, 7.45f * Mathf.Max(1f, scale * 0.88f), 0.62f);
@@ -719,23 +746,24 @@ public partial class CraneGame : MonoBehaviour
         V(stageVis, MeshGen.BoxSingle(bg.w + 0.018f, 0.035f, bg.d + 0.015f), Std("#facc15", 0f, 0.5f, "#eab308", 0.85f), new Vector3(bg.cx, PLUSH_FLOOR_Y + PUSHER_BARRICADE_H + 0.005f, bg.cz), name: "Barricade Rim");
         BoxCol(phys, new Vector3(bg.cx, bg.cy, bg.cz), new Vector3(bg.w / 2, bg.h / 2, bg.d / 2), null, 0.20f, 0, L_STAGE, "Barricade");
 
-        // 12-07 밀대 뒤 대각 경사판: 밀대가 앞으로 나갈 때 뒤쪽 빈틈(뒷벽 z -1.84 ~ 밀대 뒷면 -1.41)에 캡슐이 떨어져 끼던 문제.
-        //  뒷벽 위(높음) → 밀대 윗면 바로 위(낮음)로 기울어, 떨어진 캡슐이 앞으로 흘러내린다. 밀대는 판 아래로 지나감(틈 0.04 < 캡슐).
+        // 12-07 밀대 뒤 대각 경사판(삼각대): 밀대 윗면(0.625) 아래쪽(PR_Y_LOW=0.58)까지 매끈하게 파고들도록 배치해
+        //  삼각대-밀대 사이 끼임/폭발 틈새를 원천 제거하고, 마찰 0.06으로 공처럼 스르르 굴러내리게 구성.
+        Collider rampCol = null;
         {
-            const float zBack = PR_Z_BACK, zFront = PR_Z_FRONT, yLow = PR_Y_LOW, yHigh = PR_Y_HIGH; // 12-08 경사 완화 (0.965→0.845)
+            const float zBack = PR_Z_BACK, zFront = PR_Z_FRONT, yLow = PR_Y_LOW, yHigh = PR_Y_HIGH;
             float run = zFront - zBack, rise = yHigh - yLow, len = Mathf.Sqrt(run * run + rise * rise), ang = Mathf.Atan2(rise, run);
             var rc = new Vector3(-1.10f, (yLow + yHigh) / 2f, (zBack + zFront) / 2f);
             var rr = ThreeEuler(ang, 0, 0);
             var rampMat = Std("#334155", 0.55f, 0.3f, "#0c4a6e", 0.12f);
             V(stageVis, MeshGen.BoxSingle(1.32f, 0.03f, len), rampMat, rc, rr, name: "Pusher Back Ramp");
-            BoxCol(phys, rc, new Vector3(0.66f, 0.015f, len / 2f), rr, 0.35f, 0, L_STAGE, "Pusher Back Ramp"); // 12-08 마찰 0.08→0.35
-            // 옆 삼각 막이 (투명) — 경사판 양옆으로 캡슐이 새지 않게, 밀대 높이 위만
+            rampCol = BoxCol(phys, rc, new Vector3(0.66f, 0.015f, len / 2f), rr, 0.06f, 0, L_STAGE, "Pusher Back Ramp").GetComponent<Collider>();
+            // 옆 삼각 막이 (시각 가이드만 유지, 콜라이더 없음)
             var tri = Trans("#94a3b8", 0.18f);
             foreach (var sx in new[] { -1.10f - 0.66f, -1.10f + 0.66f })
             {
                 V(stageVis, MeshGen.BoxSingle(0.02f, rise, run), tri, new Vector3(sx, yLow + rise / 2f, rc.z), name: "Ramp Side");
             }
-            V(stageVis, MeshGen.BoxSingle(1.34f, 0.025f, 0.03f), Std("#facc15", 0f, 0.5f, "#f59e0b", 0.8f), new Vector3(-1.10f, yLow + 0.005f, zFront), name: "Ramp Lip");
+            V(stageVis, MeshGen.BoxSingle(1.32f, 0.02f, 0.03f), Std("#facc15", 0f, 0.5f, "#f59e0b", 0.7f), new Vector3(-1.10f, 0.628f, -1.23f), name: "Ramp Lip");
         }
 
         // 왕복 밀대 (kinematic)
@@ -748,7 +776,8 @@ public partial class CraneGame : MonoBehaviour
         sliderRb.interpolation = RigidbodyInterpolation.Interpolate;
         var sc = slider.AddComponent<BoxCollider>();
         sc.size = new Vector3(PUSHER_SLIDER_WIDTH, PUSHER_SLIDER_HEIGHT, PUSHER_SLIDER_DEPTH);
-        sc.sharedMaterial = PM(0.32f, 0.02f);
+        sc.sharedMaterial = PM(0.28f, 0f);
+        if (rampCol) Physics.IgnoreCollision(rampCol, sc, true);
         sliderVis = Mirror(slider.transform, "Slider Visual");
         V(sliderVis, MeshGen.BoxSingle(PUSHER_SLIDER_WIDTH, PUSHER_SLIDER_HEIGHT, PUSHER_SLIDER_DEPTH), Std("#cbd5e1", 0.72f, 0.24f), Vector3.zero, name: "Slider Body");
         V(sliderVis, MeshGen.BoxSingle(PUSHER_SLIDER_WIDTH + 0.01f, PUSHER_SLIDER_HEIGHT * 0.72f, 0.05f), Std("#ef4444", 0.25f, 0.3f, "#dc2626", 0.45f), new Vector3(0, -0.01f, PUSHER_SLIDER_DEPTH / 2 + 0.01f), name: "Bumper");
@@ -973,6 +1002,7 @@ public partial class CraneGame : MonoBehaviour
 
     void ResetClawToHome()
     {
+        if (IsCapsule || !headRb) return;
         gantryX = homeX; gantryZ = homeZ; targetHeadY = homeY; gantryVX = gantryVZ = 0f;
         phaseTimer = 0; settleQuietTime = 0; wonSet.Clear();
         effectTriggeredThisTurn = false; nearNearTriggeredThisTurn = false;
@@ -1019,8 +1049,8 @@ public partial class CraneGame : MonoBehaviour
             if (p == null) continue;
             p.isInitial = (bool?)it["isInitial"] ?? false;
             p.rb.GetComponent<PrizeData>().json = it;
-            // 밀판 캡슐: 기존 캡슐은 현재 물리 위치 유지 (원본과 동일)
-            if (existed && p.kind == Kind.Pusher) continue;
+            // 밀판·캡슐토이: 기존 공은 현재 물리 위치 유지
+            if (existed && (p.kind == Kind.Pusher || p.kind == Kind.Capsule)) continue;
             var posR = V3(it["position"], Vector3.zero);
             var q = it["quaternion"] is JArray qa && qa.Count == 4 ? new Quaternion((float)qa[0], (float)qa[1], (float)qa[2], (float)qa[3]) : Quaternion.identity;
             if (p.kind == Kind.Figure && p.isInitial && SetupStartPose(p.dims, out var sp, out var sq)) { posR = sp; q = sq; }
@@ -1034,6 +1064,7 @@ public partial class CraneGame : MonoBehaviour
     Prize SpawnPrize(JObject it)
     {
         string k = (string)it["kind"] ?? "figure";
+        if (k == "capsule") return SpawnCapsulePoolBall(it);
         var pk = k == "plush" ? Kind.Plush : k == "pusher" ? Kind.Pusher : Kind.Figure;
         var dims = new Vector3(F(it["w"], 0.6f), F(it["h"], 0.6f), F(it["d"], 1.46f));
         float specMass = F(it["mass"], 1.4f), friction = F(it["friction"], 0.45f);
@@ -1065,8 +1096,9 @@ public partial class CraneGame : MonoBehaviour
             cc.transform.SetParent(g.transform, false);
             cc.transform.localScale = new Vector3(r * 2, h, r * 2);
             var mc = cc.AddComponent<MeshCollider>();
-            mc.sharedMesh = MeshGen.ColliderCylinder; mc.convex = true; mc.sharedMaterial = PM(0.34f, 0.02f);
+            mc.sharedMesh = MeshGen.ColliderCylinder; mc.convex = true; mc.sharedMaterial = PM(0.28f, 0f);
             rb.mass = 0.42f;
+            rb.maxDepenetrationVelocity = 1.25f;
             rb.centerOfMass = Vector3.zero;
             BuildCapsuleVisual(vis, (string)it["pokeColor"], (string)it["pokeImg"]);
         }
@@ -1230,6 +1262,15 @@ public partial class CraneGame : MonoBehaviour
     void ApplyFreeze()
     {
         if (spectating) return;
+        if (IsCapsule)
+        {
+            foreach (var p in prizes.Values)
+            {
+                if (!p.rb) continue;
+                if (p.rb.isKinematic) { p.rb.isKinematic = false; p.rb.WakeUp(); }
+            }
+            return;
+        }
         if (CutMode) { CutApplyFreeze(); return; }
         bool aiming = AimPhases.Contains(phase);
         bool freeze = aiming || (phase == "idle" && kind != Kind.Pusher);
@@ -1300,6 +1341,7 @@ public partial class CraneGame : MonoBehaviour
             return;
         }
         if (medalMode) { MedalFixedUpdate(dt); return; }
+        if (IsCapsule) { CapsuleFixedUpdate(dt); return; }
 
         // 밀대는 항상 왕복 (원본: 대기 중에도 커네마틱 이동)
         if (IsPusher && sliderRb)
@@ -1619,10 +1661,18 @@ public partial class CraneGame : MonoBehaviour
     void Releasing(float dt)
     {
         phaseTimer += dt;
-        float openProg = Mathf.Min(1f, phaseTimer / 0.62f);
+        // 밀판은 삼각대·밀대 위에서 높은 낙하 충격을 주지 않도록 먼저 낮은 위치(1.55)로 천천히 내린 뒤 놓음
+        if (IsPusher && phaseTimer < 0.50f)
+        {
+            targetHeadY = Mathf.Max(1.55f, targetHeadY - 3.6f * dt);
+            SetArmTargets(CLAW_CLOSE_TARGET);
+            return;
+        }
+        float openT = IsPusher ? phaseTimer - 0.50f : phaseTimer;
+        float openProg = Mathf.Min(1f, openT / 0.62f);
         float eased = openProg * openProg * (3 - 2 * openProg);
         SetArmTargets(CLAW_CLOSE_TARGET * (1 - eased) + CLAW_RELEASE_ANGLE * eased);
-        if (phaseTimer >= 0.68f) targetHeadY = Mathf.Min(homeY, targetHeadY + 0.65f * dt);
+        if (openT >= 0.68f) targetHeadY = Mathf.Min(homeY, targetHeadY + 0.65f * dt);
 
         var hp = HeadR;
         bool allClear = true;
@@ -1635,8 +1685,8 @@ public partial class CraneGame : MonoBehaviour
             bool falling = pp.y > (FourProng ? 0.68f : 1.32f) && Mathf.Abs(p.rb.linearVelocity.y) > 0.2f;
             if (horiz < 1.25f && (nearClaw || falling)) { allClear = false; break; }
         }
-        if (phaseTimer >= 0.72f && allClear) releaseClearTimer += dt; else releaseClearTimer = 0;
-        if ((phaseTimer >= 1.25f && releaseClearTimer >= 0.35f) || phaseTimer >= 3.0f)
+        if (openT >= 0.72f && allClear) releaseClearTimer += dt; else releaseClearTimer = 0;
+        if ((openT >= 1.25f && releaseClearTimer >= 0.35f) || openT >= 3.0f)
         {
             phaseTimer = 0; settleQuietTime = 0;
             SetArmTargets(CLAW_OPEN_ANGLE);
@@ -1743,6 +1793,7 @@ public partial class CraneGame : MonoBehaviour
         ApplyCamera(false);
         UpdateRareGlows();
         UpdateWinFx();
+        if (IsCapsule) { CapsuleTick(Time.unscaledDeltaTime); return; }
         if (!headRb) return;
 
         if (spectating && spectateFrame != null) ApplySpectateFrame();
