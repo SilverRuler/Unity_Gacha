@@ -4208,40 +4208,46 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
         const armTipMat = new THREE.MeshStandardMaterial({ color: '#f97316', emissive: '#ea580c', emissiveIntensity: 0.3, roughness: 0.65 });
         const hingePinMat = new THREE.MeshStandardMaterial({ color: '#fbbf24', metalness: 0.9, roughness: 0.2 });
 
-        const buildArmVisual = (side: -1 | 1, axis: 'x' | 'z' = 'x') => {
+        const armAngles = isSeesawMachine
+          ? {
+              left: (3 * Math.PI) / 4, // 11시
+              right: Math.PI / 4, // 1시
+              back: (-3 * Math.PI) / 4, // 7시
+              front: -Math.PI / 4, // 5시
+            }
+          : {
+              left: Math.PI,
+              right: 0,
+              back: Math.PI / 2,
+              front: -Math.PI / 2,
+            };
+
+        const buildArmVisual = (angleRad: number) => {
           const group = new THREE.Group();
+          const inner = new THREE.Group();
+          inner.rotation.y = angleRad;
+          group.add(inner);
+
           const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.12, 12), hingePinMat);
-          if (axis === 'x') {
-            pin.rotation.x = Math.PI / 2;
-          } else {
-            pin.rotation.z = Math.PI / 2;
-          }
-          group.add(pin);
+          pin.rotation.x = Math.PI / 2;
+          inner.add(pin);
 
           for (const seg of scaledArmSegments) {
-            const geo =
-              axis === 'x'
-                ? new THREE.BoxGeometry(seg.half[0] * 2, seg.half[1] * 2, seg.half[2] * 2)
-                : new THREE.BoxGeometry(seg.half[2] * 2, seg.half[1] * 2, seg.half[0] * 2);
+            const geo = new THREE.BoxGeometry(seg.half[0] * 2, seg.half[1] * 2, seg.half[2] * 2);
             const mesh = new THREE.Mesh(geo, seg.isTip ? armTipMat : armMetalMat);
-            if (axis === 'x') {
-              mesh.position.set(side * seg.pos[0], seg.pos[1], seg.pos[2]);
-              mesh.rotation.z = side * seg.rotZ;
-            } else {
-              mesh.position.set(seg.pos[2], seg.pos[1], side * seg.pos[0]);
-              mesh.rotation.x = -side * seg.rotZ;
-            }
+            mesh.position.set(seg.pos[0], seg.pos[1], seg.pos[2]);
+            mesh.rotation.z = seg.rotZ;
             mesh.castShadow = true;
-            group.add(mesh);
+            inner.add(mesh);
           }
           scene.add(group);
           return group;
         };
 
-        const leftArmVisual = buildArmVisual(-1, 'x');
-        const rightArmVisual = buildArmVisual(1, 'x');
-        const backArmVisual = isFourProngMachine ? buildArmVisual(-1, 'z') : null;
-        const frontArmVisual = isFourProngMachine ? buildArmVisual(1, 'z') : null;
+        const leftArmVisual = buildArmVisual(armAngles.left);
+        const rightArmVisual = buildArmVisual(armAngles.right);
+        const backArmVisual = isFourProngMachine ? buildArmVisual(armAngles.back) : null;
+        const frontArmVisual = isFourProngMachine ? buildArmVisual(armAngles.front) : null;
 
         if (isMagnetMachine) {
           leftArmVisual.visible = false;
@@ -4695,10 +4701,69 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
         const isBallInChute = (p: { x: number; y: number; z: number }) =>
           (p.y < -0.10 && p.x < -0.32 && p.z > 0.15) || p.y < -0.30;
 
+        const computeMagnetBallCoords = (currentBoxes: GachaBoxItem[]): Array<[number, number]> => {
+          const by = PLUSH_FLOOR_Y + 0.14;
+          void by;
+          const result: Array<[number, number]> = [];
+          const blockCenters = currentBoxes
+            .filter((it) => it && Array.isArray(it.position))
+            .map((it) => [Number(it.position[0]) || 0, Number(it.position[2]) || 0] as [number, number]);
+
+          const isValidBallPos = (bx: number, bz: number) => {
+            if (bx < -1.42 || bx > 1.42 || bz < -1.30 || bz > 1.32) return false;
+            if (bx < -0.22 && bz > 0.04) return false; // DROP 슈트 회피
+            for (const [ox, oz] of blockCenters) {
+              if (Math.hypot(bx - ox, bz - oz) < 0.40) return false;
+            }
+            for (const [ex, ez] of result) {
+              if (Math.hypot(bx - ex, bz - ez) < 0.30) return false;
+            }
+            return true;
+          };
+
+          // 각 오리히메 자석 블록 주변에 쇠구슬 2개씩 배치
+          blockCenters.forEach(([ox, oz], idx) => {
+            const baseSeed = Math.abs(Math.round(ox * 1000) * 31 + Math.round(oz * 1000) * 17 + idx * 13);
+            let placedForBlock = 0;
+            for (let step = 0; step < 32 && placedForBlock < 2; step++) {
+              const ang = ((baseSeed % 360) * Math.PI) / 180 + placedForBlock * Math.PI * 0.85 + step * 0.42;
+              const rad = 0.43 + (step % 3) * 0.06;
+              const candX = Number((ox + Math.cos(ang) * rad).toFixed(3));
+              const candZ = Number((oz + Math.sin(ang) * rad).toFixed(3));
+              if (isValidBallPos(candX, candZ)) {
+                result.push([candX, candZ]);
+                placedForBlock++;
+              }
+            }
+          });
+
+          // 부족분은 랜덤 빈 바닥 공간에 보충 (총 10개 유지)
+          let fallbackTries = 0;
+          while (result.length < 10 && fallbackTries < 200) {
+            fallbackTries++;
+            const hash = Math.sin(fallbackTries * 12.9898 + (blockCenters[0]?.[0] ?? 0.5) * 78.233) * 43758.5453;
+            const u = hash - Math.floor(hash);
+            const hash2 = Math.sin(fallbackTries * 93.989 + (blockCenters[0]?.[1] ?? 0.5) * 41.123) * 29381.123;
+            const v = hash2 - Math.floor(hash2);
+            const candX = Number((-1.32 + u * 2.64).toFixed(3));
+            const candZ = Number((-1.22 + v * 2.48).toFixed(3));
+            if (isValidBallPos(candX, candZ)) {
+              result.push([candX, candZ]);
+            }
+          }
+          return result;
+        };
+
         const syncMagnetBallsState = (clearedIndices?: number[], resetUnCleared = false) => {
           const prevClearedCount = magnetBalls.filter((b) => b.cleared).length;
           const nextSet = new Set(clearedIndices ?? clearedMagnetBallsRef.current ?? []);
           const isRefillReset = resetUnCleared || (prevClearedCount > 0 && nextSet.size === 0);
+          if (isRefillReset && magnetBalls.length > 0 && itemsRef.current.length > 0) {
+            const refreshedCoords = computeMagnetBallCoords(itemsRef.current);
+            for (let bi = 0; bi < magnetBalls.length && bi < refreshedCoords.length; bi++) {
+              magnetBalls[bi].home = [refreshedCoords[bi][0], PLUSH_FLOOR_Y + 0.14, refreshedCoords[bi][1]];
+            }
+          }
           for (let bi = 0; bi < magnetBalls.length; bi++) {
             const b = magnetBalls[bi];
             const wasCleared = b.cleared;
@@ -4730,18 +4795,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
         if (isMagnetMachine) {
           const ballGeo = new THREE.SphereGeometry(0.135, 20, 16);
           const ballMat = new THREE.MeshStandardMaterial({ color: '#475569', metalness: 0.96, roughness: 0.12 });
-          const ballCoords: Array<[number, number]> = [
-            [-0.64, -1.18],
-            [-1.32, -0.80],
-            [-0.14, -1.24],
-            [0.58, -1.04],
-            [0.78, -0.58],
-            [1.40, -0.32],
-            [-0.08, 0.08],
-            [0.64, 0.42],
-            [0.68, 1.04],
-            [1.36, 0.74],
-          ];
+          const ballCoords = computeMagnetBallCoords(itemsRef.current);
           for (const [bx, bz] of ballCoords) {
             const by = PLUSH_FLOOR_Y + 0.14;
             const bb = world.createRigidBody(
@@ -4938,9 +4992,18 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
         swayZJoint.configureMotorPosition(0, 24, 6.5);
 
         const armColliders: RAPIER.Collider[] = [];
-        const createClawArm = (side: -1 | 1, axis: 'x' | 'z' = 'x') => {
-          const px = axis === 'x' ? homeX + side * armPivotX : homeX;
-          const pz = axis === 'z' ? homeZ + side * armPivotX : homeZ;
+        const qArmYawHelper = new THREE.Quaternion();
+        const qSegRotHelper = new THREE.Quaternion();
+        const yAxisHelper = new THREE.Vector3(0, 1, 0);
+        const zAxisHelper = new THREE.Vector3(0, 0, 1);
+
+        const createClawArm = (angleRad: number) => {
+          const cosA = Math.cos(angleRad);
+          const sinA = Math.sin(angleRad);
+          const pivOffX = armPivotX * cosA;
+          const pivOffZ = -armPivotX * sinA;
+          const px = homeX + pivOffX;
+          const pz = homeZ + pivOffZ;
           const armBody = world.createRigidBody(
             Rapier.RigidBodyDesc.dynamic()
               .setTranslation(px, homeY - 0.02, pz)
@@ -4949,15 +5012,15 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
               .setCcdEnabled(true)
               .setCanSleep(false)
           );
+          qArmYawHelper.setFromAxisAngle(yAxisHelper, angleRad);
           for (const seg of scaledArmSegments) {
-            const desc =
-              axis === 'x'
-                ? Rapier.ColliderDesc.cuboid(seg.half[0], seg.half[1], seg.half[2])
-                    .setTranslation(side * seg.pos[0], seg.pos[1], seg.pos[2])
-                    .setRotation({ x: 0, y: 0, z: Math.sin((side * seg.rotZ) / 2), w: Math.cos((side * seg.rotZ) / 2) })
-                : Rapier.ColliderDesc.cuboid(seg.half[2], seg.half[1], seg.half[0])
-                    .setTranslation(seg.pos[2], seg.pos[1], side * seg.pos[0])
-                    .setRotation({ x: Math.sin((-side * seg.rotZ) / 2), y: 0, z: 0, w: Math.cos((-side * seg.rotZ) / 2) });
+            const sx = seg.pos[0] * cosA + seg.pos[2] * sinA;
+            const sz = -seg.pos[0] * sinA + seg.pos[2] * cosA;
+            qSegRotHelper.setFromAxisAngle(zAxisHelper, seg.rotZ);
+            const qCol = qArmYawHelper.clone().multiply(qSegRotHelper);
+            const desc = Rapier.ColliderDesc.cuboid(seg.half[0], seg.half[1], seg.half[2])
+              .setTranslation(sx, seg.pos[1], sz)
+              .setRotation({ x: qCol.x, y: qCol.y, z: qCol.z, w: qCol.w });
             const col = world.createCollider(
               desc
                 .setMass(seg.mass)
@@ -4969,27 +5032,22 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
             armColliders.push(col);
           }
 
-          const anchor1 =
-            axis === 'x'
-              ? { x: side * armPivotX, y: -0.02, z: 0 }
-              : { x: 0, y: -0.02, z: side * armPivotX };
-          const hingeAxis = axis === 'x' ? { x: 0, y: 0, z: 1 } : { x: 1, y: 0, z: 0 };
-          // Open angle sign: X-axis arms use side (+1 right, -1 left); Z-axis arms use -side (+1 back -Z, -1 front +Z)
-          const openSign = axis === 'x' ? side : -side;
+          const anchor1 = { x: pivOffX, y: -0.02, z: pivOffZ };
+          const hingeAxis = { x: sinA, y: 0, z: cosA };
+          const openSign = 1;
           const jData = Rapier.JointData.revolute(anchor1, { x: 0, y: 0, z: 0 }, hingeAxis);
           jData.limitsEnabled = true;
-          jData.limits = openSign > 0 ? [-0.10, 1.18] : [-1.18, 0.10];
+          jData.limits = [-0.10, 1.18];
           const joint = world.createImpulseJoint(jData, headBody, armBody, true) as RAPIER.RevoluteImpulseJoint;
           joint.configureMotorModel(Rapier.MotorModel.ForceBased);
-          joint.configureMotorModel(Rapier.MotorModel.ForceBased);
           joint.configureMotorPosition(openSign * CLAW_OPEN_ANGLE, 150, 22);
-          return { body: armBody, joint, openSign };
+          return { body: armBody, joint, openSign, pivotOffset: [pivOffX, -0.02, pivOffZ] as [number, number, number] };
         };
 
-        const leftArm = createClawArm(-1, 'x');
-        const rightArm = createClawArm(1, 'x');
-        const backArm = isFourProngMachine ? createClawArm(-1, 'z') : null;
-        const frontArm = isFourProngMachine ? createClawArm(1, 'z') : null;
+        const leftArm = createClawArm(armAngles.left);
+        const rightArm = createClawArm(armAngles.right);
+        const backArm = isFourProngMachine ? createClawArm(armAngles.back) : null;
+        const frontArm = isFourProngMachine ? createClawArm(armAngles.front) : null;
         const allArms = [leftArm, rightArm, ...(backArm ? [backArm] : []), ...(frontArm ? [frontArm] : [])];
 
         // Dynamic Prize Entities Map (synced to MongoDB GachaBoxItem[])
@@ -5309,27 +5367,14 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
           headBody.setLinvel(zero, true);
           headBody.setAngvel(zero, true);
 
-          leftArm.body.setTranslation({ x: homeX - armPivotX, y: homeY - 0.02, z: homeZ }, true);
-          leftArm.body.setRotation(idQ, true);
-          leftArm.body.setLinvel(zero, true);
-          leftArm.body.setAngvel(zero, true);
-
-          rightArm.body.setTranslation({ x: homeX + armPivotX, y: homeY - 0.02, z: homeZ }, true);
-          rightArm.body.setRotation(idQ, true);
-          rightArm.body.setLinvel(zero, true);
-          rightArm.body.setAngvel(zero, true);
-
-          if (backArm) {
-            backArm.body.setTranslation({ x: homeX, y: homeY - 0.02, z: homeZ - armPivotX }, true);
-            backArm.body.setRotation(idQ, true);
-            backArm.body.setLinvel(zero, true);
-            backArm.body.setAngvel(zero, true);
-          }
-          if (frontArm) {
-            frontArm.body.setTranslation({ x: homeX, y: homeY - 0.02, z: homeZ + armPivotX }, true);
-            frontArm.body.setRotation(idQ, true);
-            frontArm.body.setLinvel(zero, true);
-            frontArm.body.setAngvel(zero, true);
+          for (const arm of allArms) {
+            arm.body.setTranslation(
+              { x: homeX + arm.pivotOffset[0], y: homeY + arm.pivotOffset[1], z: homeZ + arm.pivotOffset[2] },
+              true
+            );
+            arm.body.setRotation(idQ, true);
+            arm.body.setLinvel(zero, true);
+            arm.body.setAngvel(zero, true);
           }
 
           // force controlled by configureMotorPosition args

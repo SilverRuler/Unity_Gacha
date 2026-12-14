@@ -40,7 +40,7 @@ export function useHoops({ ctrlRef, me, clientId, getAdminCreds, notify }: { ctr
     const { ok, data } = await post({ action: 'start' });
     if (!ok || !data?.success) return notify(data?.message || '농구를 시작하지 못했어요.');
     setInfo((i) => (i ? { ...i, used: data.used } : i));
-    setGame({ id: data.id, score: 0, made: 0, shots: 0, left: 30, count: 3, bonus: false, over: false, reward: null, goalAt: 0 });
+    setGame({ id: data.id, score: 0, made: 0, shots: 0, left: 15, count: 3, bonus: false, over: false, reward: null, goalAt: 0 });
     ctrlRef.current?.hoopsStart();
   }, [post, notify, ctrlRef]);
 
@@ -76,11 +76,11 @@ export function HoopsPanel({ info, me, onStart, onClose }: { info: Info | null; 
       <div className="fixed left-1/2 top-1/2 z-[81] w-[min(92vw,360px)] -translate-x-1/2 -translate-y-1/2 rounded-2xl border-2 border-orange-400/70 bg-slate-950 p-4 text-white shadow-2xl">
         <div className="text-lg font-black">🏀 농구 슈팅 머신</div>
         <div className="mt-1 text-[12px] text-slate-300 font-bold leading-relaxed">
-          30초 동안 화면을 <b className="text-orange-300">위로 튕겨서</b> 슛! 똑바로, 알맞은 세기로 튕길수록 잘 들어가요.
-          <br />골 2점 · <b className="text-amber-300">마지막 10초는 3점</b>
+          15초 동안 화면을 <b className="text-orange-300">위로 튕겨서</b> 슛! 똑바로, 알맞은 세기로 튕길수록 잘 들어가요.
+          <br />골 2점 · <b className="text-amber-300">마지막 5초는 3점</b>
         </div>
         <div className="mt-2 grid grid-cols-4 gap-1 text-center text-[11px] font-black">
-          {(info?.tiers || [[30, 4], [20, 3], [10, 2], [6, 1]]).map(([s, r]) => (
+          {(info?.tiers || [[16, 4], [10, 3], [6, 2], [4, 1]]).map(([s, r]) => (
             <div key={s} className="rounded-lg bg-orange-500/15 border border-orange-400/40 py-1">
               {s}점↑<div className="text-amber-300">+{r}장</div>
             </div>
@@ -105,11 +105,11 @@ export function HoopsOverlay({ game, onLeave }: { game: HoopsGame; onLeave: () =
   const goal = Date.now() - game.goalAt < 900;
   return (
     <>
-      <div className="absolute inset-x-0 top-2 z-30 flex justify-center pointer-events-none">
-        <div className="rounded-2xl bg-slate-950/90 border-2 border-orange-400/70 px-4 py-1.5 flex items-center gap-4 text-white font-black shadow-xl">
-          <span className="text-2xl tabular-nums">{game.score}<span className="text-xs text-slate-400 ml-0.5">점</span></span>
+      <div className="absolute inset-x-0 top-11 sm:top-2 z-30 flex justify-center pointer-events-none">
+        <div className="rounded-2xl bg-slate-950/90 border-2 border-orange-400/70 px-3 sm:px-4 py-1 sm:py-1.5 flex items-center gap-3 sm:gap-4 text-white font-black shadow-xl">
+          <span className="text-xl sm:text-2xl tabular-nums">{game.score}<span className="text-xs text-slate-400 ml-0.5">점</span></span>
           <span className="text-[11px] text-slate-300">{game.made}/{game.shots}골</span>
-          <span className={`text-xl tabular-nums ${game.bonus ? 'text-amber-300' : 'text-sky-200'}`}>⏱ {Math.ceil(game.left)}</span>
+          <span className={`text-lg sm:text-xl tabular-nums ${game.bonus ? 'text-amber-300' : 'text-sky-200'}`}>⏱ {Math.ceil(game.left)}</span>
           {game.bonus && !game.over && <span className="text-[11px] text-amber-300 animate-pulse">3점 타임!</span>}
         </div>
       </div>
@@ -129,7 +129,7 @@ export function HoopsOverlay({ game, onLeave }: { game: HoopsGame; onLeave: () =
         </div>
       )}
       {!game.over && (
-        <button type="button" onClick={onLeave} className="absolute right-2 top-2 z-40 rounded-lg bg-slate-900/90 border border-slate-600 px-2 py-1 text-[11px] font-bold text-slate-300 cursor-pointer">
+        <button type="button" onClick={onLeave} className="absolute right-[104px] top-2 z-40 rounded-xl bg-slate-900/95 hover:bg-slate-800 border border-slate-500 px-2.5 py-1 text-[11px] font-black text-slate-200 shadow-lg cursor-pointer">
           그만하기
         </button>
       )}

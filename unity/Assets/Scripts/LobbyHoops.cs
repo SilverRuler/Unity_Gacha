@@ -13,7 +13,7 @@ using UnityEngine;
 public partial class CraneGame
 {
     static readonly Vector3 HP_O = new Vector3(0f, 0f, 200f);
-    const float HP_RIM_R = 0.3f, HP_BALL_R = 0.1f, HP_RIM_Y = 1.95f, HP_RIM_Z = 2.5f, HP_GAME = 30f;
+    const float HP_RIM_R = 0.3f, HP_BALL_R = 0.1f, HP_RIM_Y = 1.95f, HP_RIM_Z = 2.5f, HP_GAME = 15f;
     const float HP_IDEAL = 0.3f; // 알맞은 플릭 길이 (화면 높이의 30%)
     bool hpMode, hpOver;
     Transform hpRoot;
@@ -156,7 +156,7 @@ public partial class CraneGame
             ["score"] = hpScore, ["made"] = hpMade, ["shots"] = hpShots,
             ["left"] = Mathf.Round(Mathf.Clamp(HP_GAME - hpT, 0f, HP_GAME) * 10f) / 10f,
             ["count"] = hpT < 0f ? Mathf.CeilToInt(-hpT) : 0,
-            ["bonus"] = hpT >= HP_GAME - 10f,
+            ["bonus"] = hpT >= HP_GAME - 5f,
         });
     }
 
@@ -190,7 +190,7 @@ public partial class CraneGame
                 {
                     b.scored = true;
                     hpMade++;
-                    hpScore += hpT >= HP_GAME - 10f && hpT <= HP_GAME + 1.5f ? 3 : 2;
+                    hpScore += hpT >= HP_GAME - 5f && hpT <= HP_GAME + 1.5f ? 3 : 2;
                     hpFlash = 0.8f;
                     HpEmit();
                     Emit("hoops_goal", new JObject { ["score"] = hpScore });

@@ -1294,7 +1294,11 @@ public partial class CraneGame : MonoBehaviour
     void FixedUpdate()
     {
         float dt = Time.fixedDeltaTime;
-        if (lobbyMode) return;
+        if (lobbyMode)
+        {
+            if (plMode) PoolFixedUpdate(dt);
+            return;
+        }
         if (medalMode) { MedalFixedUpdate(dt); return; }
 
         // 밀대는 항상 왕복 (원본: 대기 중에도 커네마틱 이동)

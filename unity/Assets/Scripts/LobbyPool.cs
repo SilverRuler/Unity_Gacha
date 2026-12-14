@@ -3,33 +3,43 @@ using Newtonsoft.Json.Linq;
 using UnityEngine;
 
 /// <summary>
-/// 🎱 로비 당구(포켓볼) 챌린지 (2026-12-08)
+/// 🎱 로비 당구(포켓볼) 챌린지 (Unity 3D Rigidbody + PhysicsMaterial + 회전/슬립/포켓 낙하 물리)
 ///  - JsPoolStart {} → 로비를 숨기고 (멀리 떨어진 x=300) 당구대 위에서 내려다봄. 공 15개 삼각 배치, 큐 10번.
 ///  - JsPoolPointer "nx|ny|phase" (phase 0 누름 · 1 끌기 · 2 뗌): 누른 채 수구 뒤로 당기면 큐·조준선, 당긴 거리 = 세기, 떼면 샷.
 ///  - JsPoolExit
 ///  Emit: pool_state {pocketed, shots, left, moving, aiming} · pool_pot {pocketed, n} · pool_over {pocketed, shots, scratches}
-///  물리는 직접 계산(2D 원판 충돌 + 쿠션 + 구멍) — 고정 스텝 1/240 초.
 /// </summary>
 public partial class CraneGame
 {
     static readonly Vector3 PL_O = new Vector3(300f, 0f, 0f);
-    const float PL_HX = 1.1f, PL_HZ = 0.55f;          // 플레이 면 반폭 (긴 쪽 = x)
-    const float PL_R = 0.03f;                           // 공 반지름
-    const float PL_Y = 0.82f;                           // 면 높이
-    const float PL_CORNER_R = 0.062f, PL_SIDE_R = 0.056f;
+    const float PL_HX = 1.1f, PL_HZ = 0.55f;          // 시각 테이블 면 반폭 (긴 쪽 = x)
+    const float PL_PLAY_X = 1.076f, PL_PLAY_Z = 0.526f; // 고무 쿠션 내측 반사면 반폭
+    const float PL_R = 0.03f;                           // 공 반지름 (30mm 스케일)
+    const float PL_Y = 0.82f;                           // 슬레이트 윗면 높이
     const int PL_SHOTS = 10;
-    const float PL_MAXV = 4.2f;                         // 최대 샷 속도 m/s
+    const float PL_MAXV = 4.8f;                         // 최대 샷 속도 m/s (시원한 브레이크샷)
     const float PL_PULL = 0.55f;                        // 이만큼 당기면 최대 세기
     static readonly string[] PL_COLORS = { "#f8fafc", "#facc15", "#2563eb", "#dc2626", "#7c3aed", "#f97316", "#16a34a", "#7f1d1d", "#111827", "#fde047", "#60a5fa", "#f87171", "#a78bfa", "#fdba74", "#4ade80", "#b45309" };
 
-    bool plMode, plOver, plMoving, plAiming, plPotThisShot, plScratch;
+    bool plMode, plOver, plMoving, plAiming, plPotThisShot, plScratch, plSavedPhysics;
     Transform plRoot, plCue, plGuide;
     int plShots, plPocketed, plScratches;
     float plEmitT, plIdleT;
     double plStartReal;
+    float plSavedBounceThresh;
+    int plSavedSolverIter, plSavedSolverVel;
     Vector3 plPrevTarget; float plPrevYaw, plPrevPitch, plPrevDist;
     Vector2 plAimDir; float plAimPow;
-    class PlBall { public int n; public Vector2 p, v; public bool inPlay = true; public Transform t; public float sink; }
+    PhysicsMaterial plBallMat, plCushMat, plFeltMat;
+    class PlBall
+    {
+        public int n;
+        public Rigidbody rb;
+        public SphereCollider col;
+        public Transform t;
+        public bool inPlay = true;
+        public float sink;
+    }
     readonly List<PlBall> plBalls = new List<PlBall>();
     Vector2[] plPockets;
 
@@ -66,6 +76,98 @@ public partial class CraneGame
                 V(t, MeshGen.BoxSingle(0.1f, 0.3f, 0.1f), wood, new Vector3(lx * (len / 2f - 0.08f), 0.15f, lz * (wid / 2f - 0.06f)), name: "Leg");
     }
 
+    void AddPoolBoxCollider(Transform parent, string name, Vector3 pos, Vector3 size, PhysicsMaterial mat)
+    {
+        var go = new GameObject(name);
+        go.transform.SetParent(parent, false);
+        go.transform.localPosition = pos;
+        var bc = go.AddComponent<BoxCollider>();
+        bc.size = size;
+        bc.sharedMaterial = mat;
+    }
+
+    void AddPoolJawSphere(Transform parent, Vector3 pos, float radius, PhysicsMaterial mat)
+    {
+        var go = new GameObject("JawKnuckle");
+        go.transform.SetParent(parent, false);
+        go.transform.localPosition = pos;
+        var sc = go.AddComponent<SphereCollider>();
+        sc.radius = radius;
+        sc.sharedMaterial = mat;
+    }
+
+    void BuildPoolPhysicsColliders(Transform r)
+    {
+        var colRoot = new GameObject("Pool Physics").transform;
+        colRoot.SetParent(r, false);
+
+        // 당구공·고무쿠션·워스티드 천 재질 (현실적인 탄성/마찰 계수)
+        plBallMat = new PhysicsMaterial("PoolBallMat")
+        {
+            bounciness = 0.95f,
+            dynamicFriction = 0.04f,
+            staticFriction = 0.04f,
+            bounceCombine = PhysicsMaterialCombine.Maximum,
+            frictionCombine = PhysicsMaterialCombine.Minimum,
+        };
+        plCushMat = new PhysicsMaterial("PoolCushionMat")
+        {
+            bounciness = 0.84f,
+            dynamicFriction = 0.10f,
+            staticFriction = 0.10f,
+            bounceCombine = PhysicsMaterialCombine.Maximum,
+            frictionCombine = PhysicsMaterialCombine.Minimum,
+        };
+        plFeltMat = new PhysicsMaterial("PoolFeltMat")
+        {
+            bounciness = 0f,
+            dynamicFriction = 0.16f,
+            staticFriction = 0.18f,
+            bounceCombine = PhysicsMaterialCombine.Minimum,
+            frictionCombine = PhysicsMaterialCombine.Average,
+        };
+
+        // 1) 슬레이트 상판 (6개 포켓 구멍 자리는 비워두어 실제로 중력으로 빠짐)
+        // 중앙 원판 (이음새 없는 평면)
+        AddPoolBoxCollider(colRoot, "SlateCenter", new Vector3(0f, 0.80f, 0f), new Vector3(2.00f, 0.04f, 0.97f), plFeltMat);
+        // 좌우 끝 쿠션 앞 띠 (코너 포켓 사이)
+        foreach (float sx in new[] { -1f, 1f })
+            AddPoolBoxCollider(colRoot, "SlateEndApron", new Vector3(sx * 1.055f, 0.80f, 0f), new Vector3(0.11f, 0.04f, 0.90f), plFeltMat);
+        // 상하 레일 앞 띠 (사이드 포켓 |x|<0.07 과 코너 포켓 제외)
+        foreach (float sx in new[] { -1f, 1f })
+            foreach (float sz in new[] { -1f, 1f })
+                AddPoolBoxCollider(colRoot, "SlateSideApron", new Vector3(sx * 0.535f, 0.80f, sz * 0.5175f), new Vector3(0.93f, 0.04f, 0.065f), plFeltMat);
+
+        // 2) 고무 쿠션 벽 (내측 면이 정확히 ±PL_PLAY_X / ±PL_PLAY_Z 에 일치)
+        foreach (float sx in new[] { -1f, 1f })
+            AddPoolBoxCollider(colRoot, "CushionEnd", new Vector3(sx * (PL_PLAY_X + 0.032f), PL_Y + 0.04f, 0f), new Vector3(0.064f, 0.12f, 0.91f), plCushMat);
+
+        foreach (float sx in new[] { -1f, 1f })
+            foreach (float sz in new[] { -1f, 1f })
+                AddPoolBoxCollider(colRoot, "CushionRail", new Vector3(sx * 0.534f, PL_Y + 0.04f, sz * (PL_PLAY_Z + 0.032f)), new Vector3(0.936f, 0.12f, 0.064f), plCushMat);
+
+        // 3) 포켓 입구 둥근 고무 턱(Knuckle): 비스듬히 맞으면 턱에 맞고 튕겨 나오거나 구멍으로 빨려듦
+        foreach (float sz in new[] { -1f, 1f })
+        {
+            // 사이드 포켓 좌우 턱
+            foreach (float sx in new[] { -1f, 1f })
+                AddPoolJawSphere(colRoot, new Vector3(sx * 0.066f, PL_Y + PL_R, sz * (PL_PLAY_Z + 0.024f)), 0.022f, plCushMat);
+            // 코너 포켓 레일 쪽 턱 & 엔드 쪽 턱
+            foreach (float sx in new[] { -1f, 1f })
+            {
+                AddPoolJawSphere(colRoot, new Vector3(sx * 1.002f, PL_Y + PL_R, sz * (PL_PLAY_Z + 0.022f)), 0.022f, plCushMat);
+                AddPoolJawSphere(colRoot, new Vector3(sx * (PL_PLAY_X + 0.022f), PL_Y + PL_R, sz * 0.455f), 0.022f, plCushMat);
+            }
+        }
+
+        // 4) 포켓 외곽 가죽 가드 & 하단 바스켓 (빠진 공이 테이블 밖 바닥으로 날아가지 않도록 포켓 내부로 가둠)
+        foreach (float sx in new[] { -1f, 1f })
+            AddPoolBoxCollider(colRoot, "OuterGuardX", new Vector3(sx * (PL_HX + 0.075f), PL_Y + 0.04f, 0f), new Vector3(0.04f, 0.18f, PL_HZ * 2f + 0.24f), plCushMat);
+        foreach (float sz in new[] { -1f, 1f })
+            AddPoolBoxCollider(colRoot, "OuterGuardZ", new Vector3(0f, PL_Y + 0.04f, sz * (PL_HZ + 0.075f)), new Vector3(PL_HX * 2f + 0.24f, 0.18f, 0.04f), plCushMat);
+        AddPoolBoxCollider(colRoot, "PocketCatcherFloor", new Vector3(0f, PL_Y - 0.18f, 0f), new Vector3(PL_HX * 2f + 0.30f, 0.04f, PL_HZ * 2f + 0.30f), plFeltMat);
+    }
+
     public void JsPoolStart(string json)
     {
         if (!lobbyMode) return;
@@ -77,12 +179,23 @@ public partial class CraneGame
         plPrevTarget = lbTargetGoal; plPrevYaw = lbYawGoal; plPrevPitch = lbPitchGoal; plPrevDist = lbDistGoal;
         if (lobbyRoot) lobbyRoot.gameObject.SetActive(false);
 
+        // PhysX 정밀도 및 저속 충돌 반발 임계값 조정 (포켓볼 느린 공도 정확히 반사되도록)
+        plSavedBounceThresh = Physics.bounceThreshold;
+        plSavedSolverIter = Physics.defaultSolverIterations;
+        plSavedSolverVel = Physics.defaultSolverVelocityIterations;
+        plSavedPhysics = true;
+        Physics.bounceThreshold = 0.03f;
+        Physics.defaultSolverIterations = 12;
+        Physics.defaultSolverVelocityIterations = 8;
+
         plRoot = new GameObject("Pool Arena").transform;
         plRoot.position = PL_O;
         var r = plRoot;
         V(r, MeshGen.BoxSingle(9f, 0.1f, 7f), Std("#1c1917", 0f, 0.85f), new Vector3(0, -0.05f, 0), name: "Floor");
         V(r, MeshGen.BoxSingle(9f, 4f, 0.2f), Std("#3b0764", 0.1f, 0.8f), new Vector3(0, 2f, 3.4f), name: "Back Wall");
         BuildPoolTableModel(r, PL_HX * 2f, PL_HZ * 2f);
+        BuildPoolPhysicsColliders(r);
+
         // 당구장 조명 (긴 램프)
         var key = new GameObject("Pool Key").AddComponent<Light>();
         key.transform.SetParent(r, false); key.type = LightType.Spot; key.spotAngle = 95f; key.range = 4f; key.intensity = 2.4f; key.color = Hex("#fff7e0");
@@ -92,16 +205,16 @@ public partial class CraneGame
 
         plPockets = new[]
         {
-            new Vector2(-PL_HX, -PL_HZ), new Vector2(0f, -PL_HZ - 0.012f), new Vector2(PL_HX, -PL_HZ),
-            new Vector2(-PL_HX, PL_HZ), new Vector2(0f, PL_HZ + 0.012f), new Vector2(PL_HX, PL_HZ),
+            new Vector2(-PL_HX + 0.005f, -PL_HZ + 0.005f), new Vector2(0f, -PL_HZ + 0.002f), new Vector2(PL_HX - 0.005f, -PL_HZ + 0.005f),
+            new Vector2(-PL_HX + 0.005f,  PL_HZ - 0.005f), new Vector2(0f,  PL_HZ - 0.002f), new Vector2(PL_HX - 0.005f,  PL_HZ - 0.005f),
         };
-        // 공: 수구는 헤드 스팟, 15개는 풋 스팟에 삼각형 (8번은 가운데)
+        // 공: 수구는 헤드 스팟, 15개는 풋 스팟에 촘촘한 삼각형 랙 (8번은 정중앙)
         int[] order = { 1, 9, 2, 10, 8, 3, 11, 4, 12, 5, 13, 6, 14, 7, 15 };
         var spots = new List<Vector2>();
-        float foot = PL_HX / 2f, dx = PL_R * 2f * 0.8661f + 0.0005f;
+        float foot = PL_HX / 2f, dx = PL_R * 2f * 0.8661f + 0.0008f;
         for (int row = 0; row < 5; row++)
             for (int k = 0; k <= row; k++)
-                spots.Add(new Vector2(foot + row * dx, (k - row / 2f) * (PL_R * 2f + 0.0005f)));
+                spots.Add(new Vector2(foot + row * dx, (k - row / 2f) * (PL_R * 2f + 0.0008f)));
         PlAddBall(0, new Vector2(-PL_HX / 2f, 0f));
         for (int i = 0; i < 15; i++) PlAddBall(order[i], spots[i]);
 
@@ -125,15 +238,38 @@ public partial class CraneGame
 
     void PlAddBall(int n, Vector2 p)
     {
-        // 플레이어가 쓰는 수구(0번)만 흰색(#f8fafc), 1~15번 표적 공은 전부 고유 색상으로 칠해 혼동 방지
         var baseCol = n == 0 ? "#f8fafc" : PL_COLORS[n];
-        var t = V(plRoot, MeshGen.Sphere(PL_R, 16, 12), Std(baseCol, 0.1f, 0.25f), new Vector3(p.x, PL_Y + PL_R, p.y), name: "Ball " + n).transform;
-        if (n >= 9) V(t, MeshGen.Sphere(PL_R * 1.006f, 16, 10), Std("#1e293b", 0.1f, 0.35f), Vector3.zero, scale: new Vector3(0.28f, 1f, 1f), name: "Stripe");
+        var go = V(plRoot, MeshGen.Sphere(PL_R, 18, 14), Std(baseCol, 0.12f, 0.22f), new Vector3(p.x, PL_Y + PL_R, p.y), name: "Ball " + n);
+        var t = go.transform;
+        if (n >= 9) V(t, MeshGen.Sphere(PL_R * 1.006f, 18, 10), Std("#1e293b", 0.1f, 0.35f), Vector3.zero, scale: new Vector3(0.28f, 1f, 1f), name: "Stripe");
         if (n == 8) V(t, MeshGen.Sphere(PL_R * 0.42f, 10, 8), Std("#facc15", 0f, 0.4f), new Vector3(0, PL_R * 0.72f, 0), name: "Eight Dot");
-        plBalls.Add(new PlBall { n = n, p = p, t = t });
+
+        var sc = go.AddComponent<SphereCollider>();
+        sc.radius = PL_R;
+        sc.sharedMaterial = plBallMat;
+
+        var rb = go.AddComponent<Rigidbody>();
+        rb.mass = 0.17f; // 국제 표준 당구공 170g
+        rb.linearDamping = 0.06f;
+        rb.angularDamping = 0.22f;
+        rb.maxAngularVelocity = 260f; // 고속 회전 구름(v / R ≈ 160 rad/s) 허용
+        rb.sleepThreshold = 0.0005f;
+        rb.interpolation = RigidbodyInterpolation.Interpolate;
+        rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+        rb.solverIterations = 12;
+        rb.solverVelocityIterations = 8;
+
+        plBalls.Add(new PlBall { n = n, rb = rb, col = sc, t = t });
     }
 
     PlBall PlCueBall => plBalls.Count > 0 ? plBalls[0] : null;
+
+    Vector2 PlPos2D(PlBall b)
+    {
+        if (!b.rb) return Vector2.zero;
+        var lp = b.rb.position - PL_O;
+        return new Vector2(lp.x, lp.z);
+    }
 
     /// 화면 좌표 → 테이블 면 위 점 (로컬 2D)
     bool PlScreenToTable(float nx, float ny, out Vector2 q)
@@ -157,7 +293,8 @@ public partial class CraneGame
         int phase = (int)G(2);
         var cb = PlCueBall; if (cb == null || !cb.inPlay) return;
         if (!PlScreenToTable(G(0), G(1), out var q)) return;
-        var back = q - cb.p; // 수구에서 손가락 쪽 = 큐가 놓이는 쪽
+        var cbp = PlPos2D(cb);
+        var back = q - cbp; // 수구에서 손가락 쪽 = 큐가 놓이는 쪽
         float pull = back.magnitude;
         if (phase == 0) plAiming = true;
         if (!plAiming) return;
@@ -177,16 +314,17 @@ public partial class CraneGame
     void PlDrawAim()
     {
         var cb = PlCueBall; if (cb == null) return;
+        var cbp = PlPos2D(cb);
         var d3 = new Vector3(plAimDir.x, 0, plAimDir.y);
         float back = 0.04f + plAimPow * 0.22f;
         plCue.gameObject.SetActive(true);
-        plCue.localPosition = new Vector3(cb.p.x, PL_Y + PL_R + 0.012f, cb.p.y) - d3 * back;
+        plCue.localPosition = new Vector3(cbp.x, PL_Y + PL_R + 0.012f, cbp.y) - d3 * back;
         plCue.localRotation = Quaternion.LookRotation(d3, Vector3.up) * Quaternion.Euler(4f, 0, 0);
         // 조준선: 처음 닿는 곳(공 또는 쿠션)까지만
-        float len = PlRayLen(cb.p, plAimDir);
+        float len = PlRayLen(cbp, plAimDir);
         plGuide.gameObject.SetActive(true);
         plGuide.localScale = new Vector3(1f, 1f, len);
-        plGuide.localPosition = new Vector3(cb.p.x, PL_Y + 0.003f, cb.p.y) + d3 * (len / 2f);
+        plGuide.localPosition = new Vector3(cbp.x, PL_Y + 0.003f, cbp.y) + d3 * (len / 2f);
         plGuide.localRotation = Quaternion.LookRotation(d3, Vector3.up);
         if (Time.frameCount % 6 == 0) PlEmit();
     }
@@ -197,20 +335,26 @@ public partial class CraneGame
         for (int i = 1; i < plBalls.Count; i++)
         {
             var b = plBalls[i]; if (!b.inPlay) continue;
-            var m = b.p - o; float t = Vector2.Dot(m, d); if (t <= 0f) continue;
+            var bp = PlPos2D(b);
+            var m = bp - o; float t = Vector2.Dot(m, d); if (t <= 0f) continue;
             float h2 = m.sqrMagnitude - t * t, R2 = 4f * PL_R * PL_R;
             if (h2 > R2) continue;
             best = Mathf.Min(best, t - Mathf.Sqrt(R2 - h2));
         }
-        float tx = d.x > 0 ? (PL_HX - PL_R - o.x) / d.x : d.x < 0 ? (-PL_HX + PL_R - o.x) / d.x : 9f;
-        float tz = d.y > 0 ? (PL_HZ - PL_R - o.y) / d.y : d.y < 0 ? (-PL_HZ + PL_R - o.y) / d.y : 9f;
+        float tx = d.x > 0 ? (PL_PLAY_X - PL_R - o.x) / d.x : d.x < 0 ? (-PL_PLAY_X + PL_R - o.x) / d.x : 9f;
+        float tz = d.y > 0 ? (PL_PLAY_Z - PL_R - o.y) / d.y : d.y < 0 ? (-PL_PLAY_Z + PL_R - o.y) / d.y : 9f;
         return Mathf.Clamp(Mathf.Min(best, tx, tz), 0.02f, 3f);
     }
 
     void PlShoot(Vector2 dir, float pow)
     {
         var cb = PlCueBall;
-        cb.v = dir * (0.25f + pow * (PL_MAXV - 0.25f));
+        if (cb == null || !cb.rb) return;
+        float speed = 0.25f + Mathf.Pow(pow, 1.15f) * (PL_MAXV - 0.25f);
+        // 실제 큐 타격: 수구는 초기 선속도로 미끄러지며 전진하고(약간의 상단 탑스핀 20%), 천 마찰로 자연 구름 전환
+        cb.rb.WakeUp();
+        cb.rb.linearVelocity = new Vector3(dir.x * speed, 0f, dir.y * speed);
+        cb.rb.angularVelocity = new Vector3(dir.y * speed / PL_R * 0.20f, 0f, -dir.x * speed / PL_R * 0.20f);
         plShots++; plMoving = true; plPotThisShot = false; plScratch = false; plIdleT = 0f;
     }
 
@@ -225,6 +369,13 @@ public partial class CraneGame
 
     void PoolTeardown()
     {
+        if (plSavedPhysics)
+        {
+            Physics.bounceThreshold = plSavedBounceThresh;
+            Physics.defaultSolverIterations = plSavedSolverIter;
+            Physics.defaultSolverVelocityIterations = plSavedSolverVel;
+            plSavedPhysics = false;
+        }
         plBalls.Clear();
         if (plRoot) Destroy(plRoot.gameObject);
         plRoot = null; plMode = false; plAiming = false;
@@ -239,73 +390,16 @@ public partial class CraneGame
         });
     }
 
-    bool PlNearPocket(Vector2 p, out int pi)
-    {
-        pi = -1;
-        for (int i = 0; i < plPockets.Length; i++)
-        {
-            float r = i == 1 || i == 4 ? PL_SIDE_R : PL_CORNER_R;
-            if ((p - plPockets[i]).sqrMagnitude < r * r) { pi = i; return true; }
-        }
-        return false;
-    }
-
-    /// 구멍 입구 근처면 쿠션 대신 구멍으로 빠지게
-    bool PlInMouth(Vector2 p)
-    {
-        bool cornerX = Mathf.Abs(p.x) > PL_HX - 0.075f, cornerZ = Mathf.Abs(p.y) > PL_HZ - 0.075f;
-        if (cornerX && cornerZ) return true;
-        return Mathf.Abs(p.x) < 0.058f && Mathf.Abs(p.y) > PL_HZ - 0.05f;
-    }
-
-    void PlStep(float h)
-    {
-        int n = plBalls.Count;
-        for (int i = 0; i < n; i++)
-        {
-            var b = plBalls[i]; if (!b.inPlay) continue;
-            float sp = b.v.magnitude;
-            if (sp > 0f)
-            {
-                // 구름 마찰 + 약한 공기 저항
-                float dec = (0.32f + 0.16f * sp) * h;
-                b.v = sp <= dec ? Vector2.zero : b.v * ((sp - dec) / sp);
-                b.p += b.v * h;
-            }
-            // 구멍
-            if (PlNearPocket(b.p, out _) || Mathf.Abs(b.p.x) > PL_HX + 0.04f || Mathf.Abs(b.p.y) > PL_HZ + 0.04f) { PlPot(b); continue; }
-            if (PlInMouth(b.p)) continue;
-            // 쿠션
-            const float E = 0.78f;
-            if (b.p.x > PL_HX - PL_R) { b.p.x = PL_HX - PL_R; if (b.v.x > 0) { b.v.x = -b.v.x * E; b.v.y *= 0.95f; } }
-            if (b.p.x < -PL_HX + PL_R) { b.p.x = -PL_HX + PL_R; if (b.v.x < 0) { b.v.x = -b.v.x * E; b.v.y *= 0.95f; } }
-            if (b.p.y > PL_HZ - PL_R) { b.p.y = PL_HZ - PL_R; if (b.v.y > 0) { b.v.y = -b.v.y * E; b.v.x *= 0.95f; } }
-            if (b.p.y < -PL_HZ + PL_R) { b.p.y = -PL_HZ + PL_R; if (b.v.y < 0) { b.v.y = -b.v.y * E; b.v.x *= 0.95f; } }
-        }
-        // 공끼리 (같은 질량 탄성 충돌)
-        float D = PL_R * 2f;
-        for (int i = 0; i < n; i++)
-        {
-            var a = plBalls[i]; if (!a.inPlay) continue;
-            for (int j = i + 1; j < n; j++)
-            {
-                var c = plBalls[j]; if (!c.inPlay) continue;
-                var d = c.p - a.p; float dd = d.sqrMagnitude;
-                if (dd >= D * D || dd < 1e-10f) continue;
-                float dist = Mathf.Sqrt(dd); var nrm = d / dist;
-                float over = D - dist;
-                a.p -= nrm * (over / 2f); c.p += nrm * (over / 2f);
-                float rel = Vector2.Dot(a.v - c.v, nrm);
-                if (rel <= 0f) continue;
-                float imp = rel * (1f + 0.95f) / 2f;
-                a.v -= nrm * imp; c.v += nrm * imp;
-            }
-        }
-    }
-
     void PlPot(PlBall b)
     {
-        b.inPlay = false; b.v = Vector2.zero; b.sink = 0.35f;
+        if (!b.inPlay) return;
+        b.inPlay = false;
+        b.sink = 0.35f;
+        if (b.rb)
+        {
+            b.rb.linearVelocity = new Vector3(b.rb.linearVelocity.x * 0.2f, Mathf.Min(b.rb.linearVelocity.y, -0.6f), b.rb.linearVelocity.z * 0.2f);
+            b.rb.angularVelocity = Vector3.zero;
+        }
         if (b.n == 0) { plScratch = true; plScratches++; return; }
         plPocketed++; plPotThisShot = true;
         Emit("pool_pot", new JObject { ["pocketed"] = plPocketed, ["n"] = b.n });
@@ -316,16 +410,96 @@ public partial class CraneGame
     void PlRespotCue()
     {
         var cb = PlCueBall;
+        if (cb == null || !cb.rb) return;
         var spot = new Vector2(-PL_HX / 2f, 0f);
         for (int k = 0; k < 40; k++)
         {
             var c = spot + new Vector2(-(k / 8) * 0.07f, ((k % 8) - 3.5f) * 0.07f * (k == 0 ? 0f : 1f));
             bool free = true;
-            for (int i = 1; i < plBalls.Count; i++) if (plBalls[i].inPlay && (plBalls[i].p - c).sqrMagnitude < 4.4f * PL_R * PL_R) { free = false; break; }
+            for (int i = 1; i < plBalls.Count; i++)
+            {
+                if (plBalls[i].inPlay && (PlPos2D(plBalls[i]) - c).sqrMagnitude < 4.4f * PL_R * PL_R) { free = false; break; }
+            }
             if (free) { spot = c; break; }
         }
-        cb.p = spot; cb.v = Vector2.zero; cb.inPlay = true; cb.sink = 0f;
+        cb.inPlay = true; cb.sink = 0f;
         cb.t.gameObject.SetActive(true);
+        cb.t.localScale = Vector3.one;
+        cb.rb.isKinematic = false;
+        cb.rb.useGravity = true;
+        cb.rb.position = PL_O + new Vector3(spot.x, PL_Y + PL_R, spot.y);
+        cb.rb.rotation = Quaternion.identity;
+        cb.rb.linearVelocity = Vector3.zero;
+        cb.rb.angularVelocity = Vector3.zero;
+    }
+
+    /// Unity FixedUpdate에서 실행: 천(Cloth) 슬라이딩→자연 구름 마찰·감속 및 포켓 낙하 감지
+    void PoolFixedUpdate(float dt)
+    {
+        if (!plMode || !plRoot) return;
+        const float MU_SLIDE = 0.21f * 9.81f; // 천 위 슬라이딩 마찰 가속도 (m/s^2)
+        const float ROLL_DEC = 0.28f;         // 자연 구름 저항 (tournament worsted cloth)
+
+        for (int i = 0; i < plBalls.Count; i++)
+        {
+            var b = plBalls[i];
+            if (!b.inPlay || !b.rb) continue;
+
+            var lp = b.rb.position - PL_O;
+            var v = b.rb.linearVelocity;
+            var w = b.rb.angularVelocity;
+
+            // 포켓 구멍 진입 및 중력 낙하 판정 (실제 턱을 넘어 아래로 떨어질 때)
+            bool droppedIntoPocket = lp.y < PL_Y + PL_R - 0.018f || Mathf.Abs(lp.x) > PL_PLAY_X + 0.03f || Mathf.Abs(lp.z) > PL_PLAY_Z + 0.03f;
+            if (droppedIntoPocket)
+            {
+                if (lp.y < PL_Y + PL_R - 0.024f || Mathf.Abs(lp.x) > PL_HX + 0.035f || Mathf.Abs(lp.z) > PL_HZ + 0.035f)
+                {
+                    PlPot(b);
+                }
+                continue;
+            }
+
+            // 슬레이트 위 이음새 튐 방지 (수직 상승 속도만 억제, 포켓 낙하는 허용)
+            if (v.y > 0f) v.y = 0f;
+
+            var vXZ = new Vector2(v.x, v.z);
+            float sp = vXZ.magnitude;
+            if (sp < 0.012f && new Vector2(w.x, w.z).sqrMagnitude < 0.25f)
+            {
+                b.rb.linearVelocity = Vector3.zero;
+                b.rb.angularVelocity = new Vector3(0f, w.y * 0.8f, 0f);
+                continue;
+            }
+
+            // 실제 당구 물리: 미끄럼(Sliding) 상태일 때는 접지점 마찰이 선속도를 줄이고 구름 회전(ω_roll)을 가속,
+            // 접지 속도가 0이 되면 자연 구름(Pure Rolling)으로 전환되어 일정하게 감속
+            Vector2 wRoll = new Vector2(v.z / PL_R, -v.x / PL_R);
+            Vector2 wCur = new Vector2(w.x, w.z);
+            Vector2 wSlip = wRoll - wCur;
+            float slipSp = wSlip.magnitude * PL_R;
+
+            if (slipSp > 0.04f)
+            {
+                Vector2 slipDir = wSlip / wSlip.magnitude; // = cross(up, v_slip) 방향
+                // 지면 접촉 속도 v_c = v_XZ - (-w_z*R, w_x*R) = (wRoll - wCur) * R 의 회전축 직교 방향
+                Vector2 dvDir = new Vector2(-slipDir.y, slipDir.x); // 선속도 변화 방향
+                float dvMag = Mathf.Min(MU_SLIDE * dt, slipSp * (2f / 7f));
+                vXZ -= dvDir * dvMag;
+                float dwMag = (2.5f * dvMag) / PL_R;
+                wCur += slipDir * dwMag;
+            }
+            else if (sp > 0f)
+            {
+                float newSp = Mathf.Max(0f, sp - ROLL_DEC * dt);
+                vXZ = newSp > 0f ? vXZ * (newSp / sp) : Vector2.zero;
+                wCur = new Vector2(vXZ.y / PL_R, -vXZ.x / PL_R);
+            }
+
+            float nextSpinY = w.y * Mathf.Exp(-2.2f * dt);
+            b.rb.linearVelocity = new Vector3(vXZ.x, v.y, vXZ.y);
+            b.rb.angularVelocity = new Vector3(wCur.x, nextSpinY, wCur.y);
+        }
     }
 
     void PoolTick(float dt)
@@ -333,14 +507,25 @@ public partial class CraneGame
         if (!plMode || !plRoot) return;
         if (plMoving)
         {
-            float h = 1f / 240f; int steps = Mathf.Clamp(Mathf.CeilToInt(Mathf.Min(dt, 0.05f) / h), 1, 14);
-            for (int s = 0; s < steps; s++) PlStep(h);
             bool any = false;
-            foreach (var b in plBalls) if (b.inPlay && b.v.sqrMagnitude > 1e-6f) { any = true; break; }
-            plIdleT = any ? 0f : plIdleT + dt;
-            if (plIdleT > 0.15f)
+            foreach (var b in plBalls)
             {
-                foreach (var b in plBalls) b.v = Vector2.zero;
+                if (!b.inPlay || !b.rb) continue;
+                var v = b.rb.linearVelocity;
+                var lp = b.rb.position - PL_O;
+                if (v.sqrMagnitude > 4e-4f || lp.y < PL_Y + PL_R - 0.01f) { any = true; break; }
+            }
+            plIdleT = any ? 0f : plIdleT + dt;
+            if (plIdleT > 0.18f)
+            {
+                foreach (var b in plBalls)
+                {
+                    if (b.inPlay && b.rb)
+                    {
+                        b.rb.linearVelocity = Vector3.zero;
+                        b.rb.angularVelocity = Vector3.zero;
+                    }
+                }
                 plMoving = false;
                 if (plScratch) PlRespotCue();
                 bool cleared = plPocketed >= 15;
@@ -353,19 +538,25 @@ public partial class CraneGame
                 PlEmit();
             }
         }
-        // 그리기 (구르는 느낌: 진행 방향 축으로 회전, 빠진 공은 가라앉으며 사라짐)
+        // 포켓에 빠진 공만 자연스럽게 아래로 가라앉으며 사라짐 (살아 있는 공은 Unity Rigidbody Transform이 직접 구동)
         foreach (var b in plBalls)
         {
-            if (!b.t) continue;
-            if (!b.inPlay)
+            if (!b.t || b.inPlay) continue;
+            if (b.sink > 0f)
             {
-                if (b.sink > 0f) { b.sink -= dt; b.t.localPosition += Vector3.down * dt * 0.25f; b.t.localScale = Vector3.one * Mathf.Clamp01(b.sink / 0.35f); if (b.sink <= 0f) b.t.gameObject.SetActive(false); }
-                continue;
+                b.sink -= dt;
+                b.t.localScale = Vector3.one * Mathf.Clamp01(b.sink / 0.35f);
+                if (b.sink <= 0f)
+                {
+                    if (b.rb)
+                    {
+                        b.rb.linearVelocity = Vector3.zero;
+                        b.rb.angularVelocity = Vector3.zero;
+                        b.rb.isKinematic = true;
+                    }
+                    b.t.gameObject.SetActive(false);
+                }
             }
-            b.t.localScale = Vector3.one;
-            b.t.localPosition = new Vector3(b.p.x, PL_Y + PL_R, b.p.y);
-            float sp = b.v.magnitude;
-            if (sp > 1e-4f) b.t.Rotate(new Vector3(b.v.y, 0, -b.v.x) / sp, sp * dt / PL_R * Mathf.Rad2Deg, Space.World);
         }
         plEmitT -= dt;
         if (plEmitT <= 0f) { plEmitT = 0.4f; if (!plAiming) PlEmit(); }
