@@ -810,6 +810,7 @@ function attachRarityVisual(
   badgeSprite.position.set(0, Math.max(0.24, dims.h / 2 + 0.18), 0);
   badgeSprite.scale.set(0.46, 0.17, 1);
   badgeSprite.renderOrder = 20;
+  badgeSprite.raycast = () => {};
   parent.add(badgeSprite);
 }
 
@@ -4275,6 +4276,7 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
         scene.add(aimBeam);
 
         const aimRaycaster = new THREE.Raycaster();
+        aimRaycaster.camera = camera;
         const aimRayOrigin = new THREE.Vector3();
         const aimRayDown = new THREE.Vector3(0, -1, 0);
         const plushRaycastMeshes: THREE.Object3D[] = [];
