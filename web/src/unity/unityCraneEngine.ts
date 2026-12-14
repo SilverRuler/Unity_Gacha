@@ -61,13 +61,15 @@ export interface UnitySimControl {
   setCutHp?: (hp: number) => void;
   playWinFx: (rarity: string) => void;
   spinCapsule?: (payload: {
-    pickedId: string;
-    key: string;
-    label: string;
-    img?: string;
-    ring: string;
-    rarity?: string | null;
-    won: boolean;
+    draws: Array<{
+      pickedId: string;
+      key: string;
+      label: string;
+      img?: string;
+      ring: string;
+      rarity?: string | null;
+      won: boolean;
+    }>;
   }) => void;
   stopDescending: () => void;
   applyLiveTuning: (t: PhysicsTuning) => void;

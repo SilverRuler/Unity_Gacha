@@ -2624,10 +2624,10 @@ ${what} 할까요?${lockMember ? `
           onAdminReset={handleAdminReset}
           isRefilling={isRefilling}
           isResetting={isResetting}
-          onCapsulePlayed={({ won, winRecord, ticketsByMember, message }) => {
+          onCapsulePlayed={({ won, winRecord, refundedTickets, ticketsByMember, message }) => {
             if (ticketsByMember) setTicketsByMember(ticketsByMember);
             setStatusMessage(message);
-            if (won && winRecord) { setActiveWinModal(winRecord); setActiveWinRefundedTickets(0); }
+            if (won && winRecord) { setActiveWinModal(winRecord); setActiveWinRefundedTickets(refundedTickets || 0); }
             fetchState();
           }}
           onSlotPlayed={({ won, winRecord, ticketsByMember, message }) => {

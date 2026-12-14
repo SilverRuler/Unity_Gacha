@@ -117,7 +117,7 @@ export const MACHINE_PROFILES: readonly MachineProfile[] = [
   // #3 렘(피규어)
   { redBarHalfZ: 0.436, outerBarHalfZ: 0.96, outerBarY: 1.04, headScale: 1.08, armLengthScale: 1.08, armSizeScale: 0.92, closeTorque: 2.8, liftTorque: 2.6, clawTipFriction: 0.55, setup: 'slope', slope: { deg: 12.5, stopH: 0.07 }, slopeHold: 0.3 }, // 12-06 2단계: 경사 밀기 (시뮬 약 10판)
   // #4 프리렌(피규어)
-  { redBarHalfZ: 0.341, outerBarHalfZ: 1.05, outerBarY: 1.08, headScale: 0.96, armLengthScale: 0.96, armSizeScale: 1.04, closeTorque: 3.6, liftTorque: 3.5, clawTipFriction: 0.72, setup: 'narrow' }, // 12-06 2단계: 좁은 다리 세로 끼우기 (상자 두께 0.46 + 여유 0.03, 폭 0.54 보다 좁음)
+  { redBarHalfZ: 0.391, outerBarHalfZ: 1.05, outerBarY: 1.08, headScale: 0.96, armLengthScale: 0.96, armSizeScale: 1.04, closeTorque: 3.6, liftTorque: 3.5, clawTipFriction: 0.72, setup: 'narrow' }, // 12-15 빨간 Bar 간격 10→12(+20%) 확대 (0.341→0.391, 내경 0.502→0.602)
   // #5 타야마(인형)
   { redBarHalfZ: 0.455, outerBarHalfZ: 1.02, outerBarY: 1.06, headScale: 0.96, armLengthScale: 0.96, armSizeScale: 0.92, closeTorque: 5.0, liftTorque: 5.0, clawTipFriction: 0.85, prongs: 3, plushLoose: 0.6 }, // 12-07 삼발이 (시뮬 약 8판)
   // #6 바니카(피규어)
@@ -552,7 +552,7 @@ export const PRIZE_SPECS: PrizeSpec[] = [
     isPlush: false,
     isPusher: false,
     isCapsule: true,
-    strategyTip: '크레인 없이 레버를 돌려 뽑는 확률형 캡슐토이! 가챠권 1장 걸기(당첨 10%) / 2장 걸기(25%) / 3장 걸기(40%) 선택, 당첨 시 제로투·나미·요르 포져 중 한 명이 0.0005 SOL과 함께 배출구로 나옵니다.',
+    strategyTip: '투명 유리 드럼 속 실제 캡슐(총 36개: 당첨 6 + 꽝 30)을 1회·2회 연속·3회 연속으로 뽑는 유한 가챠! 당첨 시 제로투·나미·요르 포져 중 1종(✨ 황금 ×2 · 🌈 무지개 ×5)이 배출되며, 뽑을 때마다 통 안 캡슐이 실시간 소진됩니다.',
     w: 0.34,
     h: 0.34,
     d: 0.34,

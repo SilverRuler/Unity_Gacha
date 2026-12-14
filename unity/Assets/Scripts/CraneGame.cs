@@ -558,8 +558,8 @@ public partial class CraneGame : MonoBehaviour
             float frontZ = Mathf.Max(4.50f, fitHorizZ);
             if (camView == "top")
             {
-                pos = R(0, 4.10f * Mathf.Max(1f, scale * 0.72f), 1.45f);
-                look = R(0, 1.45f, 0f);
+                pos = R(0, 3.85f * Mathf.Max(1f, scale * 0.72f), 0.35f);
+                look = R(0, 1.48f, 0f);
             }
             else if (camView == "right")
             {
@@ -568,8 +568,15 @@ public partial class CraneGame : MonoBehaviour
             }
             else
             {
-                pos = R(0, 1.36f, frontZ);
-                look = R(0, 1.26f, 0f);
+                float tip = Mathf.Clamp(tiptoeDeg, 0f, 45f);
+                float lookY = tip <= 0f ? 1.26f : Mathf.Lerp(1.26f, 1.56f, tip / 45f);
+                float baseY = 1.36f;
+                float dy = baseY - 1.26f;
+                float radius = Mathf.Sqrt(dy * dy + frontZ * frontZ);
+                float baseElev = Mathf.Atan2(dy, frontZ);
+                float elev = baseElev + (tip / 45f) * (58f * Mathf.Deg2Rad - baseElev);
+                pos = tip <= 0f ? R(0, baseY, frontZ) : R(0, lookY + radius * Mathf.Sin(elev), radius * Mathf.Cos(elev));
+                look = R(0, lookY, 0f);
             }
             ApplyCameraFeel(pos, Quaternion.LookRotation(look - pos), fov, snap);
             return;

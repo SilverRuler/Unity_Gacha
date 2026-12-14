@@ -14,12 +14,15 @@ public partial class CraneGame
     const float CP_DRUM_Y = 1.04f;
     const float CP_DRUM_H = 1.38f;
     const float CP_DRUM_R = 0.72f;
-    const float CP_BALL_R = 0.145f;
+    const float CP_BALL_R = 0.125f;
 
     string cpPhase = "idle"; // idle | spinning | drop | open
     float cpTimer;
     string cpSpinJson;
     JObject cpSpinObj;
+    JArray cpDraws;
+    int cpDrawIdx;
+    JObject cpCurDraw;
 
     Transform cpHandlePivot, cpFlapPivot;
     Rigidbody cpPaddleRb;
@@ -33,6 +36,9 @@ public partial class CraneGame
         cpTimer = 0f;
         cpSpinJson = null;
         cpSpinObj = null;
+        cpDraws = null;
+        cpDrawIdx = 0;
+        cpCurDraw = null;
         cpPaddleAngle = 0f;
         cpDoneEmitted = false;
         cpHandlePivot = null;
@@ -82,12 +88,13 @@ public partial class CraneGame
         V(stageVis, MeshGen.BoxSingle(1.62f, 0.08f, 1.54f), darkBodyMat, new Vector3(0, 0.04f, 0), name: "Plinth");
         V(stageVis, MeshGen.BoxSingle(1.60f, 0.06f, 1.52f), goldTrimMat, new Vector3(0, 1.01f, 0), name: "Drum Collar");
 
-        // 상단 캡 & 네온 사인 ("CAPSULE TOY")
+        // 상단 투명 캡 (항공뷰에서 드럼 내부가 보이도록 투명 유리 캡 + 외곽 프레임) & 뒤쪽 네온 사인
         float drumTopY = CP_DRUM_Y + CP_DRUM_H;
-        V(stageVis, MeshGen.Cylinder(CP_DRUM_R + 0.04f, CP_DRUM_R + 0.06f, 0.14f, 36), bodyMat, new Vector3(0, drumTopY + 0.07f, 0), name: "Drum Cap");
+        V(stageVis, MeshGen.Cylinder(CP_DRUM_R + 0.04f, CP_DRUM_R + 0.06f, 0.12f, 36), Trans("#fbcfe8", 0.12f), new Vector3(0, drumTopY + 0.06f, 0), name: "Drum Cap");
+        V(stageVis, MeshGen.Torus(CP_DRUM_R + 0.055f, 0.028f, 10, 40), bodyMat, new Vector3(0, drumTopY + 0.11f, 0), Quaternion.Euler(90f, 0, 0), name: "Top Rim Frame");
         V(stageVis, MeshGen.Torus(CP_DRUM_R + 0.045f, 0.024f, 10, 40), goldTrimMat, new Vector3(0, drumTopY + 0.01f, 0), Quaternion.Euler(90f, 0, 0), name: "Top Rim");
         V(stageVis, MeshGen.Torus(CP_DRUM_R + 0.04f, 0.024f, 10, 40), goldTrimMat, new Vector3(0, CP_DRUM_Y + 0.01f, 0), Quaternion.Euler(90f, 0, 0), name: "Bottom Rim");
-        V(stageVis, MeshGen.BoxSingle(1.06f, 0.22f, 0.10f), ledMat, new Vector3(0, drumTopY + 0.24f, 0.15f), name: "Top Sign");
+        V(stageVis, MeshGen.BoxSingle(1.06f, 0.22f, 0.10f), ledMat, new Vector3(0, drumTopY + 0.20f, -0.80f), name: "Top Sign");
 
         // 투명 유리 드럼 (안이 훤히 비침 + 물리 바닥/벽)
         V(stageVis, MeshGen.Cylinder(CP_DRUM_R + 0.015f, CP_DRUM_R + 0.015f, CP_DRUM_H, 36), Trans("#e0f2fe", 0.13f), new Vector3(0, CP_DRUM_Y + CP_DRUM_H * 0.5f, 0), name: "Glass Drum");
@@ -228,12 +235,17 @@ public partial class CraneGame
         }
     }
 
-    /// React -> Unity: 캡슐 뽑기 연출 시작
+    /// React -> Unity: 캡슐 뽑기 연출 시작 (1회 ~ 3회 연속 draws 배열 지원)
     public void JsCapsuleSpin(string json)
     {
         if (!IsCapsule) return;
         cpSpinJson = json;
         cpSpinObj = JObject.Parse(json);
+        cpDraws = cpSpinObj["draws"] as JArray;
+        if (cpDraws == null || cpDraws.Count == 0)
+            cpDraws = new JArray { cpSpinObj };
+        cpDrawIdx = 0;
+        cpCurDraw = cpDraws[0] as JObject;
         cpPhase = "spinning";
         cpTimer = 0f;
         cpDoneEmitted = false;
@@ -277,20 +289,23 @@ public partial class CraneGame
 
         if (cpPhase == "spinning")
         {
-            float p = Mathf.Clamp01(cpTimer / 1.55f);
-            if (cpHandlePivot) cpHandlePivot.localRotation = Quaternion.Euler(0f, 0f, -720f * (p * p * (3f - 2f * p)));
-            if (cpTimer >= 1.55f)
+            float spinDur = cpDrawIdx == 0 ? 1.35f : 0.60f;
+            float spinDeg = cpDrawIdx == 0 ? -720f : -360f;
+            float p = Mathf.Clamp01(cpTimer / spinDur);
+            if (cpHandlePivot) cpHandlePivot.localRotation = Quaternion.Euler(0f, 0f, spinDeg * (p * p * (3f - 2f * p)));
+            if (cpTimer >= spinDur)
             {
+                cpCurDraw = (cpDraws != null && cpDrawIdx < cpDraws.Count ? cpDraws[cpDrawIdx] as JObject : null) ?? cpSpinObj;
                 cpPhase = "drop";
                 cpTimer = 0f;
-                SpawnDropShowcase();
+                SpawnDropShowcase(cpCurDraw);
             }
             return;
         }
 
         if (cpPhase == "drop")
         {
-            float p = Mathf.Clamp01(cpTimer / 0.55f);
+            float p = Mathf.Clamp01(cpTimer / 0.48f);
             if (cpDropRoot)
             {
                 cpDropRoot.localPosition = Vector3.Lerp(new Vector3(0, 0.52f, -0.18f), new Vector3(0, 0.04f, 0.12f), p * p);
@@ -301,12 +316,12 @@ public partial class CraneGame
                 float openA = Mathf.Sin(p * Mathf.PI) * 58f;
                 cpFlapPivot.localRotation = Quaternion.Euler(-openA, 0, 0);
             }
-            if (cpTimer >= 0.55f)
+            if (cpTimer >= 0.48f)
             {
                 cpPhase = "open";
                 cpTimer = 0f;
-                bool won = (bool?)cpSpinObj?["won"] ?? false;
-                string rarity = (string)cpSpinObj?["rarity"];
+                bool won = (bool?)cpCurDraw?["won"] ?? false;
+                string rarity = (string)cpCurDraw?["rarity"];
                 if (won)
                 {
                     fxOriginOverride = R(0, 0.36f, 0.98f);
@@ -333,19 +348,33 @@ public partial class CraneGame
                 cpDropMedallion.localPosition = Vector3.Lerp(new Vector3(0, 0.04f, 0), new Vector3(0, 0.24f, 0.16f), e);
                 cpDropMedallion.Rotate(0f, 90f * dt, 0f, Space.Self);
             }
-            if (!cpDoneEmitted && cpTimer >= 0.65f)
+            bool hasMore = cpDraws != null && cpDrawIdx + 1 < cpDraws.Count;
+            bool curWon = (bool?)cpCurDraw?["won"] ?? false;
+            float holdDur = hasMore ? (curWon ? 1.05f : 0.80f) : 0.65f;
+            if (cpTimer >= holdDur)
             {
-                cpDoneEmitted = true;
-                cpPhase = "idle";
-                if (embedded && !string.IsNullOrEmpty(cpSpinJson)) Emit("capsule_done", cpSpinJson);
+                if (hasMore)
+                {
+                    cpDrawIdx++;
+                    cpCurDraw = cpDraws[cpDrawIdx] as JObject;
+                    cpPhase = "spinning";
+                    cpTimer = 0f;
+                    ClearShowcase();
+                }
+                else if (!cpDoneEmitted)
+                {
+                    cpDoneEmitted = true;
+                    cpPhase = "idle";
+                    if (embedded && !string.IsNullOrEmpty(cpSpinJson)) Emit("capsule_done", cpSpinJson);
+                }
             }
         }
     }
 
-    void SpawnDropShowcase()
+    void SpawnDropShowcase(JObject draw)
     {
-        if (!cpShowcaseRoot || cpSpinObj == null) return;
-        string pickedId = (string)cpSpinObj["pickedId"];
+        if (!cpShowcaseRoot || draw == null) return;
+        string pickedId = (string)draw["pickedId"];
         if (!string.IsNullOrEmpty(pickedId) && prizes.TryGetValue(pickedId, out var removed))
         {
             if (removed.rb) DestroyImmediate(removed.rb.gameObject);
@@ -353,10 +382,10 @@ public partial class CraneGame
         }
 
         ClearShowcase();
-        bool won = (bool?)cpSpinObj["won"] ?? false;
-        string ringHex = (string)cpSpinObj["ring"] ?? (won ? "#fb7185" : "#64748b");
-        string rarity = (string)cpSpinObj["rarity"];
-        string imgUrl = (string)cpSpinObj["img"];
+        bool won = (bool?)draw["won"] ?? false;
+        string ringHex = (string)draw["ring"] ?? (won ? "#fb7185" : "#64748b");
+        string rarity = (string)draw["rarity"];
+        string imgUrl = (string)draw["img"];
 
         cpDropRoot = new GameObject("Drop Capsule").transform;
         cpDropRoot.SetParent(cpShowcaseRoot, false);
