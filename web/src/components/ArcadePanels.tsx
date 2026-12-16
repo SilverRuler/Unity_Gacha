@@ -926,14 +926,30 @@ function FamePanel({ ctx, onTitleChanged }: { ctx: ArcadeApiCtx; onTitleChanged?
         <div className="space-y-3">
           {Array.isArray(prof.collectionRanking) && prof.collectionRanking.length > 0 && (
             <div className="rounded-xl border border-amber-400/30 bg-slate-950/70 p-2.5">
-              <div className="text-[11px] font-black text-amber-200 mb-1.5">🏆 전 멤버 피규어·인형 도감 수집률 랭킹</div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 text-[11px]">
-                {prof.collectionRanking.slice(0, 8).map((r: any, idx: number) => (
-                  <div key={r.member} className={`flex items-center justify-between px-2 py-1 rounded-lg border ${r.member === who ? 'border-emerald-400/60 bg-emerald-500/10 font-black text-emerald-200' : 'border-slate-800 bg-slate-900/60 text-slate-300'}`}>
-                    <span className="truncate">{['🥇', '🥈', '🥉'][idx] || `${idx + 1}.`} {r.member}</span>
-                    <span className="font-mono text-[10px] text-amber-300 shrink-0 ml-1">{r.count}/{r.total} ({r.pct}%)</span>
-                  </div>
-                ))}
+              <div className="flex flex-wrap items-center justify-between gap-1 mb-1.5">
+                <div className="text-[11px] font-black text-amber-200">🏆 전 멤버 피규어·인형 도감 수집 랭킹</div>
+                <div className="text-[10px] text-slate-400">점수: 기본 1점 · 🥇황금 +1점 · 🌈무지개 +2점</div>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-1 text-[11px]">
+                {prof.collectionRanking.slice(0, 12).map((r: any, idx: number) => {
+                  const rank = Number(r.rank) || idx + 1;
+                  const medal = rank === 1 ? '🥇' : rank === 2 ? '🥈' : rank === 3 ? '🥉' : `${rank}.`;
+                  const hasWeighted = typeof r.score === 'number';
+                  return (
+                    <div key={r.member} className={`flex items-center justify-between px-2 py-1 rounded-lg border ${r.member === who ? 'border-emerald-400/60 bg-emerald-500/10 font-black text-emerald-200' : 'border-slate-800 bg-slate-900/60 text-slate-300'}`}>
+                      <span className="truncate">
+                        {medal} {r.member}
+                        {r.tied ? <span className="text-[9px] text-amber-300/80 ml-0.5">(공동)</span> : null}
+                      </span>
+                      <span className="font-mono text-[10px] text-amber-300 shrink-0 ml-1">
+                        {hasWeighted ? `${r.score}점 · ` : ''}
+                        {r.count}/{r.total} ({r.pct}%)
+                        {Number(r.rainbowKinds) > 0 ? ` 🌈${r.rainbowKinds}` : ''}
+                        {Number(r.goldKinds) > 0 ? ` 🥇${r.goldKinds}` : ''}
+                      </span>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )}
@@ -990,12 +1006,19 @@ function FamePanel({ ctx, onTitleChanged }: { ctx: ArcadeApiCtx; onTitleChanged?
             {(board?.boards || []).map((b: any) => (
               <div key={b.key} className="rounded-xl border border-slate-800 bg-slate-950/60 p-2.5">
                 <div className="text-xs font-black text-amber-200 mb-1">{b.title}</div>
-                {b.rows.slice(0, 5).map((r: any, i: number) => (
-                  <div key={r.member} className={`flex justify-between text-xs ${r.member === ctx.member ? 'text-amber-100 font-black' : ''}`}>
-                    <span>{['🥇', '🥈', '🥉'][i] || `${i + 1}.`} {r.member}</span>
-                    <span className="text-slate-300">{r.text}</span>
-                  </div>
-                ))}
+                {b.rows.slice(0, 5).map((r: any, i: number) => {
+                  const rank = Number(r.rank) || i + 1;
+                  const medal = rank === 1 ? '🥇' : rank === 2 ? '🥈' : rank === 3 ? '🥉' : `${rank}.`;
+                  return (
+                    <div key={r.member} className={`flex justify-between text-xs ${r.member === ctx.member ? 'text-amber-100 font-black' : ''}`}>
+                      <span>
+                        {medal} {r.member}
+                        {r.tied ? <span className="text-[10px] text-amber-300/80 ml-1">(공동)</span> : null}
+                      </span>
+                      <span className="text-slate-300">{r.text}</span>
+                    </div>
+                  );
+                })}
                 {!b.rows.length && <div className="text-[11px] text-slate-500">기록 없음</div>}
               </div>
             ))}

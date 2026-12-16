@@ -6408,7 +6408,14 @@ export const RapierUfoMachine3D: React.FC<RapierUfoMachine3DProps> = ({
                     for (const ent of prizeEntities.values()) {
                       if (sim.wonSet.has(ent.data.id)) continue;
                       const pp = ent.body.translation();
-                      if (pp.x > SEESAW_PIVOT_X - 0.05 && pp.y < PLUSH_FLOOR_Y + 1.05) {
+                      // LAUNCH 발사대(시소 판자 오른쪽 위) 위에 올라가 있는 상품만 발사
+                      if (
+                        pp.x >= SEESAW_PIVOT_X - 0.05 &&
+                        pp.x <= SEESAW_PIVOT_X + 1.08 &&
+                        Math.abs(pp.z - SEESAW_PIVOT_Z) <= 0.50 &&
+                        pp.y >= PLUSH_FLOOR_Y + 0.22 &&
+                        pp.y < PLUSH_FLOOR_Y + 1.05
+                      ) {
                         const boxLever = Math.max(0.45, Math.min(1.25, (pp.x - SEESAW_PIVOT_X) / 0.55));
                         const zAlign = Math.max(0.82, 1.06 - Math.abs(pp.z - wp.z) * 0.35);
                         const mul = lever * (0.76 + 0.28 * boxLever) * zAlign;
